@@ -91,3 +91,25 @@ func TestCloneKeepsAnEmptyListDistinctFromNone(t *testing.T) {
 		t.Error("the approval list became unset, so the clone waits for nobody")
 	}
 }
+
+// Turns flattened into one system text are set apart, so one's words do not run
+// into the next's; a turn's own parts are written as they came.
+func TestSystemTextSetsTurnsApart(t *testing.T) {
+	text := func(s string) Part { return &Text{Text: s} }
+	req := &Request{
+		System: []Part{text("a")},
+		Messages: []Message{
+			{Role: RoleSystem, Content: []Part{text("b"), text("c")}},
+			{Role: RoleDeveloper, Content: []Part{&Image{URL: "https://example.com/i.png"}}},
+			{Role: RoleDeveloper, Content: []Part{text("d")}},
+			{Role: RoleUser, Content: []Part{text("e")}},
+			{Role: RoleSystem, Content: []Part{text("f")}},
+		},
+	}
+	if got := req.SystemText(); got != "a\n\nbc\n\nd" {
+		t.Fatalf("SystemText() = %q", got)
+	}
+	if got := (&Request{Messages: []Message{{Role: RoleUser, Content: []Part{text("e")}}}}).SystemText(); got != "" {
+		t.Fatalf("SystemText() = %q with no system prompt", got)
+	}
+}

@@ -275,6 +275,10 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 		}
 		msgs = append(msgs, llm.Message{Role: role, Content: parts})
 	}
+	// A message is a turn of its own, as it is on the chat wire, so one is not
+	// gathered into a message just before it: where a backend takes a turn as
+	// one text, the two's texts would run together.
+	message := false
 
 	for _, item := range items {
 		var kind string
@@ -291,7 +295,13 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 				return nil, diags, err
 			}
 			diags = append(diags, d...)
-			appendTo(llm.Role(role), parts...)
+			if message {
+				msgs = append(msgs, llm.Message{Role: llm.Role(role), Content: parts})
+			} else {
+				appendTo(llm.Role(role), parts...)
+			}
+			message = true
+			continue
 		case "function_call":
 			var fc struct {
 				CallID    string `json:"call_id"`
@@ -343,6 +353,7 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 				Severity: llm.SeverityInfo, Format: Name, Field: kind, Detail: "input item carried verbatim",
 			})
 		}
+		message = false
 	}
 	return msgs, diags, nil
 }

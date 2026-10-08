@@ -133,7 +133,7 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 	var msgs []map[string]any
 	system, rest := req.SystemAndMessages()
 	if len(system) > 0 {
-		msgs = append(msgs, map[string]any{"role": "system", "content": llm.TextOf(system)})
+		msgs = append(msgs, map[string]any{"role": "system", "content": req.SystemText()})
 		diags = append(diags, llm.Flattened(system, p.ID(),
 			"this backend takes a system prompt as text, so what was not text did not travel")...)
 	}

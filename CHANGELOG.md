@@ -32,6 +32,13 @@ were left alone.
   it travels whole on the Gemini wire, as a file another vendor holds does on
   its own, where it used to be handed to other vendors as an address they
   could not read.
+- The system turns a conversation leads with were written one straight after
+  another where a backend takes the system prompt as one text, as OpenAI's chat
+  completions, the Responses API's instructions, Ollama and the agent CLIs do,
+  so one turn's last word ran into the next's first. They are now set apart by
+  a blank line. A Responses client's messages one after another were gathered
+  into one turn, whose texts ran together the same way; each message is now a
+  turn of its own, as it is on the chat wire.
 - A field a backend spelled in another case, such as `Usage` beside `usage`,
   was read as the field it spells and passed on beside it as well, so a client
   reading the answer as its own decoder does could take the other value. A

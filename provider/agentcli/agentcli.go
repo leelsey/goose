@@ -316,7 +316,7 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 
 func flatten(req *llm.Request, provider string) (system, prompt string, diags llm.Diagnostics) {
 	sys, msgs := req.SystemAndMessages()
-	system = llm.TextOf(sys)
+	system = req.SystemText()
 	diags = append(diags, llm.Flattened(sys, provider,
 		"this backend takes a system prompt as text, so what was not text did not travel")...)
 

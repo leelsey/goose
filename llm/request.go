@@ -6,6 +6,7 @@ package llm
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -288,6 +289,35 @@ func (r *Request) SystemAndMessages() ([]Part, []Message) {
 		system = append(system, m.Content...)
 	}
 	return system, msgs[lead:]
+}
+
+// SystemText is the system prompt as one text, for a field that takes it so:
+// the texts of the system prompt and of each system or developer turn leading
+// the conversation, a blank line between one's and the next's, since written
+// straight after each other two turns' words would run together.
+func (r *Request) SystemText() string {
+	if r == nil {
+		return ""
+	}
+	var b strings.Builder
+	add := func(parts []Part) {
+		text := TextOf(parts)
+		if text == "" {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(text)
+	}
+	add(r.System)
+	for _, m := range r.Messages {
+		if m.Role != RoleSystem && m.Role != RoleDeveloper {
+			break
+		}
+		add(m.Content)
+	}
+	return b.String()
 }
 
 const (

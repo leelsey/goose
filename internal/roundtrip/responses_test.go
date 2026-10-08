@@ -57,6 +57,8 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 		`{"model":"m","input":[{"role":"user","content":"hi"}]}`,
 		`{"model":"m","input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}],"temperature":0.5,"top_p":0.9,"max_output_tokens":64}`,
 		`{"model":"m","input":"hi","instructions":"be brief"}`,
+		`{"model":"m","input":[{"role":"developer","content":"x"},{"role":"user","content":"hi"}]}`,
+		`{"model":"m","instructions":"be brief","input":[{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"function","name":"f","description":"d","parameters":{"type":"object"}}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"custom","name":"a"},{"type":"function","name":"f"}],"tool_choice":"required"}`,
 		`{"model":"m","input":"hi","reasoning":{"effort":"high"}}`,
@@ -118,14 +120,35 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 			fail("tools", names, have)
 		}
 	}
+	// The system turns the input leads with join the instructions, after
+	// what the instructions already said.
+	lead := leadingSystemItems(in["input"])
 	if want, ok := in["instructions"].(string); ok && want != "" {
-		if have, _ := out["instructions"].(string); have != want {
+		if have, _ := out["instructions"].(string); have != want && (lead == 0 || !strings.HasPrefix(have, want)) {
 			fail("instructions", want, have)
 		}
 	}
-	if want, have := itemKinds(in["input"]), itemKinds(out["input"]); !reflect.DeepEqual(want, have) {
+	if want, have := itemKinds(in["input"])[lead:], itemKinds(out["input"]); !reflect.DeepEqual(want, have) {
 		fail("input", want, have)
 	}
+}
+
+func leadingSystemItems(v any) int {
+	input, _ := v.([]any)
+	lead := 0
+	for _, entry := range input {
+		m, ok := entry.(map[string]any)
+		if !ok {
+			break
+		}
+		kind, _ := m["type"].(string)
+		role, _ := m["role"].(string)
+		if kind != "" && kind != "message" || role != "system" && role != "developer" {
+			break
+		}
+		lead++
+	}
+	return lead
 }
 
 func responsesToolNames(v any) []string {
@@ -225,5 +248,40 @@ func TestResponsesNativeObjectsReachTheBackend(t *testing.T) {
 	}
 	if out.Text["verbosity"] != "low" {
 		t.Fatalf("text = %v: a knob this codec does not model still belongs to the vendor", out.Text)
+	}
+}
+
+// Each message a Responses client sends is a turn of its own, and the system
+// turns gathered into instructions are set apart, so no two run together.
+func TestResponsesMessagesStayTurnsOfTheirOwn(t *testing.T) {
+	body := `{"model":"m","instructions":"be brief","input":[{"role":"developer","content":"x"},{"role":"developer","content":"y"},` +
+		`{"role":"user","content":"a"},{"role":"user","content":"b"}]}`
+	front, seen := responsesProxy(t)
+	resp, err := front.Client().Post(front.URL+"/v1/responses", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	var out struct {
+		Instructions string           `json:"instructions"`
+		Input        []map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal(*seen, &out); err != nil || out.Instructions != "be brief\n\nx\n\ny" || len(out.Input) != 2 {
+		t.Fatalf("sent %s (%v): the turns ran together", *seen, err)
+	}
+
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses", body)
+	var chat struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(*sent), &chat); err != nil || len(chat.Messages) != 3 ||
+		chat.Messages[0].Content != "be brief\n\nx\n\ny" || chat.Messages[1].Content != "a" || chat.Messages[2].Content != "b" {
+		t.Fatalf("sent %s (%v): the turns ran together", *sent, err)
 	}
 }

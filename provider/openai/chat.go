@@ -236,7 +236,7 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 	var out []map[string]any
 	system, msgs := req.SystemAndMessages()
 	if len(system) > 0 {
-		out = append(out, map[string]any{"role": "system", "content": llm.TextOf(system)})
+		out = append(out, map[string]any{"role": "system", "content": req.SystemText()})
 		diags = append(diags, llm.Flattened(system, provider,
 			"this endpoint takes a system prompt as text, so what was not text did not travel")...)
 	}

@@ -1045,3 +1045,14 @@ func TestTheCodexArgumentsParse(t *testing.T) {
 		})
 	}
 }
+
+func TestSystemTurnsAreSetApartInTheSystemPrompt(t *testing.T) {
+	system, _, _ := flatten(&llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleSystem, Content: []llm.Part{&llm.Text{Text: "be brief"}}},
+		{Role: llm.RoleDeveloper, Content: []llm.Part{&llm.Text{Text: "x"}}},
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}},
+	}}, "cli")
+	if system != "be brief\n\nx" {
+		t.Fatalf("system = %q: the turns ran together", system)
+	}
+}

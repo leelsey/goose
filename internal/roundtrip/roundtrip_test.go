@@ -60,6 +60,7 @@ func FuzzOpenAIRequestSurvivesTheProxy(f *testing.F) {
 	for _, seed := range []string{
 		`{"model":"m","messages":[{"role":"user","content":"hi"}]}`,
 		`{"model":"m","messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}]}`,
+		`{"model":"m","messages":[{"role":"system","content":"be brief"},{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","messages":[{"role":"user","content":"hi"}],"temperature":0.5,"top_p":0.9,"max_tokens":64}`,
 		`{"model":"m","messages":[{"role":"user","content":"hi"}],"stop":["a","b"],"seed":7,"frequency_penalty":0.25,"presence_penalty":-0.5}`,
 		`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`,
@@ -137,7 +138,9 @@ func compare(t testing.TB, sent string, got []byte, reported string) {
 		}
 	}
 
-	want, have := roles(in["messages"]), roles(out["messages"])
+	// The system turns a conversation leads with are its system prompt, which
+	// goes as one.
+	want, have := leadingSystemAsOne(roles(in["messages"])), leadingSystemAsOne(roles(out["messages"]))
 	if !reflect.DeepEqual(want, have) {
 		fail("messages", want, have)
 	}
@@ -515,5 +518,17 @@ func TestAnOrdinaryStreamReportsNoLoss(t *testing.T) {
 	}
 	if strings.Contains(string(body), `"ccc"`) {
 		t.Error("nothing was stranded, so this says nothing about what is said when something is")
+	}
+}
+
+// The system turns a chat client leads with go as one system prompt, set
+// apart so one's words do not run into the next's.
+func TestLeadingSystemTurnsAreSetApart(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"system","content":"be brief"},{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`)
+	if !strings.Contains(*sent, `{"content":"be brief\n\nx","role":"system"}`) {
+		t.Fatalf("sent %s: the system turns ran together", *sent)
 	}
 }

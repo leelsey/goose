@@ -156,3 +156,19 @@ func leadingSystemAsOne(roles []string) []string {
 	}
 	return append([]string{"system"}, roles[lead:]...)
 }
+
+// The system turns a conversation leads with go as one system message, set
+// apart so one's words do not run into the next's.
+func TestOllamaSystemTurnsAreSetApart(t *testing.T) {
+	front, seen := ollamaProxy(t)
+	resp, err := front.Client().Post(front.URL+"/api/chat", "application/json", strings.NewReader(
+		`{"model":"m","stream":false,"messages":[{"role":"system","content":"be brief"},{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(*seen), `{"content":"be brief\n\nx","role":"system"}`) {
+		t.Fatalf("sent %s: the system turns ran together", *seen)
+	}
+}

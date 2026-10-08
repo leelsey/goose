@@ -26,7 +26,7 @@ func (p *Provider) responsesBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagn
 
 	system, msgs := req.SystemAndMessages()
 	if len(system) > 0 {
-		body["instructions"] = llm.TextOf(system)
+		body["instructions"] = req.SystemText()
 		diags = append(diags, llm.Flattened(system, p.ID(),
 			"this endpoint takes instructions as text, so what was not text did not travel")...)
 	}
