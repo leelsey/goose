@@ -1245,7 +1245,7 @@ func TestARunThatFailedIsWholeOnlyWhereItsAnswerWas(t *testing.T) {
 	}{
 		{Claude, "fake-claude-fail.sh", false}, {Claude, "fake-claude-out-of-turns.sh", true},
 		{Claude, "fake-claude-second-turn-fails.sh", false}, {Copilot, "fake-copilot-second-turn-fails.sh", false},
-		{Copilot, "fake-copilot-cut.sh", false},
+		{Copilot, "fake-copilot-cut.sh", false}, {Claude, "fake-claude-first-turn-cut.sh", false},
 	} {
 		script, whole := c.script, c.whole
 		p := provider(t, c.kind, script, nil)

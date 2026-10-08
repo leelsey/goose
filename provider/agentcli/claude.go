@@ -211,7 +211,9 @@ func claudeStreamEvent(p *Provider, evt *claudeEvent, st *state) ([]*llm.Frame, 
 		if st.turnOpen {
 			frames = append(frames, &llm.Frame{TurnEnd: true})
 		}
-		st.turnOpen, st.streamed, st.msg = true, true, inner.Message.ID
+		// A turn begun is not ended by the binary's exit, only by its own
+		// close, so none is made up for it.
+		st.turnOpen, st.streamed, st.msg, st.framed = true, true, inner.Message.ID, true
 		f := &llm.Frame{Role: llm.RoleAssistant, Session: st.session, Opens: true}
 		if inner.Message.ID != "" {
 			f.ID = inner.Message.ID
@@ -273,7 +275,7 @@ func claudeStreamEvent(p *Provider, evt *claudeEvent, st *state) ([]*llm.Frame, 
 		f := &llm.Frame{}
 		if inner.Delta.StopReason != "" {
 			f.Stop = claudeStop(inner.Delta.StopReason)
-			st.finished = true
+			st.finished, st.framed = true, false
 		}
 		if inner.Usage != nil {
 			u := anthropicmsg.DecodeUsage(*inner.Usage)

@@ -1309,25 +1309,26 @@ were left alone.
   `goose_request_duration_seconds`, whose `_sum` and `_count` are the series
   served before.
 - `[[price]]` prices the calls of a backend that does not price its own, from
-  what it measured, each token at its own kind's rate: fresh input, cache reads,
-  five-minute and one-hour cache writes, and output. A cache price left out is
-  guessed high rather than low, and so is a write whose lifetime the backend
-  did not say, which is charged at the dearer of the two write prices. Every
-  row and the usage a client is handed carry the cost, and the summary at exit
-  says when its total is not the whole bill: a call with no price, one priced
-  in another currency, one nobody measured, or one whose usage was not known in
-  full, `input_unknown` or `output_unknown`, as an answer ended short of the
-  backend's own end is marked, whether a failure, a policy's refusal or its
-  caller ended it; one that ran to its end and then said it failed, as an
+  what it measured, each token at its own kind's rate: fresh input, cache
+  reads, five-minute and one-hour cache writes, and output. A cache price left
+  out is guessed high rather than low, and so is a write whose lifetime the
+  backend did not say, which is charged at the dearer of the two write prices.
+  Every row and the usage a client is handed carry the cost, and the summary
+  at exit says when its total is not the whole bill: a call with no price, one
+  priced in another currency, one nobody measured, or one whose usage was not
+  known in full, `input_unknown` or `output_unknown`, as an answer ended short
+  of the backend's own end is marked, whether a failure, a policy's refusal or
+  its caller ended it; one that ran to its end and then said it failed, as an
   agent CLI out of turns does, is not, and `llm.Response.Whole` says so of an
-  answer handed back beside a failure. An agent CLI's later turn that began and
-  failed before it wrote anything is cut short too, as `llm.Frame.Opens` lets
-  a parser say; no stop is made up for a run that said it failed, nor its
-  failure's words taken for the answer, and one framed as Anthropic's keeps
-  the stop it said.
-  `goose.WithPricing`, which takes a `goose.Pricer`, and `usage.Prices`, a
-  list of `usage.PriceRule` each holding a `usage.Price` whose `Of` prices one
-  call's usage, do the same for an embedder.
+  answer handed back beside a failure. An agent CLI's later turn that began
+  and failed before it wrote anything is cut short too, as `llm.Frame.Opens`
+  lets a parser say, and so is any turn framed as Anthropic's that began and
+  never closed, the first among them; no stop is made up for a run that said
+  it failed, nor its failure's words taken for the answer, and one framed as
+  Anthropic's keeps the stop it said. `goose.WithPricing`, which takes a
+  `goose.Pricer`, and `usage.Prices`, a list of `usage.PriceRule` each holding
+  a `usage.Price` whose `Of` prices one call's usage, do the same for an
+  embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
   tokens by it and answers only the operator's `server.api_key`, each key has
