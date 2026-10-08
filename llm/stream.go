@@ -464,7 +464,7 @@ func (s *Stream) truncated() {
 	if !s.exhausted || s.err != nil || !s.unfinished() {
 		return
 	}
-	s.diags = append(s.diags, Diagnostic{
+	s.diags = s.diags.Add(Diagnostic{
 		Code: WireNoFinish, Class: ClassTransport, Stage: StageResponse,
 		Severity: SeverityLoss, Provider: s.meta.Provider, Model: s.meta.Model,
 		Detail: "the stream ended without a finish reason, so the answer is not known to be complete",

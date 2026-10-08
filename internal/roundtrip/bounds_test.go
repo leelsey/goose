@@ -160,3 +160,35 @@ func TestWhatABackendNamesIsBookedOnlySoLong(t *testing.T) {
 		t.Fatalf("rows = %d: the backend's names were booked whole", len(rows))
 	}
 }
+
+// The session a backend names, which a client's codec writes on its own
+// header, is held to so much there as on goose's; so is the model a stream
+// with no finish named, on the row.
+func TestASessionAndAModelABackendNamedAreHeldToSoMuch(t *testing.T) {
+	long := strings.Repeat("x", 100000)
+	up, _ := recorder(t, `{"id":"`+long+`","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	rec := proxyTo(t, p, openairesp.New(openairesp.Options{}), "/v1/responses", `{"model":"m","input":"hi"}`)
+	if n := len(rec.Header().Get(httpx.SessionHeader)); rec.Code != http.StatusOK || n > 1024 {
+		t.Fatalf("status = %d, session header of %d bytes", rec.Code, n)
+	}
+
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		"data: " + `{"id":"c","object":"chat.completion.chunk","model":"` + long + `","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\n",
+		"data: [DONE]\n\n",
+	})
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(cp), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openaichat.New(openaichat.Options{})}})
+	srec := httptest.NewRecorder()
+	s.ServeHTTP(srec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}`)))
+	for _, row := range mem.Records() {
+		for _, d := range row.Diags {
+			if len(d.Model) > 1024 {
+				t.Fatalf("a diagnostic named a model of %d bytes on the row", len(d.Model))
+			}
+		}
+	}
+}

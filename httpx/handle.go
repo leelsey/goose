@@ -172,6 +172,11 @@ func overlay(dst, src http.Header) {
 	for k, vs := range src {
 		dst.Del(k)
 		for _, v := range vs {
+			// A codec names the session the backend gave, which is held to
+			// so much here as wherever else goose writes it.
+			if http.CanonicalHeaderKey(k) == SessionHeader {
+				v = llm.Clip(v)
+			}
 			dst.Add(k, v)
 		}
 	}
