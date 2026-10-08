@@ -56,6 +56,10 @@ type choice struct {
 
 	run     []byte
 	runPart llm.Part
+
+	// unsigned are where the thinking awaiting its signature sits, latest
+	// last, so a signature finds the one it closes without reading back.
+	unsigned []int
 }
 
 // A long answer arrives as thousands of small deltas. Adding each to the part's
@@ -264,17 +268,16 @@ func (f *Folder) mergeThinking(c *choice, v *llm.Thinking) {
 			last.ID = cmp.Or(last.ID, v.ID)
 			c.appendTo(last, v.Text)
 		} else {
+			c.unsigned = append(c.unsigned, len(c.parts))
 			c.parts = append(c.parts, &llm.Thinking{ID: v.ID, Text: v.Text})
 		}
 	}
-	if v.Signature == "" {
+	if v.Signature == "" || !f.grow(c, len(v.Signature), "thinking") {
 		return
 	}
-	for i := len(c.parts) - 1; i >= 0; i-- {
-		if t, ok := c.parts[i].(*llm.Thinking); ok && t.Signature == "" && len(t.Redacted) == 0 {
-			if !sameItem(t, v) {
-				break
-			}
+	if n := len(c.unsigned); n > 0 {
+		if t := c.parts[c.unsigned[n-1]].(*llm.Thinking); sameItem(t, v) {
+			c.unsigned = c.unsigned[:n-1]
 			t.ID = cmp.Or(t.ID, v.ID)
 			t.Signature, t.Signer = v.Signature, v.Signer
 			return

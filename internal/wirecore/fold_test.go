@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -524,5 +526,26 @@ func TestFieldsDeltasWroteDifferentlyAreNamedWhenFolded(t *testing.T) {
 		if named != c.lost {
 			t.Fatalf("%s then %s: diagnostics = %+v", c.a, c.b, r.Diagnostics)
 		}
+	}
+}
+
+// Signatures arriving with no thinking left to close are each kept in time
+// they take, not after reading back over every one before them.
+func TestSignaturesWithNothingToCloseFoldInTimeTheyTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	frames := []*llm.Frame{{Delta: []llm.Part{&llm.Thinking{Text: "thought"}}}}
+	for range 200000 {
+		frames = append(frames, &llm.Frame{Delta: []llm.Part{&llm.Thinking{Signature: "s", Signer: llm.FamilyAnthropic}}})
+	}
+	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
+	start := time.Now()
+	resp, err := Fold(llm.StaticStream(llm.StreamMeta{}, frames), FoldOptions{})
+	if took := time.Since(start); err != nil || took > 3*time.Second {
+		t.Fatalf("took %v (%v): each signature read back over every one before it", took, err)
+	}
+	if first, _ := resp.Choices[0].Message.Content[0].(*llm.Thinking); first == nil || first.Text != "thought" || first.Signature != "s" {
+		t.Fatalf("first part = %+v: the thinking was not closed by the signature after it", resp.Choices[0].Message.Content[0])
 	}
 }
