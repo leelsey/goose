@@ -103,3 +103,17 @@ func (b *Beside) Note(body []byte, known map[string]bool, field string, a *llm.A
 	}
 	return d
 }
+
+// Uncounted says which of the caller's own fields a counting endpoint was not
+// sent, so that a count of a smaller request is not taken for the whole.
+func Uncounted(a *llm.Attempt, provider string, gone []string) {
+	if len(gone) == 0 {
+		return
+	}
+	sort.Strings(gone)
+	a.Note(llm.Diagnostic{
+		Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest,
+		Severity: llm.SeverityLoss, Provider: provider, Count: len(gone), Field: strings.Join(gone, ","),
+		Detail: "the counting endpoint takes none of these fields, so the count is of the request without them",
+	})
+}

@@ -244,3 +244,29 @@ func TestATokenCountIsNotAnsweredForALinkThatCannotCountIt(t *testing.T) {
 		t.Fatalf("count = %d %s, claude asked %q, gemini asked %q: no backend that would answer counts", rec.Code, rec.Body, *claudePath, *geminiPath)
 	}
 }
+
+// A field of the caller's own that the counting endpoint does not take is
+// named beside the count, which is of the request without it.
+func TestATokenCountSaysWhichOfTheCallersFieldsItLeftOut(t *testing.T) {
+	up, _, sent := counting(t, `{"input_tokens":42}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(
+		`{"model":"claude-x","context_management":{"edits":[]},"messages":[{"role":"user","content":"hi"}]}`)))
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*sent, "context_management") || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("count = %d, diagnostics %q, sent %s: the caller's field was left out without a word", rec.Code, d, *sent)
+	}
+
+	vup, _, vsent := counting(t, `{"totalTokens":17}`)
+	vp, _ := google.New(google.Options{ID: "vertex", BaseURL: vup.URL, APIKey: "k", Prefix: "/v1/projects/p/locations/l/publishers/google"})
+	vc, _ := goose.New(goose.WithProvider(vp))
+	vs, _ := httpx.New(vc, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec = httptest.NewRecorder()
+	vs.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:countTokens", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"cachedContent":"cachedContents/c1"}`)))
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*vsent, "cachedContent") || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("vertex count = %d %s, diagnostics %q, sent %s: the caller's field was left out without a word", rec.Code, rec.Body, d, *vsent)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"math"
 
 	"github.com/leelsey/goose/internal/httpcore"
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -46,11 +47,16 @@ func (p *Provider) CountTokens(ctx context.Context, a *llm.Attempt) (int, error)
 	if err := json.Unmarshal(body, &obj); err != nil {
 		return 0, llm.Errorf(llm.KindInternal, "count: %v", err)
 	}
+	var gone []string
 	for k := range obj {
 		if !countable[k] {
 			delete(obj, k)
+			if _, asked := a.Request.Extra[k]; asked {
+				gone = append(gone, k)
+			}
 		}
 	}
+	wirecore.Uncounted(a, p.ID(), gone)
 	if body, err = json.Marshal(obj); err != nil {
 		return 0, llm.Errorf(llm.KindInternal, "count: %v", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/leelsey/goose/internal/httpcore"
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -31,11 +32,16 @@ func (p *Provider) CountTokens(ctx context.Context, a *llm.Attempt) (int, error)
 	}
 	var count any
 	if strings.Contains(p.opts.Prefix, "/projects/") {
+		var gone []string
 		for k := range obj {
 			if !vertexCountable[k] {
 				delete(obj, k)
+				if _, asked := a.Request.Extra[k]; asked {
+					gone = append(gone, k)
+				}
 			}
 		}
+		wirecore.Uncounted(a, p.ID(), gone)
 		count = obj
 	} else {
 		model, _ := json.Marshal(modelPath(p.model(a)))
