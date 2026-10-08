@@ -243,3 +243,22 @@ func TestTheCatalogueComesFromModelGarden(t *testing.T) {
 		})
 	}
 }
+
+// A publisher whose models do not count says so with the code that keeps a
+// count from asking another vendor's tokeniser in its place.
+func TestAPublisherThatCannotCountSaysSo(t *testing.T) {
+	for _, model := range []string{"llama-4-maverick", "claude-sonnet-5"} {
+		p, err := New(Options{Project: "p", Model: model, Token: cloudauth.StaticToken("t")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		counter, ok := p.(llm.Counter)
+		if !ok {
+			continue
+		}
+		_, err = counter.CountTokens(context.Background(), &llm.Attempt{Model: model, Recorder: llm.NopRecorder{}, Request: &llm.Request{Model: model}})
+		if e := llm.AsError(err); e == nil || e.Code != llm.CapNoCount {
+			t.Errorf("%s: err = %v: a backend that cannot count must say so as one", model, err)
+		}
+	}
+}

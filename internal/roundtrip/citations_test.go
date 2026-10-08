@@ -366,6 +366,12 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 			"event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":1,"item":`+item+`}`+"\n\n")
 		return append(events, message("msg_2", "Bravo")...)
 	}
+	spelledOtherwise := []string{
+		"event: response.output_item.added\ndata: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}` + "\n\n",
+		"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"Alpha"}` + "\n\n",
+		"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":1,"delta":"Bravo"}` + "\n\n",
+		"event: response.output_item.done\ndata: " + `{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Alpha"},{"type":"output_text","text":"Bravo","Annotations":[` + annotation + `]}]}}` + "\n\n",
+	}
 	// A backend that never announces its items still names them as they
 	// close, and the second's text runs on after the first's.
 	var unannounced []string
@@ -383,6 +389,7 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 		{"a failed image between", between(`{"type":"image_generation_call","id":"ig_1","status":"failed","result":null}`), true},
 		{"an empty reasoning item between", between(`{"type":"reasoning","summary":[]}`), true},
 		{"two parts of one message", message("msg_1", "Alpha", "Bravo"), true},
+		{"two parts, annotations spelled another way", spelledOtherwise, true},
 		{"two messages never announced", unannounced, true},
 		{"one message alone", message("msg_1", "Alpha"), false},
 	} {

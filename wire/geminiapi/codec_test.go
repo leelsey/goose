@@ -375,3 +375,19 @@ func TestARefusalFlattenedToTextIsReportedOnce(t *testing.T) {
 		t.Fatalf("drop.refusal noted %d times: one refusal in two deltas is one refusal", n)
 	}
 }
+
+// What a part says beside a thought, a call or a result has no place in goose,
+// and each is named.
+func TestWhatAPartSaysBesideWhatGooseHoldsNoPlaceForIsNamed(t *testing.T) {
+	for name, part := range map[string]string{
+		"thought": `{"text":"why","thought":true,"partMetadata":{"k":1}}`,
+		"call":    `{"functionCall":{"name":"f","args":{}},"partMetadata":{"k":1}}`,
+		"result":  `{"functionResponse":{"name":"f","response":{}},"partMetadata":{"k":1}}`,
+		"image":   `{"inlineData":{"mimeType":"image/png","data":"AAAA"},"partMetadata":{"k":1}}`,
+	} {
+		_, diags, err := DecodeParts([]json.RawMessage{json.RawMessage(part)})
+		if err != nil || !diags.Has(llm.DropExtraField) {
+			t.Errorf("%s: diagnostics = %v (%v): what the part said went without a word", name, diags.Codes(), err)
+		}
+	}
+}
