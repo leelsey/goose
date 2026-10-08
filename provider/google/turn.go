@@ -68,8 +68,10 @@ func (c callNames) fill(parts []llm.Part, pending *bool) ([]llm.Part, int, error
 			}
 			name, ok := c[v.ID]
 			if !ok {
+				// Another backend, one holding the conversation the call
+				// was made in, may well carry it.
 				return nil, 0, &llm.Error{
-					Kind: llm.KindInvalidRequest, Sent: false,
+					Kind: llm.KindUnsupported, Sent: false,
 					Message: "tool result " + strconv.Quote(v.ID) + " answers no call earlier in the conversation, " +
 						"and this backend needs the name of the function a result answers",
 				}

@@ -115,7 +115,9 @@ were left alone.
   though a later link could have carried it, and a chat completions or Ollama
   link was sent the turn it had emptied as one saying nothing. Such a turn is
   now dropped and named, that link passed over, and the request refused as
-  unsupported only where no link can carry it.
+  unsupported only where no link can carry it. So is a Gemini link sent a
+  tool's result whose call another backend holds, as a client continuing a
+  stored response sends.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.

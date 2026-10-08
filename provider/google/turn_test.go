@@ -86,7 +86,7 @@ func TestAToolResultThatAnswersNoCallIsRefusedUnsent(t *testing.T) {
 	req := &llm.Request{Messages: []llm.Message{user("weather?"), result("call_9")}}
 	_, err := p.Complete(context.Background(), attempt(req))
 	e := llm.AsError(err)
-	if e == nil || e.Kind != llm.KindInvalidRequest || e.Sent || !strings.Contains(e.Message, `"call_9"`) {
+	if e == nil || e.Kind != llm.KindUnsupported || e.Sent || !strings.Contains(e.Message, `"call_9"`) {
 		t.Fatalf("error = %+v: a result with nothing to name it by cannot be sent, and says which", e)
 	}
 	if len(*bodies) != 0 {

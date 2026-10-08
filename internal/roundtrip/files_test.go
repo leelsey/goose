@@ -877,3 +877,22 @@ func TestAnEmptiedTurnDoesNotPartACallFromItsOutput(t *testing.T) {
 		t.Fatalf("sent %s (%v): a call was kept from its output by a turn that said nothing", *sent, err)
 	}
 }
+
+// A result whose call another backend holds, as one continuing a stored
+// response sends, is that backend's to carry: a link that needs the call it
+// answers passes it on rather than ending the chain.
+func TestAResultWhoseCallAnotherBackendHoldsGoesToIt(t *testing.T) {
+	gup, gsent := recorder(t, geminiAnswer)
+	rup, rsent := recorder(t, respAnswer)
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
+	rp, _ := openai.New(openai.Options{ID: "resp", BaseURL: rup.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithProvider(rp), goose.WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "gemini"}, {Provider: "resp"}}}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(
+		`{"model":"m","previous_response_id":"resp_0","input":[{"type":"function_call_output","call_id":"c1","output":"r"}]}`)))
+	if rec.Code != http.StatusOK || *gsent != "" || !strings.Contains(*rsent, "resp_0") {
+		t.Fatalf("status = %d %s, gemini sent %q: the backend holding the call was never asked", rec.Code, rec.Body, *gsent)
+	}
+}
