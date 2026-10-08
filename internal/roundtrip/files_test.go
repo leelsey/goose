@@ -652,3 +652,26 @@ func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s", rec.Code, d, *csent)
 	}
 }
+
+// A block carried as written that ends a turn gives the turn its breakpoint,
+// which goes once and spends the budget once; one inside a tool's result keeps
+// its own, and is not said to have been lost.
+func TestACarriedBlocksBreakpointGoesOnce(t *testing.T) {
+	doc := `{"type":"document","source":{"type":"file","file_id":"file_1"},"cache_control":{"type":"ephemeral"}}`
+	body := `{"model":"m","max_tokens":16,"messages":[` +
+		`{"role":"user","content":[` + doc + `]},{"role":"assistant","content":"a"},` +
+		`{"role":"user","content":[` + doc + `]},{"role":"assistant","content":"b"},` +
+		`{"role":"user","content":[{"type":"text","text":"compare","cache_control":{"type":"ephemeral"}}]}]}`
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Count(*sent, `"cache_control"`) != 3 || strings.Contains(d, llm.DropCacheHint) {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: three breakpoints were asked and fit", rec.Code, d, *sent)
+	}
+	inResult := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[` + strings.Replace(doc, `"type":"document"`, `"type":"search_result"`, 1) + `]},{"type":"text","text":"go on"}]}]}`
+	rec = proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", inResult)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Count(*sent, `"cache_control"`) != 1 || strings.Contains(d, llm.DropCacheHint) {
+		t.Fatalf("diagnostics %q, sent %s: the breakpoint a carried block kept was said to be lost, or went twice", d, *sent)
+	}
+}

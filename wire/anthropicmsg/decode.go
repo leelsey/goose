@@ -294,27 +294,14 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 	for i, item := range items {
 		var kind string
 		_ = field(item, "type", &kind)
-		turns := false
+		var asked *llm.CacheHint
 		if raw, ok := item["cache_control"]; ok && string(raw) != "null" {
 			var cc cacheControl
 			if err := json.Unmarshal(raw, &cc); err == nil {
-				switch {
-				case kind == "document" && (inResult || i < len(items)-1):
-					// A document keeps its own breakpoint, which is where a
-					// large one is cached from, except as a turn's last
-					// block, where it is the turn's and every wire that
-					// caches has a place for it.
-				case i == len(items)-1:
-					hint, turns = cc.hint(), kind == "document"
-				default:
-					diags = append(diags, llm.Diagnostic{
-						Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StageDecode,
-						Severity: llm.SeverityInfo, Format: Name, Count: i,
-						Detail: "a breakpoint on a block other than the last one cannot be expressed, and was not extended to cover more than was asked",
-					})
-				}
+				asked = cc.hint()
 			}
 		}
+		before := len(parts)
 		switch kind {
 		case "text":
 			var s string
@@ -389,11 +376,6 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 			if err != nil {
 				return nil, nil, diags, err
 			}
-			if f, ok := img.(*llm.File); ok && turns {
-				if delete(f.Extra, "cache_control"); len(f.Extra) == 0 {
-					f.Extra, f.ExtraFrom = nil, ""
-				}
-			}
 			parts = append(parts, img)
 			if _, carried := img.(*llm.Raw); carried {
 				diags = append(diags, llm.Diagnostic{
@@ -409,6 +391,43 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
 				Severity: llm.SeverityInfo, Format: Name, Field: kind,
 				Detail: "content block carried verbatim",
+			})
+		}
+		if asked == nil {
+			continue
+		}
+		var made llm.Part
+		if len(parts) > before {
+			made = parts[len(parts)-1]
+		}
+		// A document, or a block carried as written, keeps its own
+		// breakpoint, which is where a large one is cached from, except as a
+		// turn's last block, where it is the turn's and every wire that
+		// caches has a place for it. Any other block's is the turn's as its
+		// last, and has no place elsewhere.
+		last := i == len(items)-1
+		switch p := made.(type) {
+		case *llm.File:
+			if last && !inResult {
+				hint = asked
+				if delete(p.Extra, "cache_control"); len(p.Extra) == 0 {
+					p.Extra, p.ExtraFrom = nil, ""
+				}
+			}
+		case *llm.Raw:
+			if last && !inResult {
+				hint = asked
+				p.JSON = withoutCacheControl(p.JSON)
+			}
+		default:
+			if last {
+				hint = asked
+				continue
+			}
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StageDecode,
+				Severity: llm.SeverityInfo, Format: Name, Count: i,
+				Detail: "a breakpoint on a block other than the last one cannot be expressed, and was not extended to cover more than was asked",
 			})
 		}
 	}
@@ -507,4 +526,19 @@ func quoted(s string) string {
 		return `""`
 	}
 	return `"` + s + `"`
+}
+
+// withoutCacheControl is a block carried as written without its breakpoint,
+// which the turn it ends now holds.
+func withoutCacheControl(block json.RawMessage) json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(block, &obj) != nil {
+		return block
+	}
+	delete(obj, "cache_control")
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return block
+	}
+	return b
 }
