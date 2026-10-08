@@ -589,6 +589,7 @@ func TestAPassthroughKeepsTheRequestIDItsOwn(t *testing.T) {
 func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("request-id", "req_011CS")
+		w.Header().Set(UpstreamRequestIDHeader, "spoofed")
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(up.Close)
@@ -599,7 +600,7 @@ func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
 	srv := server(t, p, Options{Passthrough: "a", Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
 	resp := post(t, srv, "/v1/messages/batches", `{}`, nil)
 	defer resp.Body.Close()
-	if got := resp.Header.Get(UpstreamRequestIDHeader); got != "req_011CS" {
-		t.Fatalf("upstream id = %q", got)
+	if got := resp.Header.Values(UpstreamRequestIDHeader); len(got) != 1 || got[0] != "req_011CS" {
+		t.Fatalf("upstream id = %q: the backend's own id, once", got)
 	}
 }
