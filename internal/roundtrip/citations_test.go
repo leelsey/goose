@@ -392,6 +392,21 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 			t.Fatalf("%s: refused = %v, want %v:\n%s", c.name, failed, c.misplaced, rec.Body)
 		}
 	}
+
+	// An item the stream cannot write leaves the message open too; it is a
+	// loss of its own, so the run it leaves is read without a strict caller.
+	backend, emit := sseBackend(t, "text/event-stream")
+	events := append([]string{"event: response.created\ndata: " + `{"type":"response.created","response":{"id":"resp_1","model":"m","status":"in_progress"}}` + "\n\n"},
+		between(`{"id":"x_1","status":"completed"}`)...)
+	emit(append(events, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"))
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	gc, _ := goose.New(goose.WithProvider(p))
+	s, _ := httpx.New(gc, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"m","input":"hi","stream":true}`)))
+	if d := rec.Result().Trailer.Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: the annotations were read against text that was not theirs", d)
+	}
 }
 
 // Annotations that are not a list are no annotations the Responses wire can

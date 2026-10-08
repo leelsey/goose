@@ -264,6 +264,23 @@ func (s *streamer) notePart(p llm.Part) {
 	}
 }
 
+// EndsMessage says this wire's stream writes a part as an item of its own,
+// which closes the message any text before it went into. Text after it opens
+// another. It is writePart's own rule, for a backend's adapter that has to
+// know where a streamed message ends.
+func EndsMessage(p llm.Part) bool {
+	switch v := p.(type) {
+	case *llm.Thinking:
+		return len(v.Redacted) == 0 && (v.Text != "" || v.Signature != "" || v.ID != "")
+	case *llm.Image:
+		return len(v.Data) > 0
+	case *llm.Raw:
+		_, ok := rawItem(v)
+		return ok
+	}
+	return false
+}
+
 // writePart puts a part on the stream once what it loses has been let through.
 func (s *streamer) writePart(p llm.Part) {
 	switch v := p.(type) {

@@ -611,22 +611,10 @@ type responsesParser struct {
 // reasoning item with nothing in it does, leaves the message open.
 func (r *responsesParser) frames() (*llm.Frame, error) {
 	f, err := r.next()
-	if f != nil && slices.ContainsFunc(f.Delta, endsRun) {
+	if f != nil && slices.ContainsFunc(f.Delta, openairesp.EndsMessage) {
 		r.run = 0
 	}
 	return f, err
-}
-
-func endsRun(p llm.Part) bool {
-	switch v := p.(type) {
-	case *llm.Thinking:
-		return len(v.Redacted) == 0 && (v.Text != "" || v.Signature != "" || v.ID != "")
-	case *llm.Image:
-		return len(v.Data) > 0
-	case *llm.Raw:
-		return v.Vendor == openairesp.Name
-	}
-	return false
 }
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
