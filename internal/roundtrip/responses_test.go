@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -128,7 +129,7 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 			fail("instructions", want, have)
 		}
 	}
-	if want, have := itemKinds(in["input"])[lead:], itemKinds(out["input"]); !reflect.DeepEqual(want, have) {
+	if want, have := itemKinds(in["input"])[lead:], itemKinds(out["input"]); !slices.Equal(want, have) {
 		fail("input", want, have)
 	}
 }
