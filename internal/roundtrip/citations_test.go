@@ -426,6 +426,28 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 		}
 	}
 
+	// Nor where its deltas name nothing and its close names it.
+	{
+		backend, emit := sseBackend(t, "text/event-stream")
+		var events []string
+		for _, m := range [][2]string{{"msg_1", "Hello"}, {"msg_2", "Again"}} {
+			events = append(events,
+				"event: response.output_text.delta\ndata: "+`{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"`+m[1]+`"}`+"\n\n",
+				"event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"`+m[0]+`","role":"assistant","status":"completed","content":[{"type":"output_text","text":"`+m[1]+`"}]}}`+"\n\n")
+		}
+		emit(append(events, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"))
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		gc, _ := goose.New(goose.WithProvider(p))
+		s, _ := httpx.New(gc, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"m","input":"hi","stream":true}`)))
+		for _, word := range []string{"Hello", "Again"} {
+			if n := strings.Count(rec.Body.String(), `"delta":"`+word+`"`); n != 1 {
+				t.Fatalf("%s went %d times:\n%s", word, n, rec.Body)
+			}
+		}
+	}
+
 	// Nor is the second's text lost for the first having streamed none.
 	{
 		backend, emit := sseBackend(t, "text/event-stream")

@@ -626,9 +626,13 @@ func (r *responsesParser) frames() (*llm.Frame, error) {
 
 // textFor starts counting what has streamed of another message item. One that
 // goes unnamed is the item already streaming, which is all a backend that
-// names none of its deltas can mean.
+// names none of its deltas can mean, and the first name given is that item's.
 func (r *responsesParser) textFor(item string) {
-	if item != "" && item != r.texting {
+	switch {
+	case item == "" || item == r.texting:
+	case r.texting == "":
+		r.texting = item
+	default:
 		r.texting, r.textSent, r.refusalSent = item, 0, 0
 	}
 }
@@ -676,7 +680,8 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 		parts = append(parts, &llm.Refusal{Text: refusal[r.refusalSent:]})
 	}
 	r.run += max(len(text)-r.textSent, 0)
-	r.textSent, r.refusalSent = len(text), len(refusal)
+	// The item is closed, so what streams next is another's.
+	r.texting, r.textSent, r.refusalSent = "", 0, 0
 	if len(parts) == 0 {
 		return nil
 	}
