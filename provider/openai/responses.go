@@ -595,8 +595,12 @@ type responsesParser struct {
 	attempt     *llm.Attempt
 	textSent    int
 	refusalSent int
-	callOpen    bool
-	argsSent    int
+	// texting is the message item textSent and refusalSent count for: a
+	// backend that never announces its items says which one a delta or a
+	// closing item is only by naming it.
+	texting  string
+	callOpen bool
+	argsSent int
 	// summarised is the reasoning item whose summary has streamed, so its
 	// closing item adds nothing unless it brings a signature.
 	summarised string
@@ -617,7 +621,15 @@ func (r *responsesParser) frames() (*llm.Frame, error) {
 	return f, err
 }
 
+// textFor starts counting what has streamed of another message item.
+func (r *responsesParser) textFor(item string) {
+	if item != r.texting {
+		r.texting, r.textSent, r.refusalSent = item, 0, 0
+	}
+}
+
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
+	r.textFor(it.ID)
 	var text, refusal string
 	var extra map[string]json.RawMessage
 	// An annotation points into its own part's text. Streamed, that text is
@@ -743,10 +755,12 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 				Extra: wirecore.Extras(env.Response, responsesKnown, r.attempt, openairesp.Name),
 			}, nil
 		case "response.output_text.delta":
+			r.textFor(env.ItemID)
 			r.textSent += len(env.Delta)
 			r.run += len(env.Delta)
 			return &llm.Frame{Delta: []llm.Part{&llm.Text{Text: env.Delta}}}, nil
 		case "response.refusal.delta":
+			r.textFor(env.ItemID)
 			r.refusalSent += len(env.Delta)
 			return &llm.Frame{Delta: []llm.Part{&llm.Refusal{Text: env.Delta}}}, nil
 		case "response.reasoning_summary_text.delta":
@@ -754,7 +768,7 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 			return &llm.Frame{Delta: []llm.Part{&llm.Thinking{ID: env.ItemID, Text: env.Delta}}}, nil
 		case "response.output_item.added":
 			if env.Item != nil && env.Item.Type == "message" {
-				r.textSent, r.refusalSent = 0, 0
+				r.texting, r.textSent, r.refusalSent = env.Item.ID, 0, 0
 			}
 			if env.Item != nil && env.Item.Type == "function_call" {
 				idx := r.toolIdx

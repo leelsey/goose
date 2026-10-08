@@ -366,6 +366,12 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 			"event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":1,"item":`+item+`}`+"\n\n")
 		return append(events, message("msg_2", "Bravo")...)
 	}
+	// A backend that never announces its items still names them as they
+	// close, and the second's text runs on after the first's.
+	var unannounced []string
+	for _, m := range [][2]string{{"msg_1", `{"type":"output_text","text":"Alpha"}`}, {"msg_2", `{"type":"output_text","text":"Bravo","annotations":[` + annotation + `]}`}} {
+		unannounced = append(unannounced, "event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"`+m[0]+`","role":"assistant","status":"completed","content":[`+m[1]+`]}}`+"\n\n")
+	}
 	for _, c := range []struct {
 		name      string
 		events    []string
@@ -377,6 +383,7 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 		{"a failed image between", between(`{"type":"image_generation_call","id":"ig_1","status":"failed","result":null}`), true},
 		{"an empty reasoning item between", between(`{"type":"reasoning","summary":[]}`), true},
 		{"two parts of one message", message("msg_1", "Alpha", "Bravo"), true},
+		{"two messages never announced", unannounced, true},
 		{"one message alone", message("msg_1", "Alpha"), false},
 	} {
 		backend, emit := sseBackend(t, "text/event-stream")
@@ -390,6 +397,20 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 		failed := strings.Contains(rec.Body.String(), "response.failed")
 		if failed != c.misplaced {
 			t.Fatalf("%s: refused = %v, want %v:\n%s", c.name, failed, c.misplaced, rec.Body)
+		}
+	}
+
+	// Nor is the second's text lost for the first having streamed none.
+	{
+		backend, emit := sseBackend(t, "text/event-stream")
+		emit(append(unannounced, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"))
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		gc, _ := goose.New(goose.WithProvider(p))
+		s, _ := httpx.New(gc, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"m","input":"hi","stream":true}`)))
+		if !strings.Contains(rec.Body.String(), `"delta":"Bravo"`) {
+			t.Fatalf("the second message's text was lost:\n%s", rec.Body)
 		}
 	}
 
