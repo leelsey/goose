@@ -235,8 +235,9 @@ summary = true
 # what the call cost. The first entry naming a call prices it. provider narrows
 # an entry to one [[provider]]. A cache price left out is guessed high rather
 # than low: a read at the input price, a write at twice it, and a one-hour write
-# at the dearer of the two. A backend that prices its own calls, as an agent CLI
-# does, is never priced from here.
+# at the dearer of the two. A backend that prices its own calls, as the Claude
+# CLI does, is never priced from here; the other agent CLIs do not, so a rule
+# that names every model prices their calls too unless provider narrows it.
 # These are illustrations, not anybody's current prices.
 # [[price]]
 # provider = "claude"
