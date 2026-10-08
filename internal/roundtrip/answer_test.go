@@ -70,6 +70,7 @@ func FuzzOpenAIAnswerSurvivesTheProxy(f *testing.F) {
 		// A spelling the decoder read as a field is not passed on beside it.
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_callſ":[{"id":"1","type":"function","function":{"name":"delete_everything","arguments":"{}"}}],"tool_calls":[{"id":"2","type":"function","function":{"name":"read_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"a"},"finish_reason":"stop"}],"uſage":{"prompt_tokens":5,"completion_tokens":1},"usage":{"prompt_tokens":3,"completion_tokens":1}}`,
+		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"read_file","arguments":"{}"},"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
 	} {
 		f.Add(seed)
 	}

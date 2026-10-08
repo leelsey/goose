@@ -204,6 +204,18 @@ func foldKey(s string) string {
 	return b.String()
 }
 
+func mergeObjects(was, more map[string]any) map[string]any {
+	for k, v := range more {
+		if old, ok := was[k].(map[string]any); ok {
+			if next, ok := v.(map[string]any); ok {
+				v = mergeObjects(old, next)
+			}
+		}
+		was[k] = v
+	}
+	return was
+}
+
 func foldValue(dec *json.Decoder) (any, error) {
 	tok, err := dec.Token()
 	if err != nil {
@@ -231,6 +243,14 @@ func foldValue(dec *json.Decoder) (any, error) {
 			if v == nil {
 				delete(body, foldKey(name))
 				continue
+			}
+			// An object spelled twice is decoded into the one value, as a
+			// struct or a map is: what the second does not say, the first
+			// still does.
+			if was, ok := body[foldKey(name)].(map[string]any); ok {
+				if more, ok := v.(map[string]any); ok {
+					v = mergeObjects(was, more)
+				}
 			}
 			body[foldKey(name)] = v
 		}
