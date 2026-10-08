@@ -95,11 +95,19 @@ func claudeParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 				}},
 			})
 		}
+		// A line that says the run failed says nothing of why the answer
+		// stopped, so none is made up for it: one cut short is not taken for
+		// one that ran to its end.
+		failed := evt.IsError || evt.APIErrorStatus != nil
+		stop := llm.StopNone
+		if !failed {
+			stop = st.ending()
+		}
 		frames = append(frames, &llm.Frame{
 			Session: st.session, Usage: &u, Total: true, TurnEnd: true,
-			Stop: st.ending(),
+			Stop: stop,
 		})
-		if evt.IsError || evt.APIErrorStatus != nil {
+		if failed {
 			status := 0
 			if evt.APIErrorStatus != nil {
 				status = *evt.APIErrorStatus

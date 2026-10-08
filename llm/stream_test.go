@@ -891,3 +891,19 @@ func TestPrimingTwiceTellsTheSameStory(t *testing.T) {
 		}
 	}
 }
+
+// A backend that said it failed before its answer ran to its end has not
+// answered whole, though a stop is made up for it afterwards.
+func TestAFailureBeforeTheEndIsNotUndoneByALaterStop(t *testing.T) {
+	s := StaticStream(StreamMeta{}, []*Frame{
+		{Delta: []Part{&Text{Text: "do"}}},
+		{Err: &Error{Kind: KindUpstream, Message: "overloaded"}},
+		{Stop: StopEnd, TurnEnd: true},
+	})
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	if s.Whole() {
+		t.Fatal("a stream that failed short read as whole once a stop followed")
+	}
+}

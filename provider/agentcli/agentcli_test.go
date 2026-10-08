@@ -1056,3 +1056,29 @@ func TestSystemTurnsAreSetApartInTheSystemPrompt(t *testing.T) {
 		t.Fatalf("system = %q: the turns ran together", system)
 	}
 }
+
+// A run that said it failed before its answer had run to its end is not taken
+// for one that ran to it, read whole or read up to the failure; one that
+// finished its answer and then said it failed is.
+func TestARunThatFailedIsWholeOnlyWhereItsAnswerWas(t *testing.T) {
+	for script, whole := range map[string]bool{"fake-claude-fail.sh": false, "fake-claude-out-of-turns.sh": true} {
+		p := provider(t, Claude, script, nil)
+		resp, err := p.Complete(context.Background(), attempt(hello()))
+		if err == nil || resp == nil || resp.Whole != whole {
+			t.Fatalf("%s: whole = %v, err = %v", script, resp != nil && resp.Whole, err)
+		}
+		s, err := p.Stream(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for f := range s.Frames() {
+			if f.Err != nil {
+				break
+			}
+		}
+		_ = s.Close()
+		if s.Whole() != whole {
+			t.Fatalf("%s streamed: whole = %v", script, s.Whole())
+		}
+	}
+}

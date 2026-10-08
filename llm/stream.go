@@ -58,8 +58,10 @@ type Stream struct {
 	to        Renders
 	exhausted bool
 	// failedAtEnd says the backend said it failed only once its answer had
-	// run to its end, as an agent out of turns does on the line closing it.
-	failedAtEnd bool
+	// run to its end, as an agent out of turns does on the line closing it;
+	// failedShort that it said so before then, which a stop made up after
+	// it does not undo.
+	failedAtEnd, failedShort bool
 
 	turn    Usage
 	total   Usage
@@ -273,7 +275,11 @@ func (s *Stream) absorb(f *Frame) {
 	}
 	if f.Err != nil {
 		s.err = f.Err
-		s.failedAtEnd = s.failedAtEnd || !s.unfinished()
+		if s.unfinished() {
+			s.failedShort = true
+		} else {
+			s.failedAtEnd = true
+		}
 	}
 }
 
@@ -448,7 +454,7 @@ func (s *Stream) unfinished() bool {
 func (s *Stream) Whole() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return (s.exhausted || s.failedAtEnd) && !s.unfinished()
+	return (s.exhausted || s.failedAtEnd) && !s.failedShort && !s.unfinished()
 }
 
 func (s *Stream) truncated() {
