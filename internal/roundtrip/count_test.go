@@ -190,3 +190,26 @@ func TestATokenCountPassesOverWhatACallPassesOver(t *testing.T) {
 		t.Fatalf("count behind an open breaker = %d %s, gemini asked %v, the broken link asked %d times", rec.Code, rec.Body, *geminiPaths, failed)
 	}
 }
+
+// A count generates nothing, so it supplies no ceiling for an answer, and the
+// caller's thinking is counted as it was asked for rather than fitted under
+// one.
+func TestATokenCountIsNotFittedToAnAnswer(t *testing.T) {
+	up, _, sent := counting(t, `{"input_tokens":42}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	for _, body := range []string{
+		`{"model":"claude-x","messages":[{"role":"user","content":"hi"}]}`,
+		`{"model":"claude-x","thinking":{"type":"enabled","budget_tokens":64000},"messages":[{"role":"user","content":"hi"}]}`,
+	} {
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(body)))
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || d != "" {
+			t.Errorf("count = %d, diagnostics %q: nothing was lost", rec.Code, d)
+		}
+		if strings.Contains(body, "budget_tokens") && !strings.Contains(*sent, `"budget_tokens":64000`) {
+			t.Errorf("sent %s: the budget asked for is the one counted", *sent)
+		}
+	}
+}

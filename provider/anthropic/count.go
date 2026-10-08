@@ -25,6 +25,15 @@ func (p *Provider) CountTokens(ctx context.Context, a *llm.Attempt) (int, error)
 	if p.opts.Path != nil {
 		return 0, &llm.Error{Kind: llm.KindUnsupported, Provider: p.ID(), Message: "this backend counts tokens at an endpoint goose does not speak"}
 	}
+	// A count generates nothing, so the ceiling an answer would need, and the
+	// room thinking would need beneath it, are not the count's to supply or to
+	// fit: the request is built under one the caller's thinking fits, which
+	// the count is then sent without.
+	ceiling := defaultMaxTokens
+	if th := a.Request.Thinking; th != nil && th.Budget >= ceiling {
+		ceiling = th.Budget + 1
+	}
+	a.Request.MaxOutputTokens = &ceiling
 	body, _, err := p.buildRequest(a, false)
 	if err != nil {
 		return 0, err
