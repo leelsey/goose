@@ -276,25 +276,29 @@ func (m *Manager) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) e
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	// mu orders the writes, and errMu what one that failed left: a write a
+	// client stopped reading blocks under mu, and a stop must not wait on it.
 	var (
-		mu       sync.Mutex
-		writeErr error
+		mu, errMu sync.Mutex
+		writeErr  error
 	)
+	failed := func() error {
+		errMu.Lock()
+		defer errMu.Unlock()
+		return writeErr
+	}
 	send := func(frame map[string]any) {
 		mu.Lock()
 		defer mu.Unlock()
-		if writeErr != nil || ctx.Err() != nil {
+		if failed() != nil || ctx.Err() != nil {
 			return
 		}
 		if err := json.NewEncoder(out).Encode(frame); err != nil {
+			errMu.Lock()
 			writeErr = err
+			errMu.Unlock()
 			cancel()
 		}
-	}
-	failed := func() error {
-		mu.Lock()
-		defer mu.Unlock()
-		return writeErr
 	}
 
 	var readErr error

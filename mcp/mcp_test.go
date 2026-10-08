@@ -3582,3 +3582,26 @@ func TestAReportThatCameInLinesIsStillReadable(t *testing.T) {
 		t.Errorf("message = %q, want %q", p.Message, want)
 	}
 }
+
+// A client that stops reading leaves a write blocked, and a stop still ends
+// the serving rather than waiting behind it.
+func TestAStopIsNotKeptWaitingBehindABlockedWrite(t *testing.T) {
+	m := NewManager()
+	defer m.Close()
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	_, outW := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- m.ServeStdio(ctx, inR, outW) }()
+	if _, err := fmt.Fprintln(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a stop waited on a write the client will never read")
+	}
+}
