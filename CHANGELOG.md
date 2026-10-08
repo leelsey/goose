@@ -88,6 +88,9 @@ were left alone.
   call or either mode's summary, was killed by the broken pipe before it booked
   what was billed, stopped its tool servers or removed the file an agent CLI's
   system prompt was written to. The write now fails and goose carries on.
+- `goose mcp` told to stop while its client had stopped reading, its answer
+  waiting to be written, waited on that write for good, and so did every stop
+  after it. It now stops once its calls have had their time to settle.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
