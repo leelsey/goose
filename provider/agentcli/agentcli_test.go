@@ -1061,8 +1061,16 @@ func TestSystemTurnsAreSetApartInTheSystemPrompt(t *testing.T) {
 // for one that ran to it, read whole or read up to the failure; one that
 // finished its answer and then said it failed is.
 func TestARunThatFailedIsWholeOnlyWhereItsAnswerWas(t *testing.T) {
-	for script, whole := range map[string]bool{"fake-claude-fail.sh": false, "fake-claude-out-of-turns.sh": true, "fake-claude-second-turn-fails.sh": false} {
-		p := provider(t, Claude, script, nil)
+	for _, c := range []struct {
+		kind   Kind
+		script string
+		whole  bool
+	}{
+		{Claude, "fake-claude-fail.sh", false}, {Claude, "fake-claude-out-of-turns.sh", true},
+		{Claude, "fake-claude-second-turn-fails.sh", false}, {Copilot, "fake-copilot-second-turn-fails.sh", false},
+	} {
+		script, whole := c.script, c.whole
+		p := provider(t, c.kind, script, nil)
 		resp, err := p.Complete(context.Background(), attempt(hello()))
 		if err == nil || resp == nil || resp.Whole != whole {
 			t.Fatalf("%s: whole = %v, err = %v", script, resp != nil && resp.Whole, err)
