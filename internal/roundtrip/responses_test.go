@@ -143,7 +143,9 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 			fail("instructions", want, have)
 		}
 	}
-	want := itemKinds(items)[lead:]
+	// An empty message carries nothing a backend is sent: it sets no turn
+	// apart, or stands as an empty turn a backend drops and names.
+	want := itemKinds(slices.DeleteFunc(slices.Clone(items[lead:]), emptyMessage))
 	if text {
 		want = []string{"message"}
 	}
@@ -167,6 +169,40 @@ func itemField(item map[string]json.RawMessage, name string) string {
 	var s string
 	_ = json.Unmarshal(item[name], &s)
 	return s
+}
+
+// emptyMessage says an item is a message that carries nothing: no content,
+// or only texts with no words and nothing but empty fields beside them.
+func emptyMessage(item map[string]json.RawMessage) bool {
+	if kind := itemField(item, "type"); kind != "" && kind != "message" {
+		return false
+	}
+	raw := bytes.TrimSpace(item["content"])
+	var s string
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &s) == nil && s == "" {
+		return true
+	}
+	var parts []map[string]json.RawMessage
+	if json.Unmarshal(raw, &parts) != nil {
+		return false
+	}
+	for _, part := range parts {
+		switch itemField(part, "type") {
+		case "input_text", "output_text", "text":
+		default:
+			return false
+		}
+		if itemField(part, "text") != "" {
+			return false
+		}
+		for k, v := range part {
+			var nothing bytes.Buffer
+			if k != "type" && k != "text" && (json.Compact(&nothing, v) != nil || !slices.Contains([]string{"null", "[]", "{}"}, nothing.String())) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func leadingSystemItems(items []map[string]json.RawMessage) int {
