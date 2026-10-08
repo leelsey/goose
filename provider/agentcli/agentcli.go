@@ -304,6 +304,9 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 	if err != nil {
 		return nil, err
 	}
+	// Folded here rather than streamed to the caller, it lets through what a
+	// stream of it would.
+	s.Tolerate(a.Policy.Allow...)
 	// What folding notes is the attempt's, weighed as its other notes are,
 	// where the attempt keeps notes; otherwise it stays on the answer.
 	var rec llm.Recorder

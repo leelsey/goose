@@ -112,6 +112,9 @@ were left alone.
   another vendor's backend keeps does, ended the chain there as malformed,
   though a later link could have carried it. That link is now passed over,
   and the request refused as unsupported only where no link can carry it.
+- An agent CLI run that ended without saying why was refused when asked for
+  whole, even where the caller's policy allows a missing finish reason, as a
+  stream of the same run is not.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed

@@ -755,6 +755,20 @@ func TestTheAnthropicFramingAsItsAPIWritesItIsRead(t *testing.T) {
 	}
 }
 
+// A run that ended without saying why is refused as a stream of it is, and
+// let through as one is where the caller's policy allows it.
+func TestARunWithNoFinishIsHeldToThePolicyAsAStreamIs(t *testing.T) {
+	p := provider(t, Copilot, "fake-copilot-cut.sh", nil)
+	if _, err := p.Complete(context.Background(), attempt(hello())); err == nil {
+		t.Fatal("a run that never said why it ended was taken for whole")
+	}
+	a := attempt(hello())
+	a.Policy = llm.LossPolicy{Allow: []string{llm.WireNoFinish}}
+	if _, err := p.Complete(context.Background(), a); err != nil {
+		t.Fatalf("err = %v: what the caller allows on a stream was refused unstreamed", err)
+	}
+}
+
 // A turn framed as Anthropic's that says it stopped for a tool hands over the
 // call it made, and the thinking before it, rather than a stop with no call.
 func TestAnAnthropicShapedCopilotTurnHandsOverItsCall(t *testing.T) {
