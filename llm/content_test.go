@@ -6,7 +6,6 @@ package llm
 import (
 	"strconv"
 	"testing"
-	"time"
 )
 
 func TestAnImagesMediaTypeIsSpelledAsABackendReadsIt(t *testing.T) {
@@ -65,14 +64,19 @@ func TestARepeatedDiagnosticStandsForTheOneItRepeats(t *testing.T) {
 	}
 }
 
-// However many distinct diagnostics a stream gathers, adding one costs the same.
-func TestAddingADiagnosticCostsTheSameHoweverManyThereAre(t *testing.T) {
+// However many distinct diagnostics a backend makes a stream gather, the list
+// holds so many and one of each kind past them, which a policy weighs as it
+// would the rest.
+func TestDiagnosticsABackendNamesWithoutEndAreBounded(t *testing.T) {
 	var d Diagnostics
-	start := time.Now()
 	for i := range 100000 {
-		d = d.Add(Diagnostic{Code: DropUnknownBlock, Field: strconv.Itoa(i)})
+		d = d.Add(Diagnostic{Code: DropUnknownBlock, Class: ClassContent, Severity: SeverityLoss, Field: strconv.Itoa(i)})
 	}
-	if took := time.Since(start); took > 2*time.Second || len(d) != 100000 {
-		t.Fatalf("took %v for %d: each add read every one before it", took, len(d))
+	d = d.Add(Diagnostic{Code: DropUnknownBlock, Class: ClassContent, Severity: SeverityInfo, Field: "x"})
+	if len(d) != maxDiagnostics+1 || d[len(d)-1].Severity != SeverityInfo {
+		t.Fatalf("held %d: a backend grew the list as far as it liked, or a new kind was not kept", len(d))
+	}
+	if (LossPolicy{Strict: true}).Check(d) == nil {
+		t.Fatal("what was held past the bound no longer read as the loss it was")
 	}
 }

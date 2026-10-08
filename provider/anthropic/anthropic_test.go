@@ -6,6 +6,7 @@ package anthropic
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -542,5 +543,29 @@ func TestAClaudeReachedByAPathOfItsOwnIsNotAskedToCount(t *testing.T) {
 	}
 	if _, err := p.CountTokens(context.Background(), attempt(&llm.Request{Model: "m"})); llm.AsError(err).Kind != llm.KindUnsupported {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A backend that sends deltas of types without end, each named its own way,
+// grows what the stream holds of them only so far.
+func TestUnknownDeltasWithoutEndAreHeldOnlySoFar(t *testing.T) {
+	p, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: " + `{"type":"message_start","message":{"id":"msg_1","model":"m","usage":{"input_tokens":1}}}` + "\n\n"))
+		_, _ = w.Write([]byte("data: " + `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n"))
+		for i := range 5000 {
+			_, _ = fmt.Fprintf(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"x%d\"}}\n\n", i)
+		}
+		_, _ = w.Write([]byte("data: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}` + "\n\n"))
+	})
+	s, err := p.Stream(context.Background(), attempt(hello()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	if d := s.Diagnostics(); len(d) > 300 || !d.Has(llm.DropUnknownBlock) {
+		t.Fatalf("held %d diagnostics: the backend grew them as far as it liked", len(d))
 	}
 }

@@ -79,7 +79,11 @@ were left alone.
   message's parts are, keep one value of a field each wrote beside it, and
   the values that did not travel are named. A
   streamed Anthropic delta of a kind goose does not read is named
-  `drop.unknown_block` rather than dropped without a word. A text
+  `drop.unknown_block` rather than dropped without a word; a call holds 256
+  diagnostics and, past them, one of each kind for the rest, so a backend
+  naming such deltas, or Bedrock's events, a new way each time no longer
+  grows the call's diagnostics, its ledger row and what a summary keeps by
+  one for every event. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
   it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway, was

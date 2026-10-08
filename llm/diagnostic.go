@@ -140,14 +140,34 @@ func (d *Diagnostics) Note(x Diagnostic) { *d = append(*d, x) }
 // otherwise a copy for every token, in memory and on the row the call books.
 // Only the latest are looked at, so adding costs the same however long d grows.
 // What a Count counts is the diagnostic's own, so a repeat adds nothing to it:
-// one that counts what a stream lost keeps its own total.
+// one that counts what a stream lost keeps its own total. Past maxDiagnostics,
+// one already held of a diagnostic's kind stands for it too: a backend names
+// what it likes, as often as it likes, and what a policy weighs of it is its
+// kind alone.
 func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	for _, x := range more {
-		if !d.recent(x) {
+		if !d.recent(x) && (len(d) < maxDiagnostics || !d.holdsKind(x)) {
 			d = append(d, x)
 		}
 	}
 	return d
+}
+
+// maxDiagnostics is how many Add holds before one of a kind stands for the
+// rest of that kind.
+const maxDiagnostics = 256
+
+// holdsKind says d holds a diagnostic that differs from x only in what it
+// names or says, looking from the latest, where a kind repeated is found.
+func (d Diagnostics) holdsKind(x Diagnostic) bool {
+	for i := len(d) - 1; i >= 0; i-- {
+		y := d[i]
+		if y.Code == x.Code && y.Class == x.Class && y.Stage == x.Stage && y.Severity == x.Severity &&
+			y.Provider == x.Provider && y.Model == x.Model && y.Format == x.Format {
+			return true
+		}
+	}
+	return false
 }
 
 // recentDiagnostics is how far back Add looks for the one a diagnostic repeats.
