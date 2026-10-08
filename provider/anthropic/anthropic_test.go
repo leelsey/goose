@@ -593,3 +593,23 @@ func TestAStoppedBlockLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("call = %+v: it was not counted after the blocks before it", f.Delta[0])
 	}
 }
+
+// A turn dropped for carrying nothing says so, not that it held thinking.
+func TestATurnDroppedForCarryingNothingSaysSo(t *testing.T) {
+	p, err := New(Options{ID: "c", BaseURL: "https://example.invalid", APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, diags, err := p.buildRequest(attempt(&llm.Request{Model: "m", Messages: []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}},
+		{Role: llm.RoleAssistant},
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "again"}}},
+	}}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dropped := diags.Find(llm.DropMessage)
+	if len(dropped) != 1 || strings.Contains(dropped[0].Detail, "thinking") {
+		t.Fatalf("dropped = %+v: an empty turn was said to have held thinking", dropped)
+	}
+}

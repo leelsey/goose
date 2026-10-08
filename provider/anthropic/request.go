@@ -390,8 +390,11 @@ func (p *Provider) turns(msgs []llm.Message, budget *int) ([]turn, llm.Diagnosti
 			}
 			parts = kept
 			if len(parts) == 0 {
-				diags = append(diags, llm.DroppedMessage(m.Role, p.ID(),
-					"this turn held only thinking this backend cannot verify, so the conversation arrives a turn shorter"))
+				why := "this turn carried nothing, so the conversation arrives a turn shorter"
+				if dropped > 0 {
+					why = "this turn held only thinking this backend cannot verify, so the conversation arrives a turn shorter"
+				}
+				diags = append(diags, llm.DroppedMessage(m.Role, p.ID(), why))
 				continue
 			}
 		}
