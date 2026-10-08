@@ -102,7 +102,25 @@ func TestATokenCountNoBackendCanGiveIsRefused(t *testing.T) {
 	if rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), "count") {
 		t.Fatalf("status = %d %s: a backend that cannot count is not made to look as if it had", rec.Code, rec.Body)
 	}
-	if _, err := c.CountTokens(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}); llm.AsError(err).Kind != llm.KindUnsupported {
+	if _, _, err := c.CountTokens(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}); llm.AsError(err).Kind != llm.KindUnsupported {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A count is of what reached the backend, so what did not is named beside it,
+// as it is beside an answer.
+func TestATokenCountSaysWhatDidNotArrive(t *testing.T) {
+	up, _, sent := counting(t, `{"input_tokens":42}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:countTokens", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"BLOCK_NONE"}]}`)))
+	if rec.Code != http.StatusOK || strings.Contains(*sent, "safetySettings") {
+		t.Fatalf("count = %d %s, sent %s", rec.Code, rec.Body, *sent)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: the count was of a smaller request, and nothing said so", d)
 	}
 }

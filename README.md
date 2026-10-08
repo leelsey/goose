@@ -544,7 +544,8 @@ The point of it is that nothing goes missing between the two ends.
   configured. A token count is the one that is answered: it is asked of the backend the route would
   send the request to first, as that backend counts, since another vendor's tokeniser gives another
   number. Claude on its own API and Gemini on its own or on Vertex count; a route whose first link
-  cannot is refused, or forwarded to the passthrough. A count is neither billed nor booked.
+  cannot is refused, or forwarded to the passthrough. What did not reach that backend is named as it
+  is beside an answer. A count is neither billed nor booked.
 - **A failed call is reported as one.** An upstream that generated something and then failed is not
   served as a 200 with a short answer. What it cost still reaches the client on the usage header,
   because no error body in any served format has a field for it.

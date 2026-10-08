@@ -14,30 +14,36 @@ import (
 // asked: another vendor counts with another tokeniser, and its count passed off
 // as this one's would be wrong with nothing to say so. A backend that cannot
 // count is refused as unsupported, and nothing is billed or booked either way.
-func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...CallOption) (int, error) {
+// What the request lost on its way to that backend is said beside the count,
+// since the count is of what arrived.
+func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...CallOption) (int, llm.Diagnostics, error) {
 	cc := c.config(false, opts)
 	dec, err := c.plan(req, cc)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if len(dec.Targets) == 0 {
-		return 0, llm.Errorf(llm.KindNoRoute, "the route produced no usable provider")
+		return 0, nil, llm.Errorf(llm.KindNoRoute, "the route produced no usable provider")
 	}
 	target := dec.Targets[0]
 	p, ok := c.providers[target.Provider]
 	if !ok {
-		return 0, llm.Errorf(llm.KindNoRoute, "provider %q is not registered", target.Provider)
+		return 0, nil, llm.Errorf(llm.KindNoRoute, "provider %q is not registered", target.Provider)
 	}
 	counter, ok := p.(llm.Counter)
 	if !ok {
-		return 0, &llm.Error{
+		return 0, nil, &llm.Error{
 			Kind: llm.KindUnsupported, Provider: target.Provider, Route: dec.Rule,
 			Message: "this route's backend does not count tokens",
 		}
 	}
-	a := c.attemptFor(dec, target, 0, req, c.groupTools(dec), cc, new(llm.Diagnostics))
+	diags := new(llm.Diagnostics)
+	a := c.attemptFor(dec, target, 0, req, c.groupTools(dec), cc, diags)
+	for _, d := range cc.noted {
+		diags.Note(a.Policy.Apply(d))
+	}
 	if err := negotiate(a, p.Capabilities()); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	actx, cancel := deadline(ctx, wall(a.Limits.Timeout))
 	defer cancel()
@@ -45,7 +51,7 @@ func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...Call
 	if err != nil {
 		e := llm.AsError(err)
 		e.Provider, e.Route = target.Provider, dec.Rule
-		return 0, e
+		return 0, nil, e
 	}
-	return n, nil
+	return n, *diags, nil
 }

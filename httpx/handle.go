@@ -108,7 +108,7 @@ func (s *Server) serveCount(w http.ResponseWriter, r *http.Request, codec wire.C
 		s.fail(w, codec, opts, llm.Errorf(llm.KindNotFound, "this wire has no way to ask for a count"))
 		return
 	}
-	n, err := s.client.CountTokens(r.Context(), req, callOpts...)
+	n, diags, err := s.client.CountTokens(r.Context(), req, callOpts...)
 	if err != nil {
 		// A count the route's backend cannot give goes where it went before
 		// goose counted at all, where the operator says it should.
@@ -124,6 +124,9 @@ func (s *Server) serveCount(w http.ResponseWriter, r *http.Request, codec wire.C
 	if err != nil {
 		s.fail(w, codec, opts, llm.AsError(err))
 		return
+	}
+	if codes := diags.Codes(); len(codes) > 0 {
+		w.Header().Set(DiagnosticsHeader, strings.Join(codes, ","))
 	}
 	overlay(w.Header(), out.Header)
 	w.WriteHeader(out.Status)

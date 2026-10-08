@@ -1133,8 +1133,9 @@ were left alone.
 - A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
   and the Gemini wire's `:countTokens`, by the backend the route would send the
   request to first, in the asking wire's shape, whatever vendor that backend
-  is. `goose.Client.CountTokens` and `llm.Counter` do the same for an
-  embedder.
+  is, with what did not reach that backend named on `X-Goose-Diagnostics` as
+  beside an answer. `goose.Client.CountTokens` and `llm.Counter` do the same
+  for an embedder.
 - `SIGHUP` serves the configuration file again without closing the listener,
   and closes the build it replaced once that build's calls are done; a tool
   server's notification stream, which only waits, is ended so that its client
