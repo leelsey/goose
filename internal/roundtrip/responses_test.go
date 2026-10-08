@@ -374,10 +374,13 @@ func TestAnEmptyResponsesMessageLosesNothing(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"user","content":""}]}`,
 		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"assistant","content":"a"},{"role":"assistant","content":[]},{"role":"user","content":"next"}]}`,
+		// Nor does it hold the turn's place against the message after it.
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"thought"}]},` +
+			`{"role":"assistant","content":[]},{"role":"assistant","content":"answer"},{"role":"user","content":"next"}]}`,
 	} {
 		up, _ := recorder(t, claudeAnswer)
 		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
-		c, _ := goose.New(goose.WithProvider(cp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+		c, _ := goose.New(goose.WithProvider(cp), goose.WithLossPolicy(llm.LossPolicy{Strict: true, Allow: []string{llm.DropSignature}}))
 		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))

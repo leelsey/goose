@@ -281,7 +281,7 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 			msgs = append(msgs, llm.Message{Role: role, Content: parts})
 			held = false
 		}
-		held = held || message
+		held = held || message && len(parts) > 0
 	}
 
 	for _, item := range items {
