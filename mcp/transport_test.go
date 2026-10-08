@@ -723,3 +723,62 @@ func TestAStreamWhoseEndpointIsForgottenIsOpenedAgain(t *testing.T) {
 		}
 	}
 }
+
+// A server that forgot its session is greeted again under the version the
+// manager gives, not the one a process-wide default would.
+func TestASessionOpenedAgainGivesTheManagersVersion(t *testing.T) {
+	var mu sync.Mutex
+	var versions []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params struct {
+				ClientInfo struct {
+					Version string `json:"version"`
+				} `json:"clientInfo"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(body, &req)
+		w.Header().Set("Content-Type", "application/json")
+		reply := func(result string) {
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"result":` + result + `}`))
+		}
+		switch req.Method {
+		case "server/discover":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":` + string(req.ID) + `,"error":{"code":-32601,"message":"no"}}`))
+		case "initialize":
+			mu.Lock()
+			versions = append(versions, req.Params.ClientInfo.Version)
+			w.Header().Set("Mcp-Session-Id", fmt.Sprintf("s%d", len(versions)))
+			mu.Unlock()
+			reply(`{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}`)
+		case "tools/list":
+			reply(`{"tools":[{"name":"t","inputSchema":{"type":"object"}}]}`)
+		case "tools/call":
+			if r.Header.Get("Mcp-Session-Id") == "s1" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			reply(`{"content":[{"type":"text","text":"ok"}]}`)
+		default:
+			w.WriteHeader(http.StatusAccepted)
+		}
+	}))
+	defer srv.Close()
+	m := NewManager()
+	m.Version = "9.9"
+	defer m.Close()
+	if err := m.Add(context.Background(), ServerConfig{Name: "x", URL: srv.URL}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Call(context.Background(), m.Tools()[0].Name, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(versions) != 2 || versions[0] != "9.9" || versions[1] != "9.9" {
+		t.Fatalf("versions = %q: each greeting names the manager's", versions)
+	}
+}

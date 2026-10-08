@@ -211,7 +211,7 @@ func (c *Client) redial(ctx context.Context, was Transport) error {
 		return fmt.Errorf("mcp %s: %w", c.name, err)
 	}
 	fresh := newClient(c.name, t, Options{
-		Timeout: c.timeout, Probe: c.probe, Handshake: c.handshakeOnly, Mirrors: c.mirrors,
+		Timeout: c.timeout, Probe: c.probe, Handshake: c.handshakeOnly, Mirrors: c.mirrors, Version: c.version,
 	})
 	if err := fresh.connect(ctx); err != nil {
 		_ = t.Close()
