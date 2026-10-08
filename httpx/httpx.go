@@ -210,6 +210,7 @@ func (s *Server) wrap() http.Handler {
 	if s.opts.LogRequests && s.opts.Logger != nil {
 		h = s.logRequests(h)
 	}
+	h = s.identify(h)
 	if s.opts.CORS {
 		h = s.cors(h)
 	}
@@ -385,7 +386,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Access-Control-Allow-Headers", allowedHeaders(r.Header.Get("Access-Control-Request-Headers")))
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Expose-Headers", strings.Join([]string{UsageHeader, SessionHeader, ProviderHeader, DiagnosticsHeader, "Retry-After"}, ", "))
+		w.Header().Set("Access-Control-Expose-Headers", strings.Join([]string{UsageHeader, SessionHeader, ProviderHeader, DiagnosticsHeader, RequestIDHeader, "Retry-After"}, ", "))
 		if r.Method == http.MethodOptions {
 			w.Header().Add("Vary", "Access-Control-Request-Headers")
 			w.WriteHeader(http.StatusNoContent)

@@ -1110,6 +1110,10 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- Every request is named by `X-Request-Id`, kept from the client where it is
+  one a log line can carry as written, and the answer, the log line and the
+  ledger's `request` field carry it. `usage.WithRequest` names one for an
+  embedder.
 - `[[price]]` prices the calls of a backend that does not price its own, from
   what it measured, each token at its own kind's rate: fresh input, cache reads,
   five-minute and one-hour cache writes, and output. Every row and the usage a

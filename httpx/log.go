@@ -6,6 +6,8 @@ package httpx
 import (
 	"net/http"
 	"time"
+
+	"github.com/leelsey/goose/usage"
 )
 
 type observer struct {
@@ -45,6 +47,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		next.ServeHTTP(o, r)
 
 		attrs := []any{
+			"request", usage.RequestOf(r.Context()),
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", o.status,

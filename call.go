@@ -276,7 +276,7 @@ func (c *Client) book(ctx context.Context, rec llm.Attempted, cc callConfig, rec
 	}
 	ctx = context.WithoutCancel(ctx)
 	row := usage.FromAttempt(rec, c.now(), cc.format, cc.stream)
-	row.Caller = usage.CallerOf(ctx)
+	row.Caller, row.Request = usage.CallerOf(ctx), usage.RequestOf(ctx)
 	if err := c.sinks.Record(ctx, row); err != nil && rec2 != nil {
 		rec2.Note(llm.Diagnostic{
 			Code: llm.AcctRowDropped, Class: llm.ClassAccounting, Stage: llm.StageResponse,

@@ -232,6 +232,9 @@ or `api_key_env`, and a variable held back is named on stderr. OpenAI's regional
 `eu.api.openai.com`, count as its own, as do Azure's government (`*.openai.azure.us`) and China
 (`*.openai.azure.cn`) clouds, and an Azure `options.resource` is judged by the host it builds.
 
+Every request is named by `X-Request-Id`: the one a client or a proxy in front sent, where it is
+letters, digits and `.`, `_`, `:` or `-`, up to 128 of them, or a fresh one. The answer, the log
+line and every ledger row the request books carry it, and it is not sent upstream.
 `server.metrics` serves `GET /metrics` for a scraper; `server.max_concurrent` and
 `server.max_per_minute` bound what callers can take. The allowance is keyed on what a caller has
 proved rather than on what it claims, since a caller writes its own headers: with `server.api_key`

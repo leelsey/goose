@@ -35,6 +35,9 @@ type Record struct {
 	// Caller is the name of the key the call was made with, where the proxy
 	// names its keys.
 	Caller string `json:"caller,omitempty"`
+	// Request is the id of the request the call served, which the proxy's
+	// log and the client's answer carry too.
+	Request string `json:"request,omitempty"`
 }
 
 type Sink interface {
@@ -190,4 +193,20 @@ func WithCaller(ctx context.Context, name string) context.Context {
 func CallerOf(ctx context.Context) string {
 	name, _ := ctx.Value(callerKey{}).(string)
 	return name
+}
+
+type requestKey struct{}
+
+// WithRequest names the request a call serves, so every row it books says so.
+func WithRequest(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, requestKey{}, id)
+}
+
+// RequestOf is the id of the request a call serves, or empty.
+func RequestOf(ctx context.Context) string {
+	id, _ := ctx.Value(requestKey{}).(string)
+	return id
 }
