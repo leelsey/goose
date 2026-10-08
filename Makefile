@@ -72,7 +72,19 @@ fuzz:
 	  "./internal/roundtrip FuzzResponsesRequestSurvivesTheProxy" \
 	  "./internal/roundtrip FuzzOpenAIAnswerSurvivesTheProxy" \
 	  "./internal/roundtrip FuzzGoogleAnswerSurvivesTheProxy" \
-	  "./internal/roundtrip FuzzOpenAIStreamSurvivesTheProxy" ; do \
+	  "./internal/roundtrip FuzzOpenAIStreamSurvivesTheProxy" \
+	  "./internal/roundtrip FuzzAnthropicAnswerSurvivesTheProxy" \
+	  "./internal/roundtrip FuzzOllamaAnswerSurvivesTheProxy" \
+	  "./internal/roundtrip FuzzResponsesAnswerSurvivesTheProxy" \
+	  "./internal/roundtrip FuzzAnthropicStreamFromAnyUpstream" \
+	  "./internal/roundtrip FuzzGoogleStreamFromAnyUpstream" \
+	  "./internal/roundtrip FuzzOllamaStreamFromAnyUpstream" \
+	  "./internal/roundtrip FuzzResponsesStreamFromAnyUpstream" \
+	  "./internal/roundtrip FuzzBedrockStreamFromAnyUpstream" \
+	  "./internal/roundtrip FuzzBedrockAnswerFromAnyUpstream" \
+	  "./mcp FuzzServeHTTP" \
+	  "./mcp FuzzServeStdio" \
+	  "./provider/agentcli FuzzCLIOutputIsReadWhateverItSays" ; do \
 	  set -- $$t ; \
 	  printf '%-48s ' "$$2" ; \
 	  if go test -run xxx -fuzz "$$2" -fuzztime 60s "$$1" >"$(DIST)/fuzz-$$2.log" 2>&1 ; then \
