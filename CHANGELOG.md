@@ -1179,6 +1179,9 @@ were left alone.
   manager dials and the clients it serves, so two embedders in one process no
   longer share it through `mcp.SetVersion`, which is kept for a manager that
   names none and for a client `mcp.Connect` dials on its own.
+- `llm.Request.SystemText` is the system prompt as one text, for a provider
+  whose backend takes it so: the system prompt and each system or developer
+  turn the conversation leads with, a blank line between one and the next.
 - A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
   and the Gemini wire's `:countTokens`, by the backend a call would be sent
   to, in the asking wire's shape, whatever vendor that backend is, with what
