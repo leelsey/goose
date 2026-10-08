@@ -622,9 +622,11 @@ func (r *responsesParser) frames() (*llm.Frame, error) {
 	return f, err
 }
 
-// textFor starts counting what has streamed of another message item.
+// textFor starts counting what has streamed of another message item. One that
+// goes unnamed is the item already streaming, which is all a backend that
+// names none of its deltas can mean.
 func (r *responsesParser) textFor(item string) {
-	if item != r.texting {
+	if item != "" && item != r.texting {
 		r.texting, r.textSent, r.refusalSent = item, 0, 0
 	}
 }
