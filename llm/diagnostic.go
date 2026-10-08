@@ -155,6 +155,12 @@ func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	return d
 }
 
+// Holds says Add would add nothing of x to d: d holds x, or, holding so many
+// that one of a kind stands for the rest, one of x's kind.
+func (d Diagnostics) Holds(x Diagnostic) bool {
+	return slices.Contains(d, x) || len(d) >= maxDiagnostics && d.holdsKind(x)
+}
+
 // maxDiagnostics is how many Add holds before one of a kind stands for the
 // rest of that kind.
 const maxDiagnostics = 256

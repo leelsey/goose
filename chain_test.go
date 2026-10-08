@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1116,5 +1117,49 @@ func TestAStreamRefusedOrFailedEarlyIsNotTheBill(t *testing.T) {
 	}
 	if !cut(early.Records()) {
 		t.Fatalf("rows = %+v: a stream that failed before its first content was booked as the bill", early.Records())
+	}
+}
+
+// echoing notes what its build lost on the attempt and hands it back on its
+// answer as well, as a provider does.
+type echoing struct {
+	capped
+	lost []llm.Diagnostic
+}
+
+func (e *echoing) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response, error) {
+	for _, d := range e.lost {
+		a.Note(d)
+	}
+	resp, err := e.capped.Complete(ctx, a)
+	if resp != nil {
+		resp.Diagnostics = append(resp.Diagnostics, e.lost...)
+	}
+	return resp, err
+}
+
+// What a provider noted and handed back as well is the attempt's note, weighed
+// by the caller's policy, however often it was made and however many there
+// were: no copy the policy did not weigh is left beside it.
+func TestAnAnswerKeepsNoUnweighedCopyOfANote(t *testing.T) {
+	lost := func(field string) llm.Diagnostic {
+		return llm.Diagnostic{Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageRequest, Severity: llm.SeverityLoss, Field: field}
+	}
+	many := make([]llm.Diagnostic, 0, 400)
+	for i := range 400 {
+		many = append(many, lost(strconv.Itoa(i)))
+	}
+	for name, ds := range map[string][]llm.Diagnostic{"twice": {lost("x"), lost("x")}, "past the bound": many} {
+		p := &echoing{capped: capped{id: "p", caps: full()}, lost: ds}
+		c, _ := New(WithProvider(p), WithLossPolicy(llm.LossPolicy{Allow: []string{llm.DropUnknownBlock}}))
+		resp, err := c.Chat(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range resp.Diagnostics {
+			if d.Code == llm.DropUnknownBlock && (d.Severity != llm.SeverityInfo || d.Provider != "p") {
+				t.Fatalf("%s: %+v: a copy the policy did not weigh was left on the answer", name, d)
+			}
+		}
 	}
 }

@@ -512,20 +512,21 @@ func answered(resp *llm.Response, pend *pending, noted int) {
 	if resp.Requested == "" {
 		resp.Requested = pend.base.Requested
 	}
-	held := map[llm.Diagnostic]int{}
-	for _, d := range (*pend.diags)[noted:] {
-		held[unweighed(d)]++
-	}
-	if len(held) == 0 {
+	if len(*pend.diags) == noted {
 		return
+	}
+	// The attempt holds a note once however often it was made, or, holding
+	// many, one of its kind for it, so every copy the answer has of one it
+	// holds is the attempt's.
+	held := make(llm.Diagnostics, 0, len(*pend.diags))
+	for _, d := range *pend.diags {
+		held = append(held, unweighed(d))
 	}
 	kept := resp.Diagnostics[:0:0]
 	for _, d := range resp.Diagnostics {
-		if k := unweighed(d); held[k] > 0 {
-			held[k]--
-			continue
+		if !held.Holds(unweighed(d)) {
+			kept = append(kept, d)
 		}
-		kept = append(kept, d)
 	}
 	resp.Diagnostics = kept
 }
