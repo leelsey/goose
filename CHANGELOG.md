@@ -39,10 +39,11 @@ were left alone.
   CLIs do, so one turn's last word ran into the next's first. They are now set
   apart by a blank line. A Responses client's messages one after another were
   gathered into one turn, whose texts ran together the same way; each message
-  is now a turn of its own, as it is on the chat wire. That wire answers a
-  turn's calls straight after it, so an assistant turn that follows one whose
-  calls are not yet answered is sent to it as part of that turn, set apart by
-  a blank line, rather than refused; a name of its own it gave, which that
+  is now a turn of its own, as it is on the chat wire, but for an empty one,
+  which carries nothing and so sets no turn apart. That wire answers a turn's
+  calls straight after it, so an assistant turn that follows one whose calls
+  are not yet answered is sent to it as part of that turn, set apart by a
+  blank line, rather than refused; a name of its own it gave, which that
   turn's replaces, is named as not sent. A name a system turn gave its
   participant, which a system prompt has no field for, is named rather than
   dropped without a word.

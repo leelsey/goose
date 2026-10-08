@@ -374,6 +374,9 @@ func TestAnEmptyResponsesMessageLosesNothing(t *testing.T) {
 	for _, body := range []string{
 		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"user","content":""}]}`,
 		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"assistant","content":"a"},{"role":"assistant","content":[]},{"role":"user","content":"next"}]}`,
+		// Nor does one that begins its role's run.
+		`{"model":"m","input":[{"role":"user","content":""},{"role":"user","content":"hi"}]}`,
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"assistant","content":[]},{"role":"assistant","content":"a"},{"role":"user","content":"next"}]}`,
 		// Nor does it hold the turn's place against the message after it.
 		`{"model":"m","input":[{"role":"user","content":"hi"},{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"thought"}]},` +
 			`{"role":"assistant","content":[]},{"role":"assistant","content":"answer"},{"role":"user","content":"next"}]}`,
