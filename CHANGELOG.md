@@ -1202,7 +1202,7 @@ were left alone.
   longer share it through `mcp.SetVersion`, which is kept for a manager that
   names none and for a client `mcp.Connect` dials on its own.
 - `llm.Diagnostics.Holds` says a list already holds a diagnostic, or one of
-  its kind that stands for it once the list is full, as `Add` keeps it.
+  its kind that stands for it once the list is full.
 - `llm.Stream.Recorder` takes what a backend's stream notes of itself as it
   is read, weighed with the next frame, where a note made with `Note` is the
   caller's.

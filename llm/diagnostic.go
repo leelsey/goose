@@ -181,8 +181,8 @@ func clip(s string) string {
 	return s[:cut] + "…"
 }
 
-// Holds says Add would add nothing of x to d: d holds x, or, holding so many
-// that one of a kind stands for the rest, one of x's kind.
+// Holds says d holds x, or, holding so many that one of a kind stands for the
+// rest, one of x's kind.
 func (d Diagnostics) Holds(x Diagnostic) bool {
 	x = x.clipped()
 	return slices.Contains(d, x) || len(d) >= maxDiagnostics && d.holdsKind(x)
