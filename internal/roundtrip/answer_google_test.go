@@ -63,6 +63,7 @@ func FuzzGoogleAnswerSurvivesTheProxy(f *testing.F) {
 		`{"candidates":[{"finishReason":"SAFETY","index":0}],"promptFeedback":{"blockReason":"SAFETY"}}`,
 		`{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"}}]},"finishReason":"STOP","index":0}]}`,
 		`{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"MAX_TOKENS","index":0}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":4,"thoughtsTokenCount":2,"cachedContentTokenCount":7,"totalTokenCount":13}}`,
+		`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{}},"thought":true}]},"finishReason":"STOP","index":0}]}`,
 		// The last spelling of a field is the one the decoder keeps.
 		`{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":1},"uſageMetadata":{"promptTokenCount":5,"candidatesTokenCount":1}}`,
 	} {
@@ -141,17 +142,19 @@ func geminiParts(body map[string]any) (string, []string) {
 			continue
 		}
 		lower(p)
-		if thought, _ := p["thought"].(bool); thought {
-			continue
-		}
-		if s, ok := p["text"].(string); ok {
-			text.WriteString(s)
-		}
+		// The decoder reads a call before it asks whether a part is a thought.
 		if fc, ok := p["functioncall"].(map[string]any); ok {
 			lower(fc)
 			if name, _ := fc["name"].(string); name != "" {
 				calls = append(calls, name)
 			}
+			continue
+		}
+		if thought, _ := p["thought"].(bool); thought {
+			continue
+		}
+		if s, ok := p["text"].(string); ok {
+			text.WriteString(s)
 		}
 	}
 	return text.String(), calls

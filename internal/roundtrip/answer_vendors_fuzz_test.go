@@ -123,7 +123,8 @@ func readResponses(_ []byte, body map[string]any) answered {
 			content, _ := item["content"].([]any)
 			for _, c := range content {
 				part, _ := c.(map[string]any)
-				if part["type"] == "output_text" {
+				// The decoder reads a part typed text as it reads output_text.
+				if part["type"] == "output_text" || part["type"] == "text" {
 					s, _ := part["text"].(string)
 					a.text += s
 				}
@@ -208,6 +209,7 @@ func FuzzResponsesAnswerSurvivesTheProxy(f *testing.F) {
 		`{"id":"resp_1","object":"response","model":"m","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}`,
 		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","name":null,"arguments":"{}"}],"usage":{"input_tokens":3,"output_tokens":2,"input_tokens":null}}`,
 		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"a","tExt":"b"}]}],"uſage":{"input_tokens":5,"output_tokens":1},"usage":{"input_tokens":3,"output_tokens":1}}`,
+		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"a"},{"type":"text","text":"b"}]}],"usage":{"input_tokens":3,"output_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}
