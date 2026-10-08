@@ -429,8 +429,8 @@ func unreadableFile(req *llm.Request, caps llm.Capabilities) (string, bool) {
 	return "a file of a type nobody can tell", true
 }
 
-// firstPart is the first part in the request that match accepts, looking in
-// the system prompt and in a tool's result as well as in each turn.
+// firstPart is the first part in the request's turns that match accepts,
+// looking in a tool's result as well as in each turn.
 func firstPart(req *llm.Request, match func(llm.Part) bool) llm.Part {
 	in := func(parts []llm.Part) llm.Part {
 		for _, p := range parts {
