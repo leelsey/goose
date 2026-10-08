@@ -481,6 +481,9 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 		case p.Thought:
 			out = append(out, &llm.Thinking{Text: p.Text, Signature: sig, Signer: signer})
 			diags = append(diags, besideLost(item, "thought", textFields...)...)
+		case p.Text == "" && sig == "" && textLike(item):
+			// An empty text, as a stream's last chunk may carry beside its
+			// finish, says nothing.
 		case p.Text != "" || sig != "" && textLike(item):
 			t := &llm.Text{Text: p.Text, Signature: sig, Signer: signer}
 			if extra := besides(item, textFields...); len(extra) > 0 {

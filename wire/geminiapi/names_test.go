@@ -162,3 +162,12 @@ func TestRespeltNamesAndCarriedToolsAreNotEscaped(t *testing.T) {
 		t.Fatalf("carried %s (%v)", r.Extra["tools"], err)
 	}
 }
+
+// An empty text, as a stream's last chunk may carry beside its finish, says
+// nothing, and is not carried as a part goose does not know.
+func TestAnEmptyTextSaysNothing(t *testing.T) {
+	parts, diags, err := DecodeParts([]json.RawMessage{json.RawMessage(`{"text":""}`)})
+	if err != nil || len(parts) != 0 || len(diags) != 0 {
+		t.Fatalf("parts = %+v, diagnostics = %v (%v)", parts, diags.Codes(), err)
+	}
+}
