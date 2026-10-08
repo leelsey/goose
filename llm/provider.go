@@ -288,6 +288,9 @@ type Renders struct {
 	// Raw names the vendors whose blocks, carried verbatim as Raw, the
 	// destination writes out whole. Any other vendor's it drops.
 	Raw []string
+	// Extra names the wires whose fields beside a text or a file, carried as
+	// Extra, the destination writes back. Any other wire's it drops.
+	Extra []string
 }
 
 func (r Renders) Declared() bool {
@@ -328,7 +331,7 @@ func (r Renders) unrendered(parts []Part) Diagnostics {
 				})
 			}
 		case *Text:
-			if len(v.Extra) > 0 && !slices.Contains(r.Raw, v.ExtraFrom) {
+			if len(v.Extra) > 0 && !slices.Contains(r.Extra, v.ExtraFrom) {
 				out = append(out, Diagnostic{
 					Code: DropExtraField, Class: ClassContent, Stage: StageEncode,
 					Severity: SeverityLoss, Field: ExtraFields(v.Extra),

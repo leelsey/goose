@@ -40,6 +40,7 @@ func (c *Codec) Renders() wire.Renders {
 		Thinking:   c.opts.ReasoningField != "",
 		ToolCalls:  true,
 		Candidates: 128,
+		Extra:      []string{Name},
 	}
 }
 

@@ -43,6 +43,7 @@ func (c *Codec) Renders() wire.Renders {
 		ToolCalls:  true,
 		Candidates: 1,
 		Raw:        []string{Name},
+		Extra:      []string{Name},
 	}
 }
 

@@ -41,7 +41,7 @@ func (c *Codec) Routes() []wire.Route {
 }
 
 func (c *Codec) Renders() wire.Renders {
-	return wire.Renders{Thinking: true, ToolCalls: true, Images: true, Candidates: 1, Raw: []string{Name}}
+	return wire.Renders{Thinking: true, ToolCalls: true, Images: true, Candidates: 1, Raw: []string{Name}, Extra: []string{Name}}
 }
 
 func (c *Codec) id(id string) string {

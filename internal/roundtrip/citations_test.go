@@ -245,3 +245,38 @@ func TestStreamedAnnotationsSurviveTheirOwnWire(t *testing.T) {
 		t.Fatalf("the text went missing:\n%s", body)
 	}
 }
+
+// A strict caller refuses a loss, and fields its own wire writes back are none.
+func TestStrictTakesTheFieldsItsOwnWireWritesBack(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"See the site.","annotations":[` + annotation + `]},"finish_reason":"stop"}]}`))
+	}))
+	t.Cleanup(up.Close)
+	p, err := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		codec       wire.Codec
+		path, body  string
+		wantRefused bool
+	}{
+		{openaichat.New(openaichat.Options{}), "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, false},
+		{anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`, true},
+	} {
+		gc, err := goose.New(goose.WithProvider(p), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := httpx.New(gc, httpx.Options{Codecs: []wire.Codec{c.codec}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", c.path, strings.NewReader(c.body)))
+		if refused := rec.Code != http.StatusOK; refused != c.wantRefused {
+			t.Fatalf("%s: status = %d, want refused = %v: %s", c.codec.Name(), rec.Code, c.wantRefused, rec.Body)
+		}
+	}
+}

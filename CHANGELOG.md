@@ -1102,6 +1102,8 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `llm.Renders.Extra` names the wires whose fields beside a text or a file a
+  destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
   such as citations or annotations, for that vendor's wire to write back.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
