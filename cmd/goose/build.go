@@ -268,6 +268,7 @@ func newProvider(p Provider) (llm.Provider, error) {
 			Publisher: p.Options["publisher"],
 			Token:     token, BaseURL: p.BaseURL,
 			MaxRetries: p.MaxRetries, Timeout: timeout, Header: headerOf(p.Headers),
+			FileTypes: mediaTypes(p.Options["file_types"]),
 		})
 	case "claude", "codex", "antigravity", "copilot":
 		allow := append(agentcli.DefaultEnvAllowlist(), splitList(p.Options["env_allow"])...)
@@ -293,6 +294,7 @@ func newProvider(p Provider) (llm.Provider, error) {
 			ID: id, BaseURL: p.BaseURL, Prefix: p.Prefix, APIKey: p.APIKey, Model: p.Model,
 			MaxRetries: p.MaxRetries, Timeout: timeout, AllowClientKey: p.ClientKey,
 			Header: headerOf(p.Headers), KeyScheme: llm.SchemeGoogle,
+			FileTypes: mediaTypes(p.Options["file_types"]),
 		})
 	case "ollama":
 		return ollama.New(ollama.Options{

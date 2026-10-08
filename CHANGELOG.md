@@ -1178,10 +1178,11 @@ were left alone.
   an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
   `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.
-  `openai.Options.FileTypes`, `azure.Options.FileTypes` and an `openai`,
-  `compatible` or `azure` backend's `options.file_types` say which files a
-  backend reads, in place of the PDF OpenAI's own is taken to read, and
-  `anthropicmsg.DocumentTypes` names the ones a document block takes.
+  `openai.Options.FileTypes`, `azure.Options.FileTypes`,
+  `google.Options.FileTypes`, `vertex.Options.FileTypes` and a backend's
+  `options.file_types` say which files it reads, in place of what OpenAI's own
+  endpoint and Gemini are taken to read, and `anthropicmsg.DocumentTypes`
+  names the ones a document block takes.
 - `llm.Renders.Extra` names the wires whose fields beside a text or a file a
   destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
@@ -1258,7 +1259,8 @@ were left alone.
   backend on the same wire; such a backend now names the types it reads in
   `options.file_types`, and one that names none is passed over for the next
   link, as is an `openai` backend on another `base_url`, such as a gateway.
-  OpenAI's own endpoint and OpenRouter read a PDF without being told.
+  OpenAI's own endpoint and OpenRouter read a PDF without being told, and
+  Gemini a PDF, text and code, audio and video.
 - The CI actions are pinned to the commits their tags named, and `make vuln`
   and CI run the same pinned `govulncheck`.
 - A tool call that ran and failed is answered `-32603` rather than `-32602`,

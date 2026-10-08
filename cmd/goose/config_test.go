@@ -1634,6 +1634,26 @@ func TestACompatibleBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	}
 }
 
+func TestAGeminiBackendReadsTheFileTypesItIsGiven(t *testing.T) {
+	for _, kind := range []string{"google", "vertex"} {
+		p := Provider{ID: "g", Kind: kind, Model: "gemini-x", Options: map[string]string{"file_types": "application/msword"}}
+		if kind == "vertex" {
+			p.Options["project"], p.Options["access_token"] = "p", "t"
+		}
+		cfg := &Config{Server: Server{Host: "127.0.0.1", Port: 1}, Formats: []string{"openai"}, Providers: []Provider{p}}
+		if err := cfg.validate(true); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		built, err := newProvider(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caps := built.Capabilities(); !caps.TakesFile("application/msword") || caps.TakesFile("application/pdf") {
+			t.Errorf("%s: file types = %v", kind, caps.FileTypes)
+		}
+	}
+}
+
 func TestAnOpenAIBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	for _, c := range []struct {
 		base, types string

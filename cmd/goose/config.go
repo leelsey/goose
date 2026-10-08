@@ -637,8 +637,10 @@ func knownKind(k string) bool {
 
 func optionsFor(kind string) []string {
 	switch kind {
-	case "anthropic", "google":
+	case "anthropic":
 		return []string{}
+	case "google":
+		return []string{"file_types"}
 	case "openai":
 		return []string{"file_types", "organisation", "project"}
 	case "compatible":
@@ -654,7 +656,7 @@ func optionsFor(kind string) []string {
 	case "bedrock":
 		return []string{"access_key_id", "credentials_file", "profile", "region", "secret_access_key", "session_token"}
 	case "vertex":
-		return []string{"access_token", "credentials_file", "project", "publisher", "region"}
+		return []string{"access_token", "credentials_file", "file_types", "project", "publisher", "region"}
 	case "claude", "codex", "antigravity", "copilot":
 		return []string{"api_key_env_name", "dir", "env_allow", "max_concurrent", "max_turns", "sandbox", "system_mode", "temp_dir", "tools"}
 	}

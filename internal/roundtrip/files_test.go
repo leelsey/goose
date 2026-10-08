@@ -196,14 +196,24 @@ func TestWhatAnotherWireSaysOfADocumentIsReportedWhereItCannotGo(t *testing.T) {
 }
 
 // A type Gemini reads that no other vendor names, such as source code, goes
-// to Gemini as it came.
-func TestGeminiReadsAnyFileItIsSent(t *testing.T) {
+// to Gemini as it came; one it does not read is refused before it is sent,
+// unless the operator says it reads it.
+func TestGeminiReadsTheFilesItsDocumentationNames(t *testing.T) {
 	up, sent := recorder(t, geminiAnswer)
 	p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
 	rec := proxyTo(t, p, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
-		`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/x-python","data":"cHJpbnQoMSk="}},{"text":"explain"}]}]}`)
-	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"mimeType":"application/x-python"`) {
+		`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"text/x-python","data":"cHJpbnQoMSk="}},{"text":"explain"}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"mimeType":"text/x-python"`) {
 		t.Fatalf("status = %d, sent = %s", rec.Code, *sent)
+	}
+	docx := `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","data":"UEsDBA=="}},{"text":"summarise"}]}]}`
+	*sent = ""
+	if rec := proxyTo(t, p, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", docx); rec.Code == http.StatusOK || *sent != "" {
+		t.Fatalf("status = %d, sent = %s: a type Gemini refuses with a 400 was sent to it", rec.Code, *sent)
+	}
+	told, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k", FileTypes: []string{"*/*"}})
+	if rec := proxyTo(t, told, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", docx); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: the operator said this backend reads it", rec.Code)
 	}
 }
 

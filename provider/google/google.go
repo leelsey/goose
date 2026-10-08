@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,18 @@ type Options struct {
 	// Passthrough forwards a body it never reads, so it signs a nil one: a
 	// signer that covers the body cannot be used on that path.
 	Sign func(ctx context.Context, r *http.Request, body []byte) error
+	// FileTypes are the media types of the files other than images the
+	// backend reads, as llm.Capabilities spells them. Left empty, they are
+	// the kinds Gemini's documentation names: a PDF, text and code, audio
+	// and video.
+	FileTypes []string
+}
+
+// fileTypes are the kinds of file Gemini reads. It refuses another type with a
+// 400, which would end the chain before a link that reads it.
+var fileTypes = []string{
+	"application/pdf", "text/*", "audio/*", "video/*", "application/json", "application/rtf",
+	"application/x-javascript", "application/x-typescript", "application/x-python-code",
 }
 
 type Provider struct {
@@ -73,22 +86,27 @@ func (p *Provider) Bind(env llm.Env) error {
 	return nil
 }
 
+func (p *Provider) fileTypes() []string {
+	if len(p.opts.FileTypes) > 0 {
+		return slices.Clone(p.opts.FileTypes)
+	}
+	return slices.Clone(fileTypes)
+}
+
 func (p *Provider) Capabilities() llm.Capabilities {
 	return llm.Capabilities{
-		KeyScheme:     p.opts.KeyScheme,
-		ClientKey:     p.opts.AllowClientKey && p.opts.APIKey == "" && p.opts.Sign == nil,
-		Extensions:    []string{geminiapi.Name},
-		Streaming:     true,
-		Usage:         llm.UsageShape{StreamUsage: true},
-		SystemPrompt:  true,
-		Tools:         true,
-		ParallelTools: true,
-		ToolChoice:    true,
-		ToolResults:   true,
-		ImageIn:       true,
-		// Gemini reads documents, code, audio and video as they are, and is
-		// left to say which types it does not.
-		FileTypes:          []string{"*/*"},
+		KeyScheme:          p.opts.KeyScheme,
+		ClientKey:          p.opts.AllowClientKey && p.opts.APIKey == "" && p.opts.Sign == nil,
+		Extensions:         []string{geminiapi.Name},
+		Streaming:          true,
+		Usage:              llm.UsageShape{StreamUsage: true},
+		SystemPrompt:       true,
+		Tools:              true,
+		ParallelTools:      true,
+		ToolChoice:         true,
+		ToolResults:        true,
+		ImageIn:            true,
+		FileTypes:          p.fileTypes(),
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyGoogle,

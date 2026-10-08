@@ -94,12 +94,16 @@ kind = "ollama"
 base_url = "http://127.0.0.1:11434"
 # options = { keep_alive = "5m" }  # how long the model stays loaded after a call
 
-# Google's Gemini API, or a host that speaks its shape.
+# Google's Gemini API, or a host that speaks its shape. It is taken to read a
+# PDF, text and code, audio and video beside images, which is what Google's
+# documentation names; options.file_types names the types it reads in their
+# place, here or on a vertex backend serving Gemini.
 # [[provider]]
 # id = "gemini"
 # kind = "google"
 # api_key_env = "GEMINI_API_KEY"
 # prefix = "/v1beta"               # path between base_url and the endpoint; this is Google's own
+# options = { file_types = "application/pdf,text/*,audio/*,video/*" }
 
 # Azure AI Foundry. Omit api_version for the rolling v1 surface; a dated value
 # selects the deployment-scoped one. Like a compatible backend, it is sent no

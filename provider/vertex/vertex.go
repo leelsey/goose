@@ -29,6 +29,8 @@ type Options struct {
 	MaxRetries int
 	Timeout    time.Duration
 	Header     http.Header
+	// FileTypes are what google.Options.FileTypes are, for a Gemini model.
+	FileTypes []string
 }
 
 const defaultRegion = "us-central1"
@@ -127,6 +129,7 @@ func surface(o Options, publisher, id, prefix string,
 		return google.New(google.Options{
 			ID: id, BaseURL: o.BaseURL, Prefix: prefix, Model: o.Model,
 			MaxRetries: o.MaxRetries, Timeout: o.Timeout, Header: o.Header, Sign: sign,
+			FileTypes: o.FileTypes,
 		})
 
 	case "anthropic":

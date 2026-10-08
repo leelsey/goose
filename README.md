@@ -459,10 +459,10 @@ The point of it is that nothing goes missing between the two ends.
   which crosses to another vendor's wire as that wire's own document or file, with its title where
   that wire has a field for one, and what its own wire said of it where it is that wire, and goes
   only to a backend that reads its type: Claude reads a PDF or plain text, Bedrock the document
-  formats Converse names, Gemini whatever it is sent, OpenAI and OpenRouter a PDF, and a
-  `compatible` or `azure` backend, or an `openai` one on another `base_url`, what its
-  `options.file_types` names, which on OpenAI's own endpoint, whatever its kind, takes the place of
-  the PDF. A backend that reads a file's type but not the form it came in, an address where it takes
+  formats Converse names, Gemini a PDF, text and code, audio and video, OpenAI and OpenRouter a
+  PDF, and a `compatible` or `azure` backend, or an `openai` one on another `base_url`, what its
+  `options.file_types` names. On OpenAI's own endpoint, whatever its kind, and on Gemini, whether
+  `google` or `vertex`, `options.file_types` takes the place of what it is taken to read. A backend that reads a file's type but not the form it came in, an address where it takes
   only bytes, is sent the request without it and the loss named, as Bedrock is an image by address;
   a strict caller's chain walks on instead. What does not travel is named. A
   file one vendor stores for its callers is a name only that vendor can resolve, and travels whole
