@@ -21,6 +21,8 @@ const (
 
 var version atomic.Pointer[string]
 
+// SetVersion sets the version every Manager that names none of its own gives.
+// A Manager's Version is the way to say it without touching anybody else's.
 func SetVersion(v string) { version.Store(&v) }
 
 func Version() string {
@@ -30,8 +32,13 @@ func Version() string {
 	return "unknown"
 }
 
-func implementation() map[string]any {
-	return map[string]any{"name": "goose", "version": Version()}
+// implementation is how goose names itself to the other end, under the
+// version given, or the one SetVersion set where none is.
+func implementation(version string) map[string]any {
+	if version == "" {
+		version = Version()
+	}
+	return map[string]any{"name": "goose", "version": version}
 }
 
 type request struct {

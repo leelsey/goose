@@ -1110,6 +1110,10 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `mcp.Manager.Version` and `mcp.Options.Version` say which version goose
+  gives the tool servers it dials and the clients it serves, so two embedders
+  in one process no longer share it through `mcp.SetVersion`, which is kept
+  for a manager that names none.
 - A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
   and the Gemini wire's `:countTokens`, by the backend the route would send the
   request to first, in the asking wire's shape, whatever vendor that backend

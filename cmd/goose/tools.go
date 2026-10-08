@@ -48,8 +48,9 @@ func connectTools(ctx context.Context, cfg *Config) (*mcp.Manager, error) {
 }
 
 func newToolManager() *mcp.Manager {
-	mcp.SetVersion(version)
-	return mcp.NewManager()
+	m := mcp.NewManager()
+	m.Version = version
+	return m
 }
 
 func toolTimeout(s string) time.Duration {

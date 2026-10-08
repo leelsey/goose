@@ -424,3 +424,29 @@ func TestListeningStreamsAreBoundedOnTheirOwn(t *testing.T) {
 		t.Fatalf("status = %d: the streams closed and the next was still refused", code)
 	}
 }
+
+func TestEachManagerGivesItsOwnVersion(t *testing.T) {
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"c","version":"1"}}}`
+	served := func(m *Manager) string {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/", strings.NewReader(initialize))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Accept", "application/json, text/event-stream")
+		m.Handler().ServeHTTP(rec, r)
+		return rec.Body.String()
+	}
+	a, b := NewManager(), NewManager()
+	a.Version, b.Version = "1.2.3", "4.5.6"
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	if got := served(a); !strings.Contains(got, `"version":"1.2.3"`) {
+		t.Fatalf("a served %s", got)
+	}
+	if got := served(b); !strings.Contains(got, `"version":"4.5.6"`) {
+		t.Fatalf("b served %s: one embedder's version is not another's", got)
+	}
+	plain := NewManager()
+	t.Cleanup(func() { _ = plain.Close() })
+	if got := served(plain); !strings.Contains(got, `"version":"`+Version()+`"`) {
+		t.Fatalf("plain served %s: a manager that names none gives the package's", got)
+	}
+}

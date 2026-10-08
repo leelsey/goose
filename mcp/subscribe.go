@@ -85,12 +85,12 @@ func acknowledged(id any, want filter) map[string]any {
 	}
 }
 
-func closed(id any) map[string]any {
+func (m *Manager) closed(id any) map[string]any {
 	return map[string]any{
 		"resultType": "complete",
 		"_meta": map[string]any{
 			metaSubscription: id,
-			metaServerInfo:   implementation(),
+			metaServerInfo:   implementation(m.Version),
 		},
 	}
 }

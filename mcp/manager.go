@@ -54,10 +54,14 @@ func (c ServerConfig) kind() TransportKind {
 }
 
 func Connect(ctx context.Context, cfg ServerConfig, client *http.Client) (*Client, error) {
+	return connect(ctx, cfg, client, "")
+}
+
+func connect(ctx context.Context, cfg ServerConfig, client *http.Client, version string) (*Client, error) {
 	if cfg.Name == "" {
 		return nil, fmt.Errorf("mcp: server has no name")
 	}
-	opts := Options{Timeout: cfg.Timeout}
+	opts := Options{Timeout: cfg.Timeout, Version: version}
 	switch cfg.kind() {
 	case Stdio:
 	case SSE:
@@ -123,6 +127,9 @@ type Manager struct {
 	sources   []source
 	index     map[string]indexed
 	Separator string
+	// Version is the version goose gives the servers it dials and the clients
+	// it serves; empty is what SetVersion set.
+	Version string
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -174,7 +181,7 @@ func (m *Manager) Add(ctx context.Context, cfg ServerConfig, client *http.Client
 	if err := m.free(cfg.Name); err != nil {
 		return err
 	}
-	c, err := Connect(ctx, cfg, client)
+	c, err := connect(ctx, cfg, client, m.Version)
 	if err != nil {
 		return err
 	}

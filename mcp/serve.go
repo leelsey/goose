@@ -31,13 +31,13 @@ func (m *Manager) modern(ctx context.Context, req *request, agreement meta, seen
 
 	switch req.Method {
 	case "server/discover":
-		return answer(map[string]any{
+		return m.answer(map[string]any{
 			"supportedVersions": modernSpoken,
 			"capabilities":      m.capabilities(true),
 		}), nil
 
 	case "tools/list":
-		return answer(map[string]any{"tools": m.toolList(seen.Present)}), nil
+		return m.answer(map[string]any{"tools": m.toolList(seen.Present)}), nil
 
 	case "tools/call":
 		// Arguments nobody could read are arguments the mirror check cannot
@@ -66,10 +66,10 @@ func (m *Manager) modern(ctx context.Context, req *request, agreement meta, seen
 		if rerr != nil {
 			return nil, rerr
 		}
-		return answer(result), nil
+		return m.answer(result), nil
 
 	case "ping":
-		return answer(map[string]any{}), nil
+		return m.answer(map[string]any{}), nil
 
 	default:
 		return nil, &rpcError{Code: -32601, Message: "unknown method " + tame(req.Method), status: 404}
@@ -131,7 +131,7 @@ func (m *Manager) legacy(ctx context.Context, method string, params json.RawMess
 		return map[string]any{
 			"protocolVersion": agreed(p.ProtocolVersion),
 			"capabilities":    m.capabilities(canNotify),
-			"serverInfo":      implementation(),
+			"serverInfo":      implementation(m.Version),
 		}, nil
 
 	case "tools/list":
@@ -412,7 +412,7 @@ func (m *Manager) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) e
 					}
 					m.stream(within, req.ID, want, send)
 					if ctx.Err() == nil {
-						answer["result"] = closed(req.ID)
+						answer["result"] = m.closed(req.ID)
 						send(answer)
 					}
 					return

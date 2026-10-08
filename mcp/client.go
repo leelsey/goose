@@ -98,6 +98,7 @@ type Client struct {
 	probe         time.Duration
 	handshakeOnly bool
 	mirrors       bool
+	version       string
 
 	// dial opens the transport again once the one in use has ended, and the
 	// transport is replaced under mu when it does. Without it a server that
@@ -123,6 +124,9 @@ type Options struct {
 	Probe     time.Duration
 	Handshake bool
 	Mirrors   bool
+	// Version is the version goose gives the server; empty is what
+	// SetVersion set.
+	Version string
 }
 
 const defaultTimeout = 30 * time.Second
@@ -139,7 +143,7 @@ func newClient(name string, t Transport, o Options) *Client {
 	}
 	return &Client{
 		name: name, transport: t, timeout: o.Timeout, probe: o.Probe,
-		handshakeOnly: o.Handshake, mirrors: o.Mirrors, dialing: make(turn, 1),
+		handshakeOnly: o.Handshake, mirrors: o.Mirrors, version: o.Version, dialing: make(turn, 1),
 	}
 }
 
@@ -238,7 +242,7 @@ func (c *Client) exchange(ctx context.Context, t Transport, method string, param
 	id := strconv.FormatInt(c.seq.Add(1), 10)
 	meta := map[string]any{}
 	if modern {
-		meta = requestMeta(version)
+		meta = requestMeta(version, c.version)
 	}
 	if Watched(ctx) && method == "tools/call" {
 		meta["progressToken"] = id
@@ -428,7 +432,7 @@ func (c *Client) initialise(ctx context.Context) error {
 	params := map[string]any{
 		"protocolVersion": protocolVersion,
 		"capabilities":    map[string]any{"tools": map[string]any{}},
-		"clientInfo":      implementation(),
+		"clientInfo":      implementation(c.version),
 	}
 	if err := c.call(ctx, "initialize", params, &result); err != nil {
 		return err

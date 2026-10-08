@@ -266,7 +266,7 @@ func (m *Manager) streamOver(w http.ResponseWriter, r *http.Request, id any, wan
 		case <-r.Context().Done():
 			return
 		case <-m.stop:
-			event(map[string]any{"jsonrpc": jsonrpcVersion, "id": id, "result": closed(id)})
+			event(map[string]any{"jsonrpc": jsonrpcVersion, "id": id, "result": m.closed(id)})
 			return
 		case frame := <-s.frames:
 			if !event(frame) {

@@ -48,17 +48,17 @@ func readMeta(params json.RawMessage) (meta, bool) {
 	return *envelope.Meta, true
 }
 
-func requestMeta(version string) map[string]any {
+func requestMeta(protocol, self string) map[string]any {
 	return map[string]any{
-		metaVersion:    version,
-		metaClientInfo: implementation(),
+		metaVersion:    protocol,
+		metaClientInfo: implementation(self),
 		metaClientCaps: map[string]any{},
 	}
 }
 
-func answer(result map[string]any) map[string]any {
+func (m *Manager) answer(result map[string]any) map[string]any {
 	result["resultType"] = "complete"
-	result["_meta"] = map[string]any{metaServerInfo: implementation()}
+	result["_meta"] = map[string]any{metaServerInfo: implementation(m.Version)}
 	return result
 }
 

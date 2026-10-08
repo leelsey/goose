@@ -17,15 +17,20 @@ type Tool struct {
 }
 
 type local struct {
-	name  string
-	tools []llm.Tool
-	calls map[string]func(context.Context, json.RawMessage) (*Result, error)
+	name    string
+	tools   []llm.Tool
+	calls   map[string]func(context.Context, json.RawMessage) (*Result, error)
+	version func() string
 }
 
 func (l *local) Name() string { return l.name }
 
 func (l *local) Info() ServerInfo {
-	return ServerInfo{Name: l.name, Version: Version()}
+	v := l.version()
+	if v == "" {
+		v = Version()
+	}
+	return ServerInfo{Name: l.name, Version: v}
 }
 
 func (l *local) Cached() []llm.Tool { return append([]llm.Tool(nil), l.tools...) }
@@ -65,7 +70,10 @@ func (m *Manager) Serve(name string, tools ...Tool) error {
 	if err := m.free(name); err != nil {
 		return err
 	}
-	src := &local{name: name, calls: map[string]func(context.Context, json.RawMessage) (*Result, error){}}
+	src := &local{
+		name: name, calls: map[string]func(context.Context, json.RawMessage) (*Result, error){},
+		version: func() string { return m.Version },
+	}
 	for _, t := range tools {
 		switch {
 		case t.Definition.Name == "":
