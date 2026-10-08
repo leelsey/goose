@@ -14,7 +14,8 @@ were left alone.
   a Gemini client sent inline read as an image of that type. A file is now one
   of the parts: it crosses to another vendor's wire as that wire's document or
   file, and goes only to a backend that reads its type. One that reads none
-  of it is passed over before anything is sent, so the next link answers. An
+  of it is passed over before anything is sent, so the next link answers. A
+  title a wire has no field for, or Bedrock takes only part of, is named. An
   audio result from a tool server is a file rather than an image. A file Google
   holds, in its Files API or in Cloud Storage, is a name only Google resolves:
   it travels whole on the Gemini wire, as a file another vendor holds does on

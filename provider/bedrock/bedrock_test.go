@@ -617,6 +617,9 @@ func TestADocumentIsSentAsConverseNamesIt(t *testing.T) {
 	if strings.Contains(body, "leelsey.com") || !resp.Diagnostics.Has(llm.DropFile) {
 		t.Errorf("diagnostics = %v: a document given by address cannot be sent here, and that is said", resp.Diagnostics.Codes())
 	}
+	if !resp.Diagnostics.Has(llm.DropExtraField) {
+		t.Errorf("diagnostics = %v: the title went short of what it said, and nothing said so", resp.Diagnostics.Codes())
+	}
 	caps := p.Capabilities()
 	if !caps.TakesFile("text/csv") || caps.TakesFile("audio/wav") {
 		t.Errorf("file types = %v", caps.FileTypes)
@@ -641,5 +644,18 @@ func TestTheSameDocumentTwiceHasTwoNames(t *testing.T) {
 	}
 	if len(names) != 2 || names[0] == names[1] {
 		t.Fatalf("names = %q: two documents in one request may not share a name", names)
+	}
+}
+
+func TestADocumentTitleConverseTakesWhole(t *testing.T) {
+	p, _, _ := serve(t, cached())
+	r := hello()
+	r.Messages[0].Content = append(r.Messages[0].Content, &llm.File{MIME: "application/pdf", Data: []byte("%PDF-1.4"), Name: "Contract B (superseded)"})
+	resp, err := p.Complete(context.Background(), attempt(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Diagnostics.Has(llm.DropExtraField) {
+		t.Fatalf("diagnostics = %v: the title went whole", resp.Diagnostics.Codes())
 	}
 }

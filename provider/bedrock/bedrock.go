@@ -612,8 +612,16 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]in
 				})
 				continue
 			}
+			name, kept := documentName(v.Name, v.Data, names)
+			if !kept {
+				local = append(local, llm.Diagnostic{
+					Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageRequest,
+					Severity: llm.SeverityInfo, Field: "name",
+					Detail: "Converse names a document in letters, digits, spaces, hyphens, parentheses and brackets alone, so its title went without the rest",
+				})
+			}
 			out = append(out, map[string]any{"document": map[string]any{
-				"format": format, "name": documentName(v.Name, v.Data, names),
+				"format": format, "name": name,
 				"source": map[string]any{"bytes": base64.StdEncoding.EncodeToString(v.Data)},
 			}})
 		case *llm.Raw:
@@ -781,8 +789,9 @@ func decodeBlocks(blocks []json.RawMessage) ([]llm.Part, llm.Diagnostics) {
 // documentName is a name Converse takes for a document: letters, digits,
 // single spaces, hyphens, parentheses and square brackets. It ends in a mark of
 // the document's bytes, and a number past that where the same document is sent
-// again, so no two in one request share a name.
-func documentName(name string, data []byte, names map[string]int) string {
+// again, so no two in one request share a name. kept says the name it was given
+// is all there in it.
+func documentName(name string, data []byte, names map[string]int) (out string, kept bool) {
 	var b strings.Builder
 	space := false
 	for _, r := range name {
@@ -798,11 +807,12 @@ func documentName(name string, data []byte, names map[string]int) string {
 			space = true
 		}
 	}
+	clean := strings.TrimSpace(b.String())
 	sum := sha256.Sum256(data)
-	out := strings.TrimSpace(strings.TrimSpace(b.String()) + " " + hex.EncodeToString(sum[:4]))
+	out = strings.TrimSpace(clean + " " + hex.EncodeToString(sum[:4]))
 	names[out]++
 	if n := names[out]; n > 1 {
 		out += " " + strconv.Itoa(n)
 	}
-	return out
+	return out, clean == strings.TrimSpace(name)
 }
