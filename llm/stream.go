@@ -6,6 +6,7 @@ package llm
 import (
 	"encoding/json"
 	"iter"
+	"slices"
 	"sync"
 	"time"
 )
@@ -63,8 +64,11 @@ type Stream struct {
 	settled *Usage
 	seen    []Usage
 
-	err      error
-	diags    Diagnostics
+	err   error
+	diags Diagnostics
+	// noted are what the backend's stream noted of itself since the last
+	// frame was weighed, once the stream was enforced.
+	noted    Diagnostics
 	attempts []Attempted
 }
 
@@ -176,7 +180,8 @@ func (s *Stream) Frames() iter.Seq[*Frame] {
 			if !held {
 				s.absorb(f)
 			}
-			refused := s.refuse(f.Diagnostics, f.Delta)
+			refused := s.refuse(slices.Concat(f.Diagnostics, s.noted), f.Delta)
+			s.noted = nil
 			if !refused {
 				s.committed = true
 			}
@@ -521,6 +526,24 @@ func (s *Stream) Note(d Diagnostic) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.diags = s.diags.Add(d)
+}
+
+// Recorder takes what the backend's stream notes of itself as it is read. Its
+// notes are the stream's own losses: once the stream is enforced, each is
+// weighed with the next frame, as that frame's own are, where a note made
+// with Note is the caller's and is not weighed.
+func (s *Stream) Recorder() Recorder { return reading{s} }
+
+type reading struct{ s *Stream }
+
+func (r reading) Note(d Diagnostic) {
+	s := r.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.diags = s.diags.Add(d)
+	if s.policy != nil {
+		s.noted = s.noted.Add(d)
+	}
 }
 
 func (s *Stream) Record(a Attempted) {

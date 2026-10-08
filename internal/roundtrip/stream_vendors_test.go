@@ -18,6 +18,7 @@ import (
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/google"
+	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/wire"
 	"github.com/leelsey/goose/wire/anthropicmsg"
 	"github.com/leelsey/goose/wire/geminiapi"
@@ -175,5 +176,43 @@ func TestGeminiStreamSurvivesItsOwnWire(t *testing.T) {
 		t.Fatal("the stream ended without saying what it cost")
 	} else {
 		t.Logf("trailer: %s", got)
+	}
+}
+
+// A field the backend writes beside a chunk goose does not model, on a chunk
+// read once the answer was handed over, is said as one on the first chunk is,
+// and held to the caller's policy as that one is.
+func TestAFieldALaterChunkCarriesIsSaidAndWeighed(t *testing.T) {
+	chunk := func(extra, text string) string {
+		return "data: " + `{"id":"c","object":"chat.completion.chunk","model":"m",` + extra + `"choices":[{"index":0,"delta":{"content":"` + text + `"}}]}` + "\n\n"
+	}
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		chunk("", "Hel"),
+		chunk(`"novel":"x",`, "lo"),
+		"data: " + `{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
+		"data: [DONE]\n\n",
+	})
+	for _, deny := range []bool{false, true} {
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+		policy := llm.LossPolicy{}
+		if deny {
+			policy.Deny = []string{llm.DropExtraField}
+		}
+		c, _ := goose.New(goose.WithProvider(p), goose.WithLossPolicy(policy))
+		s, err := c.Stream(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}},
+			goose.WithFormat(anthropicmsg.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range s.Frames() {
+		}
+		_ = s.Close()
+		if !s.Diagnostics().Has(llm.DropExtraField) {
+			t.Fatalf("deny=%v: diagnostics = %v: the field went without a word", deny, s.Diagnostics().Codes())
+		}
+		if refused := llm.AsError(s.Err()) != nil && llm.AsError(s.Err()).Kind == llm.KindLoss; refused != deny {
+			t.Fatalf("deny=%v: err = %v: the policy weighed the field as it would not one on the first chunk", deny, s.Err())
+		}
 	}
 }

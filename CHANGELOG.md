@@ -48,6 +48,12 @@ were left alone.
   field whose place goose knows is now read under either name, and what a
   client wrote inside its own values, a call's arguments or a schema's
   property names, keeps the names it was given.
+- A field a backend wrote beside a chunk that goose does not model was named
+  only where it came before the answer was handed over: on a later chunk of an
+  OpenAI, Gemini or Ollama stream it reached neither the diagnostics nor the
+  ledger, and a policy that denies the loss served it. What a backend's
+  stream notes of itself as it is read is now the stream's own, and is
+  weighed with the next frame.
 - A field a backend spelled in another case, such as `Usage` beside `usage`,
   was read as the field it spells and passed on beside it as well, so a client
   reading the answer as its own decoder does could take the other value. A
@@ -1190,6 +1196,9 @@ were left alone.
   manager dials and the clients it serves, so two embedders in one process no
   longer share it through `mcp.SetVersion`, which is kept for a manager that
   names none and for a client `mcp.Connect` dials on its own.
+- `llm.Stream.Recorder` takes what a backend's stream notes of itself as it
+  is read, weighed with the next frame, where a note made with `Note` is the
+  caller's.
 - `llm.Request.SystemText` is the system prompt as one text, for a provider
   whose backend takes it so: the system prompt and each system or developer
   turn the conversation leads with, a blank line between one and the next.

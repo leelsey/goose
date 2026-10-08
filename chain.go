@@ -413,8 +413,10 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			s.Note(d)
 		}
 		// Enforced once it holds what the attempt noted, so a stream answers to
-		// everything an unstreamed answer is checked against.
+		// everything an unstreamed answer is checked against. What the backend's
+		// stream notes from here, as it is read, is the stream's own.
 		s.Enforce(a.Policy, a.Renders)
+		a.Recorder = s.Recorder()
 		grace := c.abandonGrace()
 		var releaseOnce, bookOnce sync.Once
 		var abandonMu sync.Mutex
