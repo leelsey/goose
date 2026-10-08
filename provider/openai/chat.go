@@ -349,6 +349,13 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 		// This endpoint answers a turn's calls straight after it, so a turn
 		// that follows one whose calls are not yet answered goes as part of it.
 		if n := len(out); n > 0 && m.Role == llm.RoleAssistant && out[n-1]["role"] == "assistant" && out[n-1]["tool_calls"] != nil {
+			if name, _ := out[n-1]["name"].(string); m.Name != "" && m.Name != name {
+				diags = append(diags, llm.Diagnostic{
+					Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageRequest,
+					Severity: llm.SeverityInfo, Provider: provider, Field: "name",
+					Detail: "a turn sent as part of the one whose calls it follows goes under that turn's name, so its own was not sent",
+				})
+			}
 			joinTurn(out[n-1], msg)
 			continue
 		}

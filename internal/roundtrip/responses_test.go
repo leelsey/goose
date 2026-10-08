@@ -20,6 +20,7 @@ import (
 	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/wire"
+	"github.com/leelsey/goose/wire/openaichat"
 	"github.com/leelsey/goose/wire/openairesp"
 )
 
@@ -383,5 +384,19 @@ func TestAnEmptyResponsesMessageLosesNothing(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s: an empty message was taken for a lost turn", body, rec.Code, rec.Body)
 		}
+	}
+}
+
+// A turn sent as part of the one whose calls it follows takes that turn's
+// name, and its own, where it had another, is named as not sent.
+func TestAJoinedChatTurnsNameIsNamed(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":"hi"},`+
+			`{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"w","arguments":"{}"}}]},`+
+			`{"role":"assistant","name":"bob","content":"checking"},{"role":"tool","tool_call_id":"c1","content":"sun"}]}`)
+	if !strings.Contains(*sent, `"bob"`) && !strings.Contains(rec.Header().Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("sent %s, diagnostics %q: the joined turn's name went without a word", *sent, rec.Header().Get(httpx.DiagnosticsHeader))
 	}
 }
