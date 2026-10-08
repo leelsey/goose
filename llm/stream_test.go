@@ -937,3 +937,10 @@ func TestAFailureTheReaderMeetsIsWeighedAgainstTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A frame that only opens a turn is not an empty one.
+func TestAFrameThatOpensATurnIsNotEmpty(t *testing.T) {
+	if (&Frame{Opens: true}).Empty() {
+		t.Fatal("a frame opening a turn read as carrying nothing")
+	}
+}

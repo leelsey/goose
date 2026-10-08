@@ -700,3 +700,15 @@ func TestASystemPromptGoesAsTextAlone(t *testing.T) {
 		t.Fatalf("body = %s, diagnostics = %v: a document in the system prompt is refused whole, and leaving it out is said", body, resp.Diagnostics.Codes())
 	}
 }
+
+// A function whose schema was written as null is sent the empty one Bedrock
+// takes.
+func TestANullSchemaGoesAsAnEmptyOne(t *testing.T) {
+	p, _, _ := serve(t, func(http.ResponseWriter, *http.Request) {})
+	req := hello()
+	req.Tools = []llm.Tool{{Name: "f", Schema: json.RawMessage(`null`)}}
+	body, _, err := p.body(attempt(req))
+	if err != nil || strings.Contains(string(body), "null") || !strings.Contains(string(body), `"f"`) {
+		t.Fatalf("body %s (%v)", body, err)
+	}
+}

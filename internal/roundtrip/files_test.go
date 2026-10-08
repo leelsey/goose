@@ -17,6 +17,7 @@ import (
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/google"
+	"github.com/leelsey/goose/provider/ollama"
 	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/route"
 	"github.com/leelsey/goose/usage"
@@ -759,5 +760,43 @@ func TestANarrowingTheRouteWidensIsNamed(t *testing.T) {
 			`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f","g"]}}}`)))
 	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
 		t.Fatalf("status = %d, diagnostics %q: the route's tool joined the narrowed call without a word", rec.Code, d)
+	}
+}
+
+// A function whose schema was written as null goes to every backend with the
+// empty one it takes.
+func TestANullSchemaGoesAsAnEmptyOneEverywhere(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","parameters":null}}]}`
+	ollamaAnswer := `{"model":"m","created_at":"2024-01-01T00:00:00Z","message":{"role":"assistant","content":"ok"},"done":true,"done_reason":"stop","prompt_eval_count":1,"eval_count":1}`
+	for name, c := range map[string]struct {
+		answer string
+		make   func(url string) (llm.Provider, error)
+		codec  wire.Codec
+		path   string
+	}{
+		"gemini": {geminiAnswer, func(url string) (llm.Provider, error) {
+			return google.New(google.Options{ID: "up", BaseURL: url, APIKey: "k"})
+		}, openaichat.New(openaichat.Options{}), "/v1/chat/completions"},
+		"chat": {gptAnswer, func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k"})
+		}, openaichat.New(openaichat.Options{}), "/v1/chat/completions"},
+		"responses": {respAnswer, func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		}, openairesp.New(openairesp.Options{}), "/v1/responses"},
+		"ollama": {ollamaAnswer, func(url string) (llm.Provider, error) { return ollama.New(ollama.Options{ID: "up", BaseURL: url}) }, openaichat.New(openaichat.Options{}), "/v1/chat/completions"},
+	} {
+		up, sent := recorder(t, c.answer)
+		p, err := c.make(up.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := body
+		if name == "responses" {
+			in = `{"model":"m","input":"hi","tools":[{"type":"function","name":"f","parameters":null}]}`
+		}
+		rec := proxyTo(t, p, c.codec, c.path, in)
+		if rec.Code != http.StatusOK || strings.Contains(*sent, "null") || !strings.Contains(*sent, `"f"`) {
+			t.Fatalf("%s: status = %d, sent %s", name, rec.Code, *sent)
+		}
 	}
 }

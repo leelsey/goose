@@ -91,3 +91,15 @@ func TestASinglePanickingSinkFailsTheRowAndNotTheProcess(t *testing.T) {
 		t.Errorf("err = %v, want it to say what happened", err)
 	}
 }
+
+// What a backend named its model, its tier and its speed, and the model a
+// caller asked for, are booked only so long.
+func TestARowHoldsWhatWasNamedToSoMuch(t *testing.T) {
+	long := strings.Repeat("x", 100000)
+	row := FromAttempt(llm.Attempted{Model: long, Requested: long, Usage: llm.Usage{Tier: long, Speed: long}}, time.Now(), "openai", false)
+	for _, s := range []string{row.Model, row.Requested, row.Usage.Tier, row.Usage.Speed} {
+		if len(s) > 1024 {
+			t.Fatalf("a row booked %d bytes of a name", len(s))
+		}
+	}
+}

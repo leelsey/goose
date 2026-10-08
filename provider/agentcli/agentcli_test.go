@@ -1173,3 +1173,29 @@ func TestARunCutOffAfterATurnIsNotWhole(t *testing.T) {
 		t.Fatalf("whole = %v, err = %v: a run cut off was taken for one that ended", resp != nil && resp.Whole, err)
 	}
 }
+
+// No binary that said its run failed has a stop made up for it afterwards.
+func TestNoStopIsMadeUpAfterAnyBinarySaidItFailed(t *testing.T) {
+	p := provider(t, Codex, "fake-codex.sh", nil)
+	for name, c := range map[string]struct {
+		parse func(*Provider, []byte, *state) ([]*llm.Frame, error)
+		lines []string
+	}{
+		"codex item": {codexParse, []string{`{"type":"item.completed","item":{"id":"i","type":"error","message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`}},
+		"gemini":     {antigravityParse, []string{`{"type":"error","error":"no"}`, `{"type":"result","stats":{"prompt_tokens":1}}`}},
+		"copilot":    {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"completed","usage":{"input_tokens":1}}`}},
+	} {
+		st := &state{}
+		for _, line := range c.lines {
+			frames, err := c.parse(p, []byte(line), st)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for _, f := range frames {
+				if f.Stop != llm.StopNone {
+					t.Fatalf("%s: %s: stop = %q made up after the run failed", name, line, f.Stop)
+				}
+			}
+		}
+	}
+}
