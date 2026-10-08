@@ -166,3 +166,32 @@ func TestARequestTheProviderRefusesOutrightNeverQueues(t *testing.T) {
 		t.Fatalf("rows = %+v: a request refused for having no prompt says what left it with none", rows)
 	}
 }
+
+// What a binary's run said of itself as it was read, a finish it never gave
+// among it, is on the row an unstreamed call books as on a streamed one's, and
+// said once on the answer.
+func TestAnUnstreamedCLIRowSaysWhatItsRunSaid(t *testing.T) {
+	bin, err := filepath.Abs(filepath.Join("provider", "agentcli", "testdata", "fake-copilot-one-cut.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := agentCLI(t, func(o *agentcli.Options) { o.Kind, o.Binary = agentcli.Copilot, bin })
+	mem := usage.NewMemory()
+	c, err := New(WithProvider(cli), WithUsage(mem), WithLossPolicy(llm.LossPolicy{Allow: []string{llm.WireNoFinish}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Chat(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(resp.Diagnostics.Find(llm.WireNoFinish)); n != 1 {
+		t.Fatalf("the answer says %d times that the run gave no finish", n)
+	}
+	rows := mem.Records()
+	if len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.WireNoFinish) {
+		t.Fatalf("rows = %+v: the row does not say the run gave no finish", rows)
+	}
+}

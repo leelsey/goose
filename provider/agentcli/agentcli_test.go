@@ -785,7 +785,8 @@ func TestARunWithNoFinishIsHeldToThePolicyAsAStreamIs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if said := len(noted.Find(llm.WireNoFinish)) + len(resp.Diagnostics.Find(llm.WireNoFinish)); said != 1 {
+		// Said once to the attempt, whose copy the answer's gives way to.
+		if said := len(noted.Find(llm.WireNoFinish)); said != 1 || len(resp.Diagnostics.Find(llm.WireNoFinish)) > 1 {
 			t.Fatalf("%s: said %d times that the run ended without a finish reason", script, said)
 		}
 	}

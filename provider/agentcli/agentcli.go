@@ -316,6 +316,13 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 	resp, ferr := wirecore.Fold(s, wirecore.FoldOptions{
 		MaxBufferBytes: a.Limits.MaxBufferBytes, Recorder: rec,
 	})
+	// What the run said of itself as it was read is the attempt's too, as a
+	// stream of it books it, so the row it leaves says so.
+	if rec != nil {
+		for _, d := range s.Diagnostics() {
+			a.Note(d)
+		}
+	}
 	if resp != nil {
 		resp.Provider = p.ID()
 		resp.Requested = a.Request.Model
