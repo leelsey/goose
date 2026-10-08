@@ -57,6 +57,9 @@ type Stream struct {
 	policy    *LossPolicy
 	to        Renders
 	exhausted bool
+	// failedAtEnd says the backend said it failed only once its answer had
+	// run to its end, as an agent out of turns does on the line closing it.
+	failedAtEnd bool
 
 	turn    Usage
 	total   Usage
@@ -270,6 +273,7 @@ func (s *Stream) absorb(f *Frame) {
 	}
 	if f.Err != nil {
 		s.err = f.Err
+		s.failedAtEnd = s.failedAtEnd || !s.unfinished()
 	}
 }
 
@@ -439,12 +443,12 @@ func (s *Stream) unfinished() bool {
 }
 
 // Whole says the backend's answer ran to its end: its stream ended of itself,
-// with every candidate saying why it stopped. One closed, refused or failed
-// before then was not.
+// or the backend said it failed only once it had, with every candidate saying
+// why it stopped. One closed, refused or failed before then was not.
 func (s *Stream) Whole() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.exhausted && !s.unfinished()
+	return (s.exhausted || s.failedAtEnd) && !s.unfinished()
 }
 
 func (s *Stream) truncated() {

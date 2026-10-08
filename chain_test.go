@@ -1163,3 +1163,43 @@ func TestAnAnswerKeepsNoUnweighedCopyOfANote(t *testing.T) {
 		}
 	}
 }
+
+// A stream whose backend said it failed only once its answer had run to its
+// end, as an agent out of turns does, reported what it used in full, though
+// its reader stopped at the failure; one that failed before then did not.
+func TestAStreamThatFailedAtItsEndIsTheBill(t *testing.T) {
+	cut := func(u llm.Usage) bool {
+		return slices.ContainsFunc(u.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown })
+	}
+	failed := &llm.Frame{Err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "ran out of turns"}}
+	for name, c := range map[string]struct {
+		frames []*llm.Frame
+		whole  bool
+	}{
+		"at its end": {[]*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Text: "done"}}},
+			{Stop: llm.StopEnd, TurnEnd: true, Total: true, Usage: &llm.Usage{Prompt: 10, Completion: 5, Reported: true}},
+			failed,
+		}, true},
+		"before its end": {[]*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Text: "do"}}, Usage: &llm.Usage{Prompt: 10, Completion: 1, Reported: true}},
+			failed,
+		}, false},
+	} {
+		mem := usage.NewMemory()
+		c2, _ := New(WithProvider(&stub{id: "p", frames: c.frames}), WithUsage(mem))
+		s, err := c2.Stream(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for f := range s.Frames() {
+			if f.Err != nil {
+				break
+			}
+		}
+		_ = s.Close()
+		if rows := mem.Records(); len(rows) != 1 || cut(rows[0].Usage) == c.whole {
+			t.Fatalf("%s: rows = %+v", name, rows)
+		}
+	}
+}
