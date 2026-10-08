@@ -152,6 +152,13 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 		})
 		req.ToolChoice = nil
 	}
+	if tc := req.ToolChoice; tc != nil && len(tc.Among) > 0 && !caps.ToolChoiceAmong && outsideOf(a, tc.Among) {
+		a.Note(llm.Diagnostic{
+			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
+			Severity: llm.SeverityLoss, Provider: a.Provider, Field: "tool_choice",
+			Detail: "this backend asks a call of one named tool or of any, so the few it was narrowed to did not travel, and another it is offered may be called",
+		})
+	}
 	if tc := req.ToolChoice; tc != nil && tc.Mode == llm.ToolSpecific && tc.Name == "" {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropToolDefinition, Class: llm.ClassCapability, Stage: llm.StagePlan,
@@ -521,6 +528,15 @@ func hasSystem(req *llm.Request) bool {
 		}
 	}
 	return false
+}
+
+// outsideOf says the attempt offers a tool a call was not narrowed to.
+func outsideOf(a *llm.Attempt, among []string) bool {
+	tools := a.Tools
+	if len(tools) == 0 {
+		tools = a.Request.Tools
+	}
+	return slices.ContainsFunc(tools, func(t llm.Tool) bool { return !slices.Contains(among, t.Name) })
 }
 
 // systemNamed says a system turn the conversation leads with names its

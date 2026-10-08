@@ -288,18 +288,14 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolNone}
 		case "ANY":
 			ch := &llm.ToolChoice{Mode: llm.ToolRequired}
+			// A call narrowed to some functions says which, and a backend
+			// that cannot narrow one says what it offers beyond them.
 			allowed := slices.Compact(slices.Sorted(slices.Values(cfg.FunctionCallingConfig.AllowedFunctionNames)))
 			switch {
 			case len(allowed) == 1:
 				ch.Mode, ch.Name = llm.ToolSpecific, allowed[0]
-			case len(allowed) > 1 && !slices.ContainsFunc(req.Tools, func(t llm.Tool) bool {
-				_, found := slices.BinarySearch(allowed, t.Name)
-				return !found
-			}):
-				// Every function the request declares may be called, which
-				// is what any call may do.
 			case len(allowed) > 1:
-				unread["toolConfig.functionCallingConfig.allowedFunctionNames"] = nil
+				ch.Among = allowed
 			}
 			req.ToolChoice = ch
 		default:

@@ -115,6 +115,9 @@ const (
 type ToolChoice struct {
 	Mode ToolMode
 	Name string
+	// Among, for a required call, is the tools it may be among where the
+	// caller narrowed it to some of them; empty, it may be any.
+	Among []string
 }
 
 type ThinkingConfig struct {

@@ -56,8 +56,9 @@ were left alone.
   whose schema was written as JSON Schema went with none, and a call narrowed
   to a few of the functions was sent free to call any. Such a tool now goes
   to Gemini beside the functions and is named elsewhere, the schema travels
-  as the function's, and the narrowing, which a call can say only of one
-  function, is named where it leaves out a function the request declares, as
+  as the function's, and the narrowing goes to Gemini as it was written and
+  is named on a backend that can ask a call only of one tool or of any, where
+  it leaves out a tool that backend is offered, a route's own among them, as
   is what a function or the tool settings say beyond what goose reads of them.
   A schema written as null goes to every backend as the empty one it takes.
 - A field a backend wrote beside a chunk that goose does not model was named
@@ -1222,6 +1223,8 @@ were left alone.
   names none and for a client `mcp.Connect` dials on its own.
 - `llm.Clip` holds words a client or a backend chose to so much as a row or a
   log line keeps, and `llm.Usage.Clipped` holds a usage's tier and speed so.
+- `llm.ToolChoice.Among` narrows a required call to some of the tools, and
+  `llm.Capabilities.ToolChoiceAmong` says a backend can.
 - `llm.Frame.Opens` says a turn begins on a frame before anything of it has
   arrived, so a stream that ends there was cut short.
 - `llm.Diagnostics.Holds` says a list already holds a diagnostic, or one of

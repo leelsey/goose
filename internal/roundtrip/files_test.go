@@ -629,8 +629,9 @@ func TestAnImageGeminiCannotReadGoesToALinkThatCan(t *testing.T) {
 }
 
 // A Gemini client's tools go to Gemini as it wrote them, a search beside its
-// functions and a function's JSON Schema with it; anywhere else what has no
-// place is named, and so is a call narrowed to a few of the functions.
+// functions, a function's JSON Schema with it and a call narrowed to a few of
+// the functions; anywhere else what has no place is named, the narrowing
+// among it.
 func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],` +
 		`"tools":[{"googleSearch":{}},{"functionDeclarations":[{"name":"f","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}},{"name":"g"}]}],` +
@@ -641,8 +642,8 @@ func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"googleSearch"`) || !strings.Contains(*sent, `"properties":{"a"`) {
 		t.Fatalf("status = %d, sent %s: the tools did not go as they were written", rec.Code, *sent)
 	}
-	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
-		t.Fatalf("diagnostics %q: the functions the call was narrowed to went without a word", d)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropExtraField) || !strings.Contains(*sent, `"allowedFunctionNames":["f","h"]`) {
+		t.Fatalf("diagnostics %q, sent %s: the narrowing did not go as it was written", d, *sent)
 	}
 	cup, csent := recorder(t, claudeAnswer)
 	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
@@ -653,7 +654,8 @@ func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 	}
 
 	// A call narrowed to every function the request declares is narrowed to
-	// nothing, and what the settings say beyond what goose reads is named.
+	// nothing, where nothing else is offered, and what the settings say
+	// beyond what goose reads is named.
 	functions := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f"},{"name":"g"}]}],`
 	for _, c := range []struct {
 		body  string
@@ -740,5 +742,22 @@ func TestANullBreakpointSpendsNothing(t *testing.T) {
 	crec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
 	if d := crec.Header().Get(httpx.DiagnosticsHeader); strings.Count(*sent, `"cache_control":{`) != 4 || strings.Contains(d, llm.DropCacheHint) {
 		t.Fatalf("diagnostics %q, sent %s: a null breakpoint spent the budget", d, *sent)
+	}
+}
+
+// A call narrowed to every function a client declares leaves out a tool the
+// route offers beside them, which a backend that cannot narrow a call may
+// then call; that is said.
+func TestANarrowingTheRouteWidensIsNamed(t *testing.T) {
+	up, _ := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp), goose.WithTools("route", []llm.Tool{{Name: "search", Schema: json.RawMessage(`{"type":"object"}`)}}), goose.WithDefaultTools("route"))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f"},{"name":"g"}]}],`+
+			`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f","g"]}}}`)))
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q: the route's tool joined the narrowed call without a word", rec.Code, d)
 	}
 }

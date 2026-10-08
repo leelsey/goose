@@ -108,6 +108,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		Tools:              true,
 		ParallelTools:      true,
 		ToolChoice:         true,
+		ToolChoiceAmong:    true,
 		ToolResults:        true,
 		ImageIn:            true,
 		ImageTypes:         slices.Clone(imageTypes),
@@ -407,8 +408,11 @@ func toolConfig(tc *llm.ToolChoice) map[string]any {
 		return nil
 	}
 	inner := map[string]any{"mode": mode}
-	if tc.Mode == llm.ToolSpecific && tc.Name != "" {
+	switch {
+	case tc.Mode == llm.ToolSpecific && tc.Name != "":
 		inner["allowedFunctionNames"] = []string{tc.Name}
+	case tc.Mode == llm.ToolRequired && len(tc.Among) > 0:
+		inner["allowedFunctionNames"] = tc.Among
 	}
 	return map[string]any{"functionCallingConfig": inner}
 }

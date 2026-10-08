@@ -258,8 +258,11 @@ type Capabilities struct {
 	Tools         bool
 	ParallelTools bool
 	ToolChoice    bool
-	ToolResults   bool
-	ToolErrors    bool
+	// ToolChoiceAmong says a required call can be narrowed to some of the
+	// tools, as ToolChoice.Among asks.
+	ToolChoiceAmong bool
+	ToolResults     bool
+	ToolErrors      bool
 
 	ImageIn bool
 	// ImageTypes lists the media types of the images this backend reads, as
