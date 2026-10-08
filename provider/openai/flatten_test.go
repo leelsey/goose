@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
@@ -402,5 +404,29 @@ func TestAJoinedTurnKeepsWhatEachSaid(t *testing.T) {
 	}
 	if last, _ := parts[2].(map[string]any); last["text"] != "b" {
 		t.Fatalf("content = %v: the later turn's words were not added", parts)
+	}
+}
+
+// Turns joined to the one whose calls they follow cost what their words do,
+// not those words again for every turn, timed against the same turns sent
+// apart so a busy machine slows both alike.
+func TestTurnsJoinedToOneCostWhatTheirWordsDo(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	send := func(calling bool) time.Duration {
+		msgs := []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}
+		if calling {
+			msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "c1", Name: "w"}}})
+		}
+		for range 100000 {
+			msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "words"}}})
+		}
+		start := time.Now()
+		_, _ = chatMessages(&llm.Request{Messages: msgs}, "p", false)
+		return time.Since(start)
+	}
+	if apart, joined := send(false), send(true); joined > 3*apart+250*time.Millisecond {
+		t.Fatalf("took %v against %v: each turn copied every word joined before it", joined, apart)
 	}
 }

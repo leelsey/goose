@@ -361,8 +361,21 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 		}
 		out = append(out, msg)
 	}
+	for _, msg := range out {
+		for _, k := range []string{"content", "refusal"} {
+			if words, ok := msg[k].(joinedText); ok {
+				msg[k] = words.String()
+			}
+		}
+	}
 	return out, diags
 }
+
+// joinedText is the words of turns joined into one, set apart once every turn
+// is in, so a turn many are joined to costs what their words do.
+type joinedText []string
+
+func (j joinedText) String() string { return strings.Join(j, "\n\n") }
 
 // joinTurn adds an assistant turn to the one before it, its words set apart
 // from that turn's as one turn's are from the next.
@@ -371,10 +384,7 @@ func joinTurn(into, msg map[string]any) {
 		into["tool_calls"] = append(into["tool_calls"].([]map[string]any), calls...)
 	}
 	if r, ok := msg["refusal"].(string); ok {
-		if prior, ok := into["refusal"].(string); ok {
-			r = prior + "\n\n" + r
-		}
-		into["refusal"] = r
+		into["refusal"] = append(wordsOf(into["refusal"]), r)
 	}
 	before, after := into["content"], msg["content"]
 	switch {
@@ -382,20 +392,31 @@ func joinTurn(into, msg map[string]any) {
 	case before == nil || before == "":
 		into["content"] = after
 	default:
-		b, bText := before.(string)
-		a, aText := after.(string)
-		if bText && aText {
-			into["content"] = b + "\n\n" + a
-			return
+		if a, ok := after.(string); ok {
+			if words := wordsOf(before); words != nil {
+				into["content"] = append(words, a)
+				return
+			}
 		}
 		into["content"] = append(contentList(before), contentList(after)...)
 	}
 }
 
+// wordsOf is a turn's text as words to join, or nil where it is not text.
+func wordsOf(v any) joinedText {
+	switch v := v.(type) {
+	case string:
+		return joinedText{v}
+	case joinedText:
+		return v
+	}
+	return nil
+}
+
 // contentList is a turn's content as a list of parts.
 func contentList(content any) []any {
-	if text, ok := content.(string); ok {
-		return []any{map[string]any{"type": "text", "text": text}}
+	if words := wordsOf(content); words != nil {
+		return []any{map[string]any{"type": "text", "text": words.String()}}
 	}
 	list, _ := content.([]any)
 	return list
