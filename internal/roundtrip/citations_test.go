@@ -562,3 +562,24 @@ func TestALossRepeatedOnEveryChunkIsSaidOnce(t *testing.T) {
 		t.Fatalf("rows = %d, diagnostics on the row = %d: a loss repeated on every chunk was kept for every token", len(rows), n)
 	}
 }
+
+// Annotations a Responses client replays go back to a Responses backend with
+// the answer they came on, and what a chat client's history carries beside
+// what goose reads is named.
+func TestReplayedAnnotationsGoBackOrAreNamed(t *testing.T) {
+	up, sent := recorder(t, respAnswer)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	rec := proxyTo(t, p, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"See.","annotations":[`+annotation+`]}]},{"role":"user","content":"more"}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"url_citation"`) {
+		t.Fatalf("status = %d, sent %s: the replayed annotations did not go back", rec.Code, *sent)
+	}
+
+	cup, _ := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
+	rec = proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"See.","annotations":[`+annotation+`]},{"role":"user","content":"more"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q: the replayed annotations went without a word", rec.Code, d)
+	}
+}

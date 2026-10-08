@@ -6,7 +6,10 @@ package openaichat
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -70,6 +73,41 @@ type wireMessage struct {
 	} `json:"function_call"`
 }
 
+// messageRead are the fields goose reads of a message.
+var messageRead = map[string]bool{
+	"role": true, "name": true, "content": true, "refusal": true,
+	"tool_calls": true, "tool_call_id": true, "function_call": true,
+}
+
+// unreadInHistory names what the messages a client sends say beside what goose
+// reads of them, such as the annotations an answer it replays carried: the
+// endpoint takes none of it back, so the history goes without it.
+func unreadInHistory(raws []json.RawMessage) llm.Diagnostics {
+	seen := map[string]bool{}
+	var names []string
+	for _, raw := range raws {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(raw, &obj) != nil {
+			continue
+		}
+		for k := range wirecore.CarriedFolded(obj, slices.Collect(maps.Keys(messageRead))...) {
+			if !seen[k] {
+				seen[k] = true
+				names = append(names, k)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	slices.Sort(names)
+	return llm.Diagnostics{{
+		Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageDecode,
+		Severity: llm.SeverityInfo, Format: Name, Count: len(names), Field: strings.Join(names, ","),
+		Detail: "what a message in the history says beside what goose reads of it is taken back by no backend, so the history went without it",
+	}}
+}
+
 type legacyCalls struct {
 	n       int
 	pending map[string]string
@@ -125,6 +163,9 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		diags = append(diags, d...)
 		req.Messages = append(req.Messages, msg)
 	}
+	var raws []json.RawMessage
+	_ = jsonField(top, "messages", &raws)
+	diags = append(diags, unreadInHistory(raws)...)
 
 	if err := jsonField(top, "stream", &opts.Stream); err != nil {
 		return nil, opts, diags, err
