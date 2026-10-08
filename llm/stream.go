@@ -230,6 +230,9 @@ func (s *Stream) absorb(f *Frame) {
 		s.content = true
 		s.mark(&s.open, f.ChoiceIndex())
 	}
+	if f.Opens {
+		s.mark(&s.open, f.ChoiceIndex())
+	}
 	if f.Stop != StopNone {
 		// A candidate can say why it stopped after the turn carrying its
 		// content has already been banked, which is the shape a whole-turn

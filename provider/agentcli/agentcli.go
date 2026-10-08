@@ -305,7 +305,7 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 		return nil, err
 	}
 	resp, ferr := wirecore.Fold(s, wirecore.FoldOptions{
-		MaxBufferBytes: a.Limits.MaxBufferBytes, Recorder: a.Recorder,
+		MaxBufferBytes: a.Limits.MaxBufferBytes, Recorder: a,
 	})
 	if resp != nil {
 		resp.Provider = p.ID()

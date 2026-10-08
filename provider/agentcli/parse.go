@@ -16,11 +16,14 @@ import (
 )
 
 type state struct {
-	session     string
-	owner       string
-	toolIdx     int
-	openTool    bool
-	finished    bool
+	session  string
+	owner    string
+	toolIdx  int
+	openTool bool
+	finished bool
+	// failed says the binary said the run failed, after which no stop is
+	// made up for it: it did not end as one that stopped does.
+	failed      bool
 	turnOpen    bool
 	streamed    bool
 	msg         string
@@ -49,7 +52,7 @@ func (st *state) toolFrame(id, name string, args json.RawMessage) []*llm.Frame {
 }
 
 func (st *state) ending() llm.StopReason {
-	if st.finished {
+	if st.finished || st.failed {
 		return llm.StopNone
 	}
 	st.finished = true

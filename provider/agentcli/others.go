@@ -113,6 +113,7 @@ func codexParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			st.lastWasTool = false
 			return []*llm.Frame{{Delta: []llm.Part{&llm.Thinking{Text: evt.Item.Text}}}}, nil
 		case "error":
+			st.failed = true
 			return []*llm.Frame{{Err: &llm.Error{
 				Kind: llm.KindUpstream, Provider: p.ID(), Sent: true,
 				Message: firstNonEmpty(evt.Item.Message, "the item failed"), Body: httpcore.ErrorBody([]byte(evt.Item.Message)),
@@ -143,6 +144,7 @@ func codexParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		return []*llm.Frame{f}, nil
 
 	case "turn.failed", "error":
+		st.failed = true
 		said := firstNonEmpty(evt.Message, evt.Error.Message)
 		return []*llm.Frame{{Err: &llm.Error{
 			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
@@ -208,6 +210,7 @@ func antigravityParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error)
 		return []*llm.Frame{f}, nil
 
 	case "error":
+		st.failed = true
 		said := firstNonEmpty(evt.Error, evt.Message)
 		return []*llm.Frame{{Err: &llm.Error{
 			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
@@ -277,9 +280,18 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		}
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
 		f.Stop = st.ending()
+		// Framed as Anthropic's, the turn says why it stopped, which is
+		// taken over the one made up for it.
+		var said struct {
+			StopReason string `json:"stop_reason"`
+		}
+		if f.Stop != llm.StopNone && json.Unmarshal(evt.Delta, &said) == nil && said.StopReason != "" {
+			f.Stop = claudeStop(said.StopReason)
+		}
 		return []*llm.Frame{f}, nil
 
 	case "error", "failed":
+		st.failed = true
 		said := firstNonEmpty(evt.Error.Message, evt.Message)
 		return []*llm.Frame{{Err: &llm.Error{
 			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,

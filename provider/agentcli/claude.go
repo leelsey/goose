@@ -83,7 +83,12 @@ func claudeParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		}
 		u.DurationMS = evt.DurationMS
 		u.Turns = evt.NumTurns
-		if !st.sawContent && evt.Result != "" && !evt.IsError {
+		// A line that says the run failed says nothing of why the answer
+		// stopped, so none is made up for it: one cut short is not taken for
+		// one that ran to its end. Its words are the failure's, not an
+		// answer's.
+		st.failed = st.failed || evt.IsError || evt.APIErrorStatus != nil
+		if !st.sawContent && evt.Result != "" && !st.failed {
 			st.sawContent = true
 			frames = append(frames, &llm.Frame{
 				Role: llm.RoleAssistant, Session: st.session,
@@ -95,19 +100,11 @@ func claudeParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 				}},
 			})
 		}
-		// A line that says the run failed says nothing of why the answer
-		// stopped, so none is made up for it: one cut short is not taken for
-		// one that ran to its end.
-		failed := evt.IsError || evt.APIErrorStatus != nil
-		stop := llm.StopNone
-		if !failed {
-			stop = st.ending()
-		}
 		frames = append(frames, &llm.Frame{
 			Session: st.session, Usage: &u, Total: true, TurnEnd: true,
-			Stop: stop,
+			Stop: st.ending(),
 		})
-		if failed {
+		if st.failed {
 			status := 0
 			if evt.APIErrorStatus != nil {
 				status = *evt.APIErrorStatus
@@ -215,7 +212,7 @@ func claudeStreamEvent(p *Provider, evt *claudeEvent, st *state) ([]*llm.Frame, 
 			frames = append(frames, &llm.Frame{TurnEnd: true})
 		}
 		st.turnOpen, st.streamed, st.msg = true, true, inner.Message.ID
-		f := &llm.Frame{Role: llm.RoleAssistant, Session: st.session}
+		f := &llm.Frame{Role: llm.RoleAssistant, Session: st.session, Opens: true}
 		if inner.Message.ID != "" {
 			f.ID = inner.Message.ID
 		}

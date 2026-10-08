@@ -116,10 +116,13 @@ were left alone.
   names or says, a refusal's words and the account of a failure a row and a
   log line give, and what a backend names its model, its tier, its speed and
   its session on a row, a header or a log line, is held to 512 bytes, since a
-  client or a backend chooses them, and what an attempt's policy refuses is
-  held as the rest are; the
-  signatures a streamed answer loses are counted on one diagnostic, and an
-  Anthropic stream keeps nothing of a block once it has stopped. A text
+  client or a backend chooses them, and what an attempt's policy refuses, and
+  what a stream's encoder hands back with the stream's own, is held as the
+  rest are; what folding an agent CLI's stream notes is weighed as the
+  attempt's other notes are; the signatures a streamed answer loses are
+  counted on one diagnostic, and an Anthropic stream keeps nothing of a block
+  once it has stopped. An empty text a Gemini stream ends on says nothing,
+  rather than being carried as a part goose does not know. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
   it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway, was
@@ -1217,6 +1220,8 @@ were left alone.
   names none and for a client `mcp.Connect` dials on its own.
 - `llm.Clip` holds words a client or a backend chose to so much as a row or a
   log line keeps, and `llm.Usage.Clipped` holds a usage's tier and speed so.
+- `llm.Frame.Opens` says a turn begins on a frame before anything of it has
+  arrived, so a stream that ends there was cut short.
 - `llm.Diagnostics.Holds` says a list already holds a diagnostic, or one of
   its kind that stands for it once the list is full, and `llm.Attempt.Weigh`
   is a diagnostic as an attempt notes it.
@@ -1267,7 +1272,11 @@ were left alone.
   backend's own end is marked, whether a failure, a policy's refusal or its
   caller ended it; one that ran to its end and then said it failed, as an
   agent CLI out of turns does, is not, and `llm.Response.Whole` says so of an
-  answer handed back beside a failure.
+  answer handed back beside a failure. An agent CLI's later turn that began and
+  failed before it wrote anything is cut short too, as `llm.Frame.Opens` lets
+  a parser say; no stop is made up for a run that said it failed, nor its
+  failure's words taken for the answer, and one framed as Anthropic's keeps
+  the stop it said.
   `goose.WithPricing`, which takes a `goose.Pricer`, and `usage.Prices`, a
   list of `usage.PriceRule` each holding a `usage.Price` whose `Of` prices one
   call's usage, do the same for an embedder.

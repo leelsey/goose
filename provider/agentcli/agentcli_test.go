@@ -1061,7 +1061,7 @@ func TestSystemTurnsAreSetApartInTheSystemPrompt(t *testing.T) {
 // for one that ran to it, read whole or read up to the failure; one that
 // finished its answer and then said it failed is.
 func TestARunThatFailedIsWholeOnlyWhereItsAnswerWas(t *testing.T) {
-	for script, whole := range map[string]bool{"fake-claude-fail.sh": false, "fake-claude-out-of-turns.sh": true} {
+	for script, whole := range map[string]bool{"fake-claude-fail.sh": false, "fake-claude-out-of-turns.sh": true, "fake-claude-second-turn-fails.sh": false} {
 		p := provider(t, Claude, script, nil)
 		resp, err := p.Complete(context.Background(), attempt(hello()))
 		if err == nil || resp == nil || resp.Whole != whole {
@@ -1080,5 +1080,52 @@ func TestARunThatFailedIsWholeOnlyWhereItsAnswerWas(t *testing.T) {
 		if s.Whole() != whole {
 			t.Fatalf("%s streamed: whole = %v", script, s.Whole())
 		}
+	}
+}
+
+// A closing line that names an upstream failure is the failure's words, not an
+// answer, whatever it calls itself.
+func TestAFailuresWordsAreNotTakenForTheAnswer(t *testing.T) {
+	p := provider(t, Claude, "fake-claude-status-only.sh", nil)
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err == nil || resp == nil || strings.Contains(llm.TextOf(resp.Choices[0].Message.Content), "Overloaded") {
+		t.Fatalf("err = %v, answer %+v: the failure was served as the answer", err, resp)
+	}
+}
+
+// What the folding of a binary's stream notes is noted as the attempt notes
+// anything: named for its backend and weighed by its policy.
+func TestWhatTheFoldNotesIsWeighed(t *testing.T) {
+	p := provider(t, Claude, "fake-claude.sh", nil)
+	noted := new(llm.Diagnostics)
+	a := attempt(hello())
+	a.Provider, a.Recorder, a.Limits.MaxBufferBytes = "cli", noted, 4
+	a.Policy = llm.LossPolicy{Allow: []string{llm.WireBufferFull}}
+	_, _ = p.Complete(context.Background(), a)
+	full := noted.Find(llm.WireBufferFull)
+	if len(full) == 0 || full[0].Severity != llm.SeverityInfo || full[0].Provider != "cli" {
+		t.Fatalf("noted %+v: the fold's note was not weighed as the attempt's are", full)
+	}
+}
+
+// A binary that said its run failed has no stop made up for it afterwards,
+// and one framed as Anthropic's says why its turn stopped.
+func TestNoStopIsMadeUpAfterAFailureAndOneSaidIsKept(t *testing.T) {
+	p := provider(t, Codex, "fake-codex.sh", nil)
+	st := &state{}
+	for _, line := range []string{`{"type":"turn.failed","error":{"message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`} {
+		frames, err := codexParse(p, []byte(line), st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range frames {
+			if f.Stop != llm.StopNone {
+				t.Fatalf("%s: stop = %q made up after the run failed", line, f.Stop)
+			}
+		}
+	}
+	frames, err := copilotParse(p, []byte(`{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":3}}`), &state{})
+	if err != nil || len(frames) != 1 || frames[0].Stop != llm.StopLength {
+		t.Fatalf("frames = %+v (%v): the stop the turn said was not kept", frames, err)
 	}
 }

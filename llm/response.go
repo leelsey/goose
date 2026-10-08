@@ -124,6 +124,9 @@ type Frame struct {
 	Usage   *Usage
 	Total   bool
 	TurnEnd bool
+	// Opens says a turn begins here, though nothing of it has arrived yet:
+	// one that ends before it says why it stopped was cut short.
+	Opens bool
 
 	Err *Error
 
@@ -147,7 +150,7 @@ func (f *Frame) Empty() bool {
 		return true
 	}
 	return len(f.Delta) == 0 && f.Stop == StopNone && f.StopSequence == "" &&
-		f.Usage == nil && f.Err == nil && f.Block == nil && !f.TurnEnd &&
+		f.Usage == nil && f.Err == nil && f.Block == nil && !f.TurnEnd && !f.Opens &&
 		len(f.Diagnostics) == 0 && len(f.Extra) == 0 &&
 		f.ID == "" && f.Model == "" && f.Session == ""
 }
