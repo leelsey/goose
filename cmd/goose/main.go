@@ -40,8 +40,9 @@ var version = "dev"
 func main() {
 	// A client that has gone leaves goose writing to a closed pipe, its answer
 	// to the last call or the summary, which would otherwise end the process
-	// before it books what was billed and closes what it started.
-	signal.Ignore(syscall.SIGPIPE)
+	// before it books what was billed and closes what it started. The signal
+	// is taken rather than ignored, as what goose starts would inherit that.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "goose: "+err.Error())
 		os.Exit(1)

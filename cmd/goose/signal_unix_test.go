@@ -50,3 +50,21 @@ func TestAClosedPipeDoesNotEndGoose(t *testing.T) {
 		t.Fatalf("goose ended by %v writing to a pipe nobody reads", status.Signal())
 	}
 }
+
+// What goose starts, a tool server or an agent CLI, is ended by a broken pipe
+// as it would be anywhere, whatever goose itself does with one.
+func TestWhatGooseStartsKeepsTheDefaultBrokenPipe(t *testing.T) {
+	if os.Getenv("GOOSE_TEST_CHILD") == "1" {
+		os.Args = []string{"goose", "-version"}
+		main()
+		if out, _ := exec.Command("sh", "-c", "kill -PIPE $$; echo survived").Output(); len(out) > 0 {
+			os.Exit(3)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWhatGooseStartsKeepsTheDefaultBrokenPipe$")
+	cmd.Env = append(os.Environ(), "GOOSE_TEST_CHILD=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s: a child of goose started with a broken pipe ignored", err, out)
+	}
+}
