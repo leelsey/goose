@@ -588,7 +588,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request) {
 		// Booked the way the routed path books the same failure: a caller
 		// gone or a wait that ran out is cancelled, not an upstream error the
 		// backend is blamed for.
-		rec.Sent, rec.Outcome, rec.Err, rec.Status = e.Sent, goose.OutcomeFor(e), e.Message, e.Status
+		rec.Sent, rec.Outcome, rec.Err, rec.Status = e.Sent, goose.OutcomeFor(e), e.Reason(false), e.Status
 		if e.Sent {
 			rec.Usage = rec.Usage.Unmeasured()
 		}
@@ -599,7 +599,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request) {
 		var over *http.MaxBytesError
 		if errors.As(err, &over) {
 			e = tooLarge(over)
-			rec.Outcome, rec.Err, rec.Status = llm.OutcomeRejected, e.Message, e.Status
+			rec.Outcome, rec.Err, rec.Status = llm.OutcomeRejected, e.Reason(false), e.Status
 		}
 		s.client.Record(context.WithoutCancel(r.Context()), rec, "passthrough")
 		if over != nil {

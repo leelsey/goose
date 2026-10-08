@@ -634,3 +634,23 @@ func TestAForwardedCallThatNeverConnectedWasNotSent(t *testing.T) {
 		t.Fatalf("unmeasured = %d: a call that never left cost nothing nobody counted", unmeasured)
 	}
 }
+
+// A failure on the passthrough is booked as briefly as on the routed path,
+// however long the path a caller asked for.
+func TestAPassthroughFailureIsBookedBriefly(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	url := gone.URL
+	gone.Close()
+	p, err := anthropic.New(anthropic.Options{ID: "a", BaseURL: url, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := New(c, Options{Passthrough: "a", Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/"+strings.Repeat("x", 100000), strings.NewReader(`{}`)))
+	if rows := mem.Records(); len(rows) != 1 || len(rows[0].Err) > 1024 {
+		t.Fatalf("rows = %d, err of %d bytes: the caller's path was booked whole", len(rows), len(rows[0].Err))
+	}
+}
