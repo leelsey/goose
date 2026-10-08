@@ -749,8 +749,13 @@ func TestTheAnthropicFramingAsItsAPIWritesItIsRead(t *testing.T) {
 		if text := llm.TextOf(resp.Choices[0].Message.Content); text != "answered" || !resp.Whole {
 			t.Fatalf("%s: text = %q, whole = %v", script, text, resp.Whole)
 		}
-		if u := resp.Usage; u.Prompt != 100 || u.CacheRead != 90 || u.Completion != 7 {
+		if u := resp.Usage; u.Prompt < 100 || u.CacheRead != 90 || u.Completion != 7 {
 			t.Fatalf("%s: usage = %+v: what the turn was given was not counted as it was said", script, u)
+		}
+		// Said again on the delta that closes the turn, what it wrote to the
+		// cache is counted beside what it read.
+		if u := resp.Usage; script == "fake-copilot-anthropic-sse.sh" && (u.CacheWrite != 20 || u.Prompt != 120) {
+			t.Fatalf("%s: usage = %+v: what the turn wrote to the cache went uncounted", script, u)
 		}
 	}
 }

@@ -843,6 +843,21 @@ func TestARequestOneLinkCanSendNothingOfGoesToTheNext(t *testing.T) {
 			t.Fatalf("%s: status = %d %s, first sent %q: the link that read the file was never asked", name, rec.Code, rec.Body, *fsent)
 		}
 	}
+
+	// And the other way about: a file Google keeps leaves Claude nothing.
+	cup, csent := recorder(t, claudeAnswer)
+	gup, gsent := recorder(t, geminiAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp), goose.WithProvider(gp), goose.WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "claude"}, {Provider: "gemini"}}}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"application/pdf","fileUri":"https://generativelanguage.googleapis.com/v1beta/files/abc"}}]}]}`)))
+	if rec.Code != http.StatusOK || *csent != "" || !strings.Contains(*gsent, "files/abc") {
+		t.Fatalf("status = %d %s, claude sent %q: the link that keeps the file was never asked", rec.Code, rec.Body, *csent)
+	}
 }
 
 // A turn emptied on its way to a chat backend, as one holding only an item it
