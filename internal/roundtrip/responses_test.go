@@ -85,8 +85,13 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 
 func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
-	var in, out map[string]any
-	if json.Unmarshal([]byte(sent), &in) != nil || json.Unmarshal(got, &out) != nil {
+	// Read as the decoder reads it, whose keys fold as Unicode folds them.
+	in, ok := foldRead([]byte(sent))
+	if !ok {
+		return
+	}
+	out, ok := foldRead(got)
+	if !ok {
 		return
 	}
 	fail := func(what string, want, have any) {

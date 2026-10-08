@@ -211,6 +211,7 @@ func (s *Server) wrap() http.Handler {
 		h = s.logRequests(h)
 	}
 	h = s.identify(h)
+	h = cleanHeaders(h)
 	if s.opts.CORS {
 		h = s.cors(h)
 	}

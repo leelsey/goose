@@ -16,6 +16,10 @@ were left alone.
   file, and goes only to a backend that reads its type. One that reads none
   of it is passed over before anything is sent, so the next link answers. An
   audio result from a tool server is a file rather than an image.
+- A backend's answer id or service tier holding a control character was put on
+  the answer's `X-Goose-Session` or `X-Goose-Usage` header as it was, and a
+  client that met it dropped the whole response. Header values are cleaned of
+  such characters before anything is written.
 - A Responses stream that outgrew what one stream may hold said so only when it
   ended on a clean stop, and only after the caller's policy had been asked
   about it, so a strict caller was served the short answer. It is now a loss
