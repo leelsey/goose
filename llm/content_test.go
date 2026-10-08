@@ -95,7 +95,7 @@ func TestDiagnosticsABackendNamesWithoutEndAreBounded(t *testing.T) {
 func TestADiagnosticsTextIsHeldToSoMuch(t *testing.T) {
 	long := Diagnostic{Code: DropExtraField, Field: strings.Repeat("é", 1<<20), Detail: strings.Repeat("x", 1<<20), Model: strings.Repeat("m", 1<<20)}
 	d := Diagnostics(nil).Add(long)
-	if len(d[0].Field) > maxText+len("…") || len(d[0].Detail) > maxText+len("…") || len(d[0].Model) > maxText+len("…") || !utf8.ValidString(d[0].Field) {
+	if len(d[0].Field) > maxText || len(d[0].Detail) > maxText || len(d[0].Model) > maxText || !utf8.ValidString(d[0].Field) {
 		t.Fatalf("held %d and %d bytes: the text was kept as long as it came", len(d[0].Field), len(d[0].Detail))
 	}
 	if !d.Holds(long) {
@@ -120,10 +120,10 @@ func TestAnAttemptsRefusalsAreHeldOnlySoFar(t *testing.T) {
 func TestARefusalAndAReasonAreHeldToSoMuch(t *testing.T) {
 	long := strings.Repeat("x", 1<<20)
 	err := LossPolicy{Strict: true}.Check(Diagnostics{{Code: DropImage, Class: ClassContent, Severity: SeverityLoss, Detail: long}})
-	if e := AsError(err); e == nil || len(e.Message) > 2*maxText || len(e.Diagnostics[0].Detail) > maxText+len("…") {
+	if e := AsError(err); e == nil || len(e.Message) > 2*maxText || len(e.Diagnostics[0].Detail) > maxText {
 		t.Fatalf("refusal of %d bytes: the client's words were kept whole", len(AsError(err).Message))
 	}
-	if r := (&Error{Message: long}).Reason(false); len(r) > maxText+len("…") {
+	if r := (&Error{Message: long}).Reason(false); len(r) > maxText {
 		t.Fatalf("reason of %d bytes: the backend's words were kept whole", len(r))
 	}
 }

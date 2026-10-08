@@ -176,7 +176,7 @@ func Clip(s string) string {
 	if len(s) <= maxText {
 		return s
 	}
-	cut := maxText
+	cut := maxText - len("…")
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
