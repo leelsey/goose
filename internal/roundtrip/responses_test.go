@@ -4,6 +4,7 @@
 package roundtrip
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -60,6 +61,7 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 		`{"model":"m","input":"hi","instructions":"be brief"}`,
 		`{"model":"m","input":[{"role":"developer","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","instructions":"be brief","input":[{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`,
+		`{"model":"m","input":[{"Role":"developer","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"function","name":"f","description":"d","parameters":{"type":"object"}}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"custom","name":"a"},{"type":"function","name":"f"}],"tool_choice":"required"}`,
 		`{"model":"m","input":"hi","reasoning":{"effort":"high"}}`,
@@ -123,27 +125,63 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 	}
 	// The system turns the input leads with join the instructions, after
 	// what the instructions already said.
-	lead := leadingSystemItems(in["input"])
+	items, text := inputItems([]byte(sent))
+	lead := leadingSystemItems(items)
 	if want, ok := in["instructions"].(string); ok && want != "" {
 		if have, _ := out["instructions"].(string); have != want && (lead == 0 || !strings.HasPrefix(have, want)) {
 			fail("instructions", want, have)
 		}
 	}
-	if want, have := itemKinds(in["input"])[lead:], itemKinds(out["input"]); !slices.Equal(want, have) {
-		fail("input", want, have)
+	want := itemKinds(items)[lead:]
+	if text {
+		want = []string{"message"}
+	}
+	if sentItems, _ := inputItems(got); !slices.Equal(want, itemKinds(sentItems)) {
+		fail("input", want, itemKinds(sentItems))
 	}
 }
 
-func leadingSystemItems(v any) int {
-	input, _ := v.([]any)
-	lead := 0
-	for _, entry := range input {
-		m, ok := entry.(map[string]any)
-		if !ok {
-			break
+// inputItems reads a body's input as the decoder reads it: the field in any
+// case, its last spelling landing, and each item's fields by the names they
+// were written with, since the decoder looks those up as written. text says
+// the input was a text alone.
+func inputItems(raw []byte) (items []map[string]json.RawMessage, text bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	var input json.RawMessage
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, false
 		}
-		kind, _ := m["type"].(string)
-		role, _ := m["role"].(string)
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, false
+		}
+		if name, _ := key.(string); foldKey(name) == "input" {
+			input = v
+		}
+	}
+	var s string
+	if json.Unmarshal(input, &s) == nil {
+		return nil, true
+	}
+	_ = json.Unmarshal(input, &items)
+	return items, false
+}
+
+func itemField(item map[string]json.RawMessage, name string) string {
+	var s string
+	_ = json.Unmarshal(item[name], &s)
+	return s
+}
+
+func leadingSystemItems(items []map[string]json.RawMessage) int {
+	lead := 0
+	for _, item := range items {
+		kind, role := itemField(item, "type"), itemField(item, "role")
 		if kind != "" && kind != "message" || role != "system" && role != "developer" {
 			break
 		}
@@ -179,26 +217,16 @@ func responsesToolNames(v any) []string {
 	return append(functions, carried...)
 }
 
-func itemKinds(v any) []string {
-	switch input := v.(type) {
-	case string:
-		return []string{"message"}
-	case []any:
-		var out []string
-		for _, entry := range input {
-			m, ok := entry.(map[string]any)
-			if !ok {
-				continue
-			}
-			kind, _ := m["type"].(string)
-			if kind == "" {
-				kind = "message"
-			}
-			out = append(out, kind)
+func itemKinds(items []map[string]json.RawMessage) []string {
+	var out []string
+	for _, item := range items {
+		kind := itemField(item, "type")
+		if kind == "" {
+			kind = "message"
 		}
-		return out
+		out = append(out, kind)
 	}
-	return nil
+	return out
 }
 
 func TestResponsesNativeObjectsReachTheBackend(t *testing.T) {
