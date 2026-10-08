@@ -1173,8 +1173,9 @@ were left alone.
   one a log line can carry as written, and the answer, the log line and the
   ledger's `request` field carry it. It is not forwarded upstream, and a
   forwarded call's answer carries the backend's own id as
-  `X-Upstream-Request-Id`. `usage.WithRequest` names one for an
-  embedder.
+  `X-Upstream-Request-Id`, which `httpx.RequestIDHeader` and
+  `httpx.UpstreamRequestIDHeader` name. `usage.WithRequest` names one for an
+  embedder, and `usage.RequestOf` reads it back.
 - `/metrics` serves the time a request took as a histogram,
   `goose_request_duration_seconds`, whose `_sum` and `_count` are the series
   served before.
@@ -1188,14 +1189,18 @@ were left alone.
   in another currency, one nobody measured, or one whose stream a failure
   ended before the backend said what it had written, which is marked
   `output_unknown`.
-  `goose.WithPricing` and `usage.Prices` do the same for an embedder.
+  `goose.WithPricing`, which takes a `goose.Pricer`, and `usage.Prices`, a
+  list of `usage.PriceRule` each holding a `usage.Price` whose `Of` prices one
+  call's usage, do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
   tokens by it and answers only the operator's `server.api_key`, and each key
-  has an allowance to itself or its own `max_per_minute`. `httpx.Options.Keys` and `usage.WithCaller` do the same for
-  an embedder.
+  has an allowance to itself or its own `max_per_minute`. `httpx.Options.Keys`,
+  each an `httpx.Key`, and `usage.WithCaller`, read back by `usage.CallerOf`,
+  do the same for an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
-  `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.
+  `llm.Capabilities.FileTypes` and `TakesFile`, `llm.Renders.Files`,
+  `llm.IsImage` and `drop.file` beside it.
   `openai.Options.FileTypes`, `azure.Options.FileTypes`,
   `google.Options.FileTypes`, `vertex.Options.FileTypes` and a backend's
   `options.file_types` say which files it reads, in place of what OpenAI's own
@@ -1204,7 +1209,10 @@ were left alone.
 - `llm.Renders.Extra` names the wires whose fields beside a text or a file a
   destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
-  such as citations or annotations, for that vendor's wire to write back.
+  such as citations or annotations, for that vendor's wire to write back, and
+  `llm.ExtraFields` names them as a diagnostic does. `openairesp.EndsMessage`
+  says which parts the Responses stream writes as items of their own, for an
+  adapter that has to know where a streamed message ends.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and
