@@ -31,6 +31,7 @@ type Client struct {
 	abandon       time.Duration
 	breaker       *breakers
 	redact        bool
+	pricer        Pricer
 }
 
 const DefaultAbandonGrace = 2 * time.Second
@@ -151,6 +152,33 @@ func WithRedactedErrors() Option {
 func (c *Client) detail(e *llm.Error) string { return e.Detail(c.redact) }
 
 func (c *Client) reason(e *llm.Error) string { return e.Reason(c.redact) }
+
+// Pricer is what a call cost, from the provider that served it, the model and
+// what the backend measured, or nil where it has no price for them.
+// usage.Prices.Price is one.
+type Pricer func(provider, model string, u llm.Usage) *llm.Cost
+
+// WithPricing prices every call a backend measured and did not price itself,
+// so its rows and the usage a caller is handed say what it cost.
+func WithPricing(p Pricer) Option {
+	return func(c *Client) error {
+		c.pricer = p
+		return nil
+	}
+}
+
+// priced is u with what it cost, where the backend did not say and the
+// pricing can.
+func (c *Client) priced(provider, model string, u llm.Usage) llm.Usage {
+	if c.pricer == nil || u.Cost != nil || !u.Reported {
+		return u
+	}
+	if cost := c.pricer(provider, model, u); cost != nil {
+		priced := *cost
+		u.Cost = &priced
+	}
+	return u
+}
 
 func WithLimits(l llm.Limits) Option {
 	return func(c *Client) error {

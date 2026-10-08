@@ -6,6 +6,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/leelsey/goose/usage"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -26,6 +28,21 @@ type Config struct {
 	Routes    []Route    `toml:"route"`
 	MCP       []MCP      `toml:"mcp"`
 	Usage     Usage      `toml:"usage"`
+	Prices    []Price    `toml:"price"`
+}
+
+// Price is what the models it names cost per million tokens, for a backend
+// that does not price its own calls. A cache price left out is charged as
+// input, and a one-hour write as a five-minute one.
+type Price struct {
+	Provider     string   `toml:"provider"`
+	Models       []string `toml:"models"`
+	Input        float64  `toml:"input"`
+	Output       float64  `toml:"output"`
+	CacheRead    float64  `toml:"cache_read"`
+	CacheWrite   float64  `toml:"cache_write"`
+	CacheWrite1h float64  `toml:"cache_write_1h"`
+	Currency     string   `toml:"currency"`
 }
 
 type MCP struct {
@@ -425,6 +442,22 @@ func (c *Config) validate(serving bool) error {
 			return fmt.Errorf("%s is %d; a limit cannot be negative", knob.name, knob.value)
 		}
 	}
+	for i, p := range c.Prices {
+		if len(p.Models) == 0 {
+			return fmt.Errorf("price %d names no models; write models = [\"*\"] to price everything", i+1)
+		}
+		for _, v := range []float64{p.Input, p.Output, p.CacheRead, p.CacheWrite, p.CacheWrite1h} {
+			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+				return fmt.Errorf("price %d: %v is not a price", i+1, v)
+			}
+		}
+		if p.Currency != "" && !currencyCode(p.Currency) {
+			return fmt.Errorf("price %d: currency %q is not a three-letter code such as USD", i+1, p.Currency)
+		}
+		if p.Provider != "" && !c.hasProvider(p.Provider) {
+			return fmt.Errorf("price %d names provider %q, which no [[provider]] is", i+1, p.Provider)
+		}
+	}
 	named := map[string]bool{}
 	for _, k := range c.Server.Keys {
 		switch {
@@ -787,6 +820,39 @@ func (c *Config) durations() []namedDuration {
 	}
 	for _, m := range c.MCP {
 		out = append(out, namedDuration{"mcp " + m.Name + " timeout", m.Timeout})
+	}
+	return out
+}
+
+func currencyCode(s string) bool {
+	if len(s) != 3 {
+		return false
+	}
+	for _, r := range s {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Config) hasProvider(id string) bool {
+	for _, p := range c.Providers {
+		if p.ID == id || p.ID == "" && p.Kind == id {
+			return true
+		}
+	}
+	return false
+}
+
+// prices is the price list the client is given, in the file's order.
+func (c *Config) prices() usage.Prices {
+	var out usage.Prices
+	for _, p := range c.Prices {
+		out = append(out, usage.PriceRule{Provider: p.Provider, Models: p.Models, Price: usage.Price{
+			Input: p.Input, Output: p.Output, CacheRead: p.CacheRead,
+			CacheWrite5m: p.CacheWrite, CacheWrite1h: p.CacheWrite1h, Currency: p.Currency,
+		}})
 	}
 	return out
 }

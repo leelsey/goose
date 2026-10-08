@@ -1110,6 +1110,11 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `[[price]]` prices the calls of a backend that does not price its own, from
+  what it measured, each token at its own kind's rate: fresh input, cache reads,
+  five-minute and one-hour cache writes, and output. Every row and the usage a
+  client is handed carry the cost. `goose.WithPricing` and `usage.Prices` do
+  the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
   tokens by it, and each key has an allowance to itself or its own

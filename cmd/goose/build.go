@@ -84,6 +84,9 @@ func build(cfg *Config, logger *slog.Logger, sinks []usage.Sink, tools *mcp.Mana
 		opts = append(opts, goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
 	}
 	opts = append(opts, goose.WithLimits(limitsOf(cfg.Server)))
+	if prices := cfg.prices(); len(prices) > 0 {
+		opts = append(opts, goose.WithPricing(prices.Price))
+	}
 	if cfg.Server.RedactUpstream {
 		opts = append(opts, goose.WithRedactedErrors())
 	}

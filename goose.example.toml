@@ -225,3 +225,19 @@ chain = ["local"]
 [usage]
 # log = "usage.jsonl"               # a relative path is beside this file
 summary = true
+
+# What a model costs per million tokens, for a backend that does not price its
+# own calls: every row of the ledger and the usage a client is handed then say
+# what the call cost. The first entry naming a call prices it. provider narrows
+# an entry to one [[provider]]; a cache price left out is charged as input, and
+# cache_write_1h as cache_write, so a guess comes in high rather than low.
+# These are illustrations, not anybody's current prices.
+# [[price]]
+# provider = "claude"
+# models = ["claude-sonnet-*"]
+# input = 3.0
+# output = 15.0
+# cache_read = 0.3
+# cache_write = 3.75
+# cache_write_1h = 6.0
+# currency = "USD"

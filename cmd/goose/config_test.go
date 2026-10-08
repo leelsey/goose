@@ -820,11 +820,54 @@ id = "o"
 kind = "openrouter"
 options = { allow_fallbacks = "no" }
 `},
+		{"a price for no model", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
+[[price]]
+input = 1.0
+`},
+		{"a negative price", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
+[[price]]
+models = ["*"]
+output = -1.0
+`},
+		{"a currency that is not a code", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
+[[price]]
+models = ["*"]
+currency = "dollars"
+`},
+		{"a price for a provider nobody declared", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
+[[price]]
+provider = "nobody"
+models = ["*"]
+`},
 		{"a named key with no name", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
 [[server.key]]
 key_env = "GOOSE_KEY_CI"
 `},
 		{"two named keys under one name", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
 [[server.key]]
 name = "ci"
 key_env = "GOOSE_KEY_CI"
@@ -834,6 +877,10 @@ name = "ci"
 key_env = "GOOSE_KEY_OTHER"
 `},
 		{"a named key read from nowhere", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
 [[server.key]]
 name = "ci"
 `},
@@ -1587,5 +1634,17 @@ func TestANamedKeyWhoseVariableIsUnsetStopsTheProxy(t *testing.T) {
 	}
 	if !cfg.Server.guarded() {
 		t.Fatal("a proxy with a named key holds a key")
+	}
+}
+
+func TestThePriceListKeepsTheFilesOrder(t *testing.T) {
+	cfg := &Config{Prices: []Price{
+		{Provider: "claude", Models: []string{"claude-sonnet-*"}, Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75, CacheWrite1h: 6},
+		{Models: []string{"*"}, Input: 1, Output: 2, Currency: "EUR"},
+	}}
+	prices := cfg.prices()
+	if len(prices) != 2 || prices[0].Provider != "claude" || prices[0].Price.CacheWrite5m != 3.75 || prices[0].Price.CacheWrite1h != 6 ||
+		prices[1].Price.Currency != "EUR" {
+		t.Fatalf("prices = %+v", prices)
 	}
 }

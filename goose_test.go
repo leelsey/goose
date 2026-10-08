@@ -563,3 +563,71 @@ func (s *stub) client(t *testing.T) *Client {
 	}
 	return c
 }
+
+type measured struct {
+	stub
+	usage llm.Usage
+}
+
+func (m *measured) Complete(context.Context, *llm.Attempt) (*llm.Response, error) {
+	return &llm.Response{Usage: m.usage, Choices: []llm.Choice{{Message: llm.Message{Content: []llm.Part{&llm.Text{Text: "ok"}}}, Stop: llm.StopEnd}}}, nil
+}
+
+func (m *measured) Stream(context.Context, *llm.Attempt) (*llm.Stream, error) {
+	u := m.usage
+	return llm.StaticStream(llm.StreamMeta{Provider: m.id}, []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "ok"}}}, {Stop: llm.StopEnd, Usage: &u, TurnEnd: true},
+	}), nil
+}
+
+func TestACallIsPricedWhereTheBackendDidNotSay(t *testing.T) {
+	price := func(provider, model string, u llm.Usage) *llm.Cost {
+		return &llm.Cost{Amount: float64(u.Prompt+u.Completion) / 1000, Currency: "USD"}
+	}
+	for _, c := range []struct {
+		name  string
+		usage llm.Usage
+		want  float64
+	}{
+		{"measured", llm.Usage{Prompt: 30, Completion: 20, Reported: true}, 0.05},
+		{"priced by the backend", llm.Usage{Prompt: 30, Completion: 20, Reported: true, Cost: &llm.Cost{Amount: 9, Currency: "USD"}}, 9},
+		{"not measured", llm.Usage{}, -1},
+	} {
+		for _, streamed := range []bool{false, true} {
+			mem := usage.NewMemory()
+			cl, err := New(WithProvider(&measured{stub: stub{id: "one"}, usage: c.usage}), WithUsage(mem), WithPricing(price))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got llm.Usage
+			if streamed {
+				s, err := cl.Stream(context.Background(), req())
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range s.Frames() {
+				}
+				_ = s.Close()
+				got = s.Usage()
+			} else {
+				resp, err := cl.Chat(context.Background(), req())
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = resp.Usage
+			}
+			rows := mem.Records()
+			if len(rows) != 1 {
+				t.Fatalf("%s (streamed=%v): rows = %d", c.name, streamed, len(rows))
+			}
+			for where, u := range map[string]llm.Usage{"answer": got, "row": rows[0].Usage} {
+				switch {
+				case c.want < 0 && u.Cost != nil:
+					t.Errorf("%s (streamed=%v): %s cost = %+v: a call nobody measured is not priced", c.name, streamed, where, u.Cost)
+				case c.want >= 0 && (u.Cost == nil || u.Cost.Amount != c.want):
+					t.Errorf("%s (streamed=%v): %s cost = %+v, want %v", c.name, streamed, where, u.Cost, c.want)
+				}
+			}
+		}
+	}
+}

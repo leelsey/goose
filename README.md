@@ -473,7 +473,9 @@ The point of it is that nothing goes missing between the two ends.
   in band. Prompt counts include the cache figures, completion counts include reasoning, and each
   adapter normalises into that convention before anything aggregates. A column the client's own wire
   has no field for — a cache split on the Ollama wire, a price on any of them — is reported rather
-  than left as a short bill the client cannot tell from a complete one.
+  than left as a short bill the client cannot tell from a complete one. Only an agent CLI prices its
+  own calls; any other is priced from `[[price]]`, or `goose.WithPricing` in a library, each token
+  at its own kind's rate, and a call no backend measured is never given a price.
 - **Failure carries its evidence.** A call that failed part-way still returns what was generated and
   what it cost: the upstream has already been paid. A 200 carrying an error body is an error, not an
   empty success, and a stream that ends without a finish reason is reported rather than presented as
