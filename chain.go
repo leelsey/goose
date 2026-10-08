@@ -217,7 +217,6 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 
 		started := pend.started
 		actx, acancel := deadline(ctx, pend.due)
-		noted := len(*pend.diags)
 		resp, cerr := p.Complete(actx, a)
 		// Our own wall, not the backend's failing. The caller has already waited
 		// the whole attempt budget, and the next link would be given its own, so
@@ -273,7 +272,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		rec.Sent, rec.Outcome = true, llm.OutcomeOK
 		pend.book(rec)
 		resp.Attempts = attempts
-		answered(resp, pend, noted)
+		answered(resp, pend)
 		resp.Diagnostics = llm.Diagnostics(nil).Add(slices.Concat(resp.Diagnostics, skipped, *pend.diags)...)
 		resp.Policy = a.Policy
 		if err := a.Policy.Check(slices.Concat(resp.Diagnostics, a.Renders.Unrendered(resp))); err != nil {
@@ -340,10 +339,9 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			s, serr = p.Stream(actx, a)
 		} else {
 			var resp *llm.Response
-			noted := len(*pend.diags)
 			resp, serr = p.Complete(actx, a)
 			if resp != nil {
-				answered(resp, pend, noted)
+				answered(resp, pend)
 				s = wirecore.Synthesise(resp, a.Renders)
 				whole = resp.Whole
 			}
@@ -507,18 +505,15 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 }
 
 // answered names an answer for the link that served it and for the model the
-// caller asked for, and leaves out of it what the attempt was also told while
-// the provider answered. A provider hands what it noted back on its answer as
-// well, so a caller of its own sees it, and the chain already holds the
-// attempt's copy, which has been through the caller's policy where the
-// answer's has not. noted is how much the attempt held before the call.
-func answered(resp *llm.Response, pend *pending, noted int) {
+// caller asked for, and leaves out of it what the attempt was also told,
+// while the provider answered or before. A provider hands what it noted back
+// on its answer as well, so a caller of its own sees it, and the chain
+// already holds the attempt's copy, which has been through the caller's
+// policy where the answer's has not.
+func answered(resp *llm.Response, pend *pending) {
 	resp.Provider = pend.base.Provider
 	if resp.Requested == "" {
 		resp.Requested = pend.base.Requested
-	}
-	if len(*pend.diags) == noted {
-		return
 	}
 	// The attempt holds a note once however often it was made, or, holding
 	// many, one of its kind for it, so every copy the answer has of one it

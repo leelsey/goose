@@ -1162,6 +1162,27 @@ func TestAnAnswerKeepsNoUnweighedCopyOfANote(t *testing.T) {
 			}
 		}
 	}
+
+	// A note the call was given already, made again while it is answered,
+	// adds nothing to what the attempt holds, and its copy goes all the same.
+	p := &echoing{capped: capped{id: "p", caps: full()}, lost: []llm.Diagnostic{lost("x")}}
+	c, _ := New(WithProvider(p), WithLossPolicy(llm.LossPolicy{Allow: []string{llm.DropUnknownBlock}}))
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	first, err := c.Chat(context.Background(), req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.Chat(context.Background(), req(), WithDiagnostics(first.Diagnostics))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range resp.Diagnostics {
+		if d.Code == llm.DropUnknownBlock && (d.Severity != llm.SeverityInfo || d.Provider != "p") {
+			t.Fatalf("noted before: %+v: a copy the policy did not weigh was left on the answer", d)
+		}
+	}
 }
 
 // A stream whose backend said it failed only once its answer had run to its
