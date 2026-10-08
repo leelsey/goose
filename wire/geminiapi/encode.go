@@ -90,7 +90,7 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 		sig := signatureFor(p, client)
 		switch v := p.(type) {
 		case *llm.Text:
-			out = append(out, signed(map[string]any{"text": v.Text}, sig))
+			out = append(out, signed(carried(map[string]any{"text": v.Text}, v.ExtraFrom, v.Extra), sig))
 		case *llm.Refusal:
 			diags = append(diags, drop(llm.DropRefusal, "this format has no field for a refusal, so it travelled as ordinary text"))
 			out = append(out, mustJSON(map[string]any{"text": v.Text}))
@@ -133,9 +133,9 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 			case len(v.Data) > 0:
 				out = append(out, signed(carried(map[string]any{"inlineData": map[string]any{
 					"mimeType": mime, "data": base64.StdEncoding.EncodeToString(v.Data),
-				}}, v), sig))
+				}}, v.ExtraFrom, v.Extra), sig))
 			case v.URL != "":
-				out = append(out, signed(carried(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, v), sig))
+				out = append(out, signed(carried(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, v.ExtraFrom, v.Extra), sig))
 			default:
 				diags = append(diags, drop(llm.DropFile, "the file carried neither bytes nor a reference, so there was nothing to send"))
 			}
@@ -150,12 +150,12 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 	return out, diags
 }
 
-// carried writes back onto a file's part what this wire said of it beside it.
-func carried(part map[string]any, v *llm.File) map[string]any {
-	if v.ExtraFrom != Name {
+// carried writes back onto a part what this wire said beside what it holds.
+func carried(part map[string]any, from string, extra map[string]json.RawMessage) map[string]any {
+	if from != Name {
 		return part
 	}
-	for k, raw := range v.Extra {
+	for k, raw := range extra {
 		if _, taken := part[k]; !taken {
 			part[k] = raw
 		}

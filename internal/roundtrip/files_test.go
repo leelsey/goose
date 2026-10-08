@@ -485,3 +485,22 @@ func TestAnImageFilesNameThatCannotTravelIsNamed(t *testing.T) {
 		}
 	}
 }
+
+// What a Gemini part says beside a text goes back to Gemini with it; what one
+// says beside a thought, a call or its result has no place in goose and is
+// named, on a request as on an answer.
+func TestWhatAGeminiPartSaysBesideATextTravels(t *testing.T) {
+	up, sent := recorder(t, `{"candidates":[{"content":{"role":"model","parts":[{"text":"a","partMetadata":{"k":1}},{"functionCall":{"name":"f","args":{}},"partMetadata":{"k":2}}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"text":"hi","partMetadata":{"k":0}}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"partMetadata":{"k":0}`) {
+		t.Fatalf("status = %d, sent %s: what the client wrote beside its text did not reach Gemini", rec.Code, *sent)
+	}
+	if !strings.Contains(rec.Body.String(), `"partMetadata":{"k":1}`) {
+		t.Fatalf("answer %s: what Gemini wrote beside its text did not reach a Gemini client", rec.Body)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: what Gemini wrote beside its call went without a word", d)
+	}
+}

@@ -20,7 +20,8 @@ were left alone.
   caller is strict. A
   title a wire has no field for, or Bedrock takes only part of, is named, and
   what a Gemini part says of its file, such as the clip of a video to watch,
-  goes back to Gemini with it; what one says of an image has no place in goose
+  goes back to Gemini with it, as does what one says beside a text; what one
+  says beside an image, a thought, a call or its result has no place in goose
   and is named, and an image Gemini drew while it thought travels whole on its
   own wire rather than as one of the answer's. An audio result from a tool server is a file rather than an
   image. A file Google

@@ -351,6 +351,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 				id = mint.calls.Next(p.FunctionCall.Name)
 			}
 			out = append(out, &llm.ToolUse{ID: id, Name: p.FunctionCall.Name, Args: p.FunctionCall.Args, Signature: sig, Signer: signer})
+			diags = append(diags, besideLost(item, "call", "functionCall", "thoughtSignature")...)
 		case p.FunctionResponse != nil:
 			id := p.FunctionResponse.ID
 			if id == "" {
@@ -358,6 +359,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			out = append(out, &llm.ToolResult{ID: id, Name: p.FunctionResponse.Name,
 				Content: []llm.Part{&llm.Text{Text: string(p.FunctionResponse.Response)}}})
+			diags = append(diags, besideLost(item, "tool result", "functionResponse")...)
 		case p.Thought && (p.InlineData != nil || p.FileData != nil):
 			// An image a model drew while it thought, as Gemini's image models
 			// do before the one they answer with, is not one of the answer's:
@@ -375,7 +377,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			if media(p.InlineData.MimeType, b) {
 				out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
-				diags = append(diags, besideImage(item)...)
+				diags = append(diags, besideLost(item, "image", mediaFields...)...)
 			} else {
 				out = append(out, beside(&llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer}, item))
 			}
@@ -398,14 +400,19 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 		case p.FileData != nil:
 			if media(p.FileData.MimeType, nil) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
-				diags = append(diags, besideImage(item)...)
+				diags = append(diags, besideLost(item, "image", mediaFields...)...)
 			} else {
 				out = append(out, beside(&llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer}, item))
 			}
 		case p.Thought:
 			out = append(out, &llm.Thinking{Text: p.Text, Signature: sig, Signer: signer})
+			diags = append(diags, besideLost(item, "thought", textFields...)...)
 		case p.Text != "" || sig != "" && textLike(item):
-			out = append(out, &llm.Text{Text: p.Text, Signature: sig, Signer: signer})
+			t := &llm.Text{Text: p.Text, Signature: sig, Signer: signer}
+			if extra := besides(item, textFields...); len(extra) > 0 {
+				t.Extra, t.ExtraFrom = extra, Name
+			}
+			out = append(out, t)
 		default:
 			out = append(out, &llm.Raw{Vendor: Name, Type: "part", JSON: item})
 			diags = append(diags, llm.Diagnostic{
@@ -424,35 +431,38 @@ func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 // mediaFields are what goose reads of a part holding an image or a file.
 var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "thought"}
 
-// besides is what a part holding an image or a file says of it beyond the
-// fields goose reads, such as the clip of a video it is to watch.
-func besides(item json.RawMessage) map[string]json.RawMessage {
+// textFields are what goose reads of a part holding a text or a thought.
+var textFields = []string{"text", "thought", "thoughtSignature"}
+
+// besides is what a part says beyond the fields goose reads of it, such as the
+// clip of a video it is to watch.
+func besides(item json.RawMessage, fields ...string) map[string]json.RawMessage {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(item, &obj) != nil {
 		return nil
 	}
-	return wirecore.CarriedFolded(obj, mediaFields...)
+	return wirecore.CarriedFolded(obj, fields...)
 }
 
 // beside keeps what the part said of a file, for this wire to write back.
 func beside(f *llm.File, item json.RawMessage) *llm.File {
-	if extra := besides(item); len(extra) > 0 {
+	if extra := besides(item, mediaFields...); len(extra) > 0 {
 		f.Extra, f.ExtraFrom = extra, Name
 	}
 	return f
 }
 
-// besideImage names what the part said of an image, which no part goose
-// holds has a place for.
-func besideImage(item json.RawMessage) llm.Diagnostics {
-	extra := besides(item)
+// besideLost names what a part said beside what it holds where no part goose
+// holds has a place for it: an image, a thought, a call or its result.
+func besideLost(item json.RawMessage, what string, fields ...string) llm.Diagnostics {
+	extra := besides(item, fields...)
 	if len(extra) == 0 {
 		return nil
 	}
 	return llm.Diagnostics{{
 		Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
 		Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(extra),
-		Detail: "what a part said of its image beside the image itself has no place in goose, so it went without it",
+		Detail: "what a part said beside its " + what + " has no place in goose, so it went without it",
 	}}
 }
 
