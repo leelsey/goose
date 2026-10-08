@@ -5,6 +5,7 @@ package agentcli
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/internal/wirecore"
@@ -321,11 +322,11 @@ func jsonText(raw json.RawMessage) string {
 		Text string `json:"text"`
 	}
 	if json.Unmarshal(raw, &blocks) == nil {
-		var out string
+		var out strings.Builder
 		for _, b := range blocks {
-			out += b.Text
+			out.WriteString(b.Text)
 		}
-		return out
+		return out.String()
 	}
 	var obj struct {
 		Text    string `json:"text"`

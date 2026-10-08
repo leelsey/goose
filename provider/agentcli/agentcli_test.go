@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
@@ -1217,5 +1218,20 @@ func TestNoStopIsMadeUpAfterAnyBinarySaidItFailed(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A line whose text comes in many pieces is read in time its pieces take.
+func TestACopilotLineOfManyPiecesIsReadInTimeItTakes(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	pieces := strings.TrimSuffix(strings.Repeat(`{"type":"text","text":"x"},`, 600000), ",")
+	start := time.Now()
+	if text := jsonText(json.RawMessage("[" + pieces + "]")); len(text) != 600000 {
+		t.Fatalf("read %d bytes of 600000", len(text))
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("took %v: the text was copied again for every piece", took)
 	}
 }
