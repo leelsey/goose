@@ -6,6 +6,8 @@
 package main
 
 import (
+	"os"
+	"os/exec"
 	"syscall"
 	"testing"
 )
@@ -23,5 +25,28 @@ func raiseHup(t *testing.T) {
 	t.Helper()
 	if err := syscall.Kill(syscall.Getpid(), syscall.SIGHUP); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A goose whose reader has gone writes into a closed pipe and carries on to
+// close what it started, rather than being ended by the write.
+func TestAClosedPipeDoesNotEndGoose(t *testing.T) {
+	if os.Getenv("GOOSE_TEST_MAIN") == "1" {
+		os.Args = []string{"goose", "-version"}
+		main()
+		return
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	defer w.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestAClosedPipeDoesNotEndGoose$")
+	cmd.Env = append(os.Environ(), "GOOSE_TEST_MAIN=1")
+	cmd.Stdout, cmd.Stderr = w, w
+	_ = cmd.Run()
+	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || status.Signaled() {
+		t.Fatalf("goose ended by %v writing to a pipe nobody reads", status.Signal())
 	}
 }

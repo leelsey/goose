@@ -84,6 +84,10 @@ were left alone.
   ends the start, or the reload, and closes what had connected. A tool server
   the background refresh was starting again as goose stopped is stopped with
   it too, where it was left running.
+- goose writing to a client that had gone, `goose mcp`'s answer to the last
+  call or either mode's summary, was killed by the broken pipe before it booked
+  what was billed, stopped its tool servers or removed the file an agent CLI's
+  system prompt was written to. The write now fails and goose carries on.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
