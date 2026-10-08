@@ -735,6 +735,32 @@ func TestTheAnthropicShapedCopilotStreamIsRead(t *testing.T) {
 	}
 }
 
+// A turn framed as Anthropic's that says it stopped for a tool hands over the
+// call it made, and the thinking before it, rather than a stop with no call.
+func TestAnAnthropicShapedCopilotTurnHandsOverItsCall(t *testing.T) {
+	p := provider(t, Copilot, "fake-copilot-anthropic-tool.sh", nil)
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call *llm.ToolUse
+	var thought string
+	for _, part := range resp.Choices[0].Message.Content {
+		switch v := part.(type) {
+		case *llm.ToolUse:
+			call = v
+		case *llm.Thinking:
+			thought += v.Text
+		}
+	}
+	if resp.Choices[0].Stop != llm.StopToolUse || call == nil || call.Name != "search" || string(call.Args) != `{"q":"goose"}` {
+		t.Fatalf("stop = %q, call = %+v: a stop for a tool came without its call", resp.Choices[0].Stop, call)
+	}
+	if thought != "look it up" {
+		t.Fatalf("thinking = %q: what the turn thought went nowhere", thought)
+	}
+}
+
 // Each turn of an Anthropic-framed run that does not say why it stopped is
 // taken to have ended as the run's last does, an empty one among them.
 func TestEveryAnthropicShapedCopilotTurnEnds(t *testing.T) {

@@ -244,6 +244,16 @@ type copilotEvent struct {
 	} `json:"usage"`
 }
 
+// copilotText is the text a line carries, wherever the binary put it.
+func copilotText(evt copilotEvent, st *state) []*llm.Frame {
+	text := firstNonEmpty(evt.Text, jsonText(evt.Delta), jsonText(evt.Content), jsonText(evt.ContentBlock))
+	if text == "" {
+		return nil
+	}
+	st.lastWasTool = false
+	return []*llm.Frame{{Delta: []llm.Part{&llm.Text{Text: text}}}}
+}
+
 func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 	var evt copilotEvent
 	if err := unmarshal(line, &evt, p.ID()); err != nil {
@@ -263,14 +273,52 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		st.finished, st.framed = false, true
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session, Opens: true}}, nil
 
-	case "message", "message.delta", "assistant_message", "item.assistant_message", "text", "content",
-		"content_block_delta", "content_block_start", "content.delta", "text.delta":
-		text := firstNonEmpty(evt.Text, jsonText(evt.Delta), jsonText(evt.Content), jsonText(evt.ContentBlock))
-		if text == "" {
-			return nil, nil
+	case "content_block_start":
+		// Framed as Anthropic's, a turn's thinking and the tools it calls
+		// come in blocks of their own, read as the Claude CLI's are.
+		var block struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		}
-		st.lastWasTool = false
-		return []*llm.Frame{{Delta: []llm.Part{&llm.Text{Text: text}}}}, nil
+		_ = json.Unmarshal(evt.ContentBlock, &block)
+		st.openTool = block.Type == "tool_use"
+		if st.openTool {
+			return st.toolFrame(block.ID, block.Name, nil), nil
+		}
+		return copilotText(evt, st), nil
+
+	case "content_block_delta":
+		var delta struct {
+			Type        string `json:"type"`
+			Thinking    string `json:"thinking"`
+			Signature   string `json:"signature"`
+			PartialJSON string `json:"partial_json"`
+		}
+		_ = json.Unmarshal(evt.Delta, &delta)
+		switch delta.Type {
+		case "thinking_delta":
+			if delta.Thinking == "" {
+				return nil, nil
+			}
+			return []*llm.Frame{{Delta: []llm.Part{&llm.Thinking{Text: delta.Thinking}}}}, nil
+		case "signature_delta":
+			if delta.Signature == "" {
+				return nil, nil
+			}
+			return []*llm.Frame{{Delta: []llm.Part{&llm.Thinking{Signature: delta.Signature, Signer: llm.FamilyAnthropic}}}}, nil
+		case "input_json_delta":
+			if delta.PartialJSON == "" || !st.openTool {
+				return nil, nil
+			}
+			idx := st.toolIdx - 1
+			return []*llm.Frame{{Delta: []llm.Part{&llm.ToolUse{Index: &idx, Args: json.RawMessage(delta.PartialJSON)}}}}, nil
+		}
+		return copilotText(evt, st), nil
+
+	case "message", "message.delta", "assistant_message", "item.assistant_message", "text", "content",
+		"content.delta", "text.delta":
+		return copilotText(evt, st), nil
 
 	case "tool_use", "tool.use", "tool.call", "tool_call", "item.tool_use":
 		return st.toolFrame(evt.ID, evt.Name, evt.Arguments), nil

@@ -96,6 +96,10 @@ were left alone.
 - `goose mcp` hung up on, as it is when the terminal its client runs in
   closes, was killed on the spot, before it booked a call already billed or
   stopped its tool servers. A hang-up now stops it as a stop does.
+- A copilot binary relaying the Anthropic API's framing had a turn's thinking
+  and the tools it called dropped without a word, so a turn that said it
+  stopped for a tool handed over no call. Both are now read as the Claude
+  CLI's are.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
