@@ -62,9 +62,9 @@ type Options struct {
 	// ResponsesBody is Body for the Responses shape alone, for a field that
 	// belongs there and nowhere else.
 	ResponsesBody map[string]any
-	// FileTypes are the media types of the files other than images a backend
-	// that is not OpenAI's own reads, as llm.Capabilities spells them. OpenAI's
-	// own reads a PDF.
+	// FileTypes are the media types of the files other than images the backend
+	// reads, as llm.Capabilities spells them. Left empty, OpenAI's own is taken
+	// to read a PDF and any other backend none.
 	FileTypes []string
 }
 
@@ -171,7 +171,7 @@ func (p *Provider) imageTypes() []string {
 }
 
 func (p *Provider) fileTypes() []string {
-	if official(p.opts.BaseURL) {
+	if len(p.opts.FileTypes) == 0 && official(p.opts.BaseURL) {
 		return []string{"application/pdf"}
 	}
 	return slices.Clone(p.opts.FileTypes)

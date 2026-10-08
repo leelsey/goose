@@ -79,11 +79,14 @@ api_key_env = "ANTHROPIC_API_KEY"
 # allow_client_key = false         # let a caller's own key reach this backend
 # headers = { x-team = "core" }    # sent with every call to it
 
+# OpenAI's own endpoint is taken to read a PDF beside images; any other
+# base_url, such as a gateway in front of it, none. options.file_types names
+# the types it reads in place of either.
 [[provider]]
 id = "gpt"
 kind = "openai"
 api_key_env = "OPENAI_API_KEY"
-# options = { organisation = "org-...", project = "proj_..." }
+# options = { organisation = "org-...", project = "proj_...", file_types = "application/pdf" }
 
 [[provider]]
 id = "local"

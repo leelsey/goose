@@ -179,6 +179,7 @@ func newProvider(p Provider) (llm.Provider, error) {
 			Timeout: timeout, AllowClientKey: p.ClientKey, Header: headerOf(p.Headers),
 			KeyScheme:    llm.SchemeOpenAI,
 			Organisation: p.Options["organisation"], Project: p.Options["project"],
+			FileTypes: mediaTypes(p.Options["file_types"]),
 		})
 	case "compatible":
 		dialect := openai.CompatibleDialect()

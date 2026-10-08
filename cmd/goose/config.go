@@ -640,7 +640,7 @@ func optionsFor(kind string) []string {
 	case "anthropic", "google":
 		return []string{}
 	case "openai":
-		return []string{"organisation", "project"}
+		return []string{"file_types", "organisation", "project"}
 	case "compatible":
 		return []string{"auth_header", "auth_prefix", "file_types"}
 	case "azure":

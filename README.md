@@ -460,8 +460,9 @@ The point of it is that nothing goes missing between the two ends.
   that wire has a field for one, and what its own wire said of it where it is that wire, and goes
   only to a backend that reads its type: Claude reads a PDF or plain text, Bedrock the document
   formats Converse names, Gemini whatever it is sent, OpenAI and OpenRouter a PDF, and a
-  `compatible` or `azure` backend what its `options.file_types` names. What does not travel is
-  named. A
+  `compatible` or `azure` backend, or an `openai` one on another `base_url`, what its
+  `options.file_types` names, which on OpenAI's own takes the place of the PDF. What does not
+  travel is named. A
   file one vendor stores for its callers is a name only that vendor can resolve, and travels whole
   on its own wire. Anything goose does not model round-trips verbatim instead of being dropped at parse —
   a request field, a content block, and the fields a backend puts on its own answer, which reach a

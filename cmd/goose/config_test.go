@@ -1634,6 +1634,38 @@ func TestACompatibleBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	}
 }
 
+func TestAnOpenAIBackendReadsTheFileTypesItIsGiven(t *testing.T) {
+	for _, c := range []struct {
+		base, types string
+		reads       []string
+		not         string
+	}{
+		{"", "", []string{"application/pdf"}, "text/plain"},
+		{"https://gateway.example/v1", "", nil, "application/pdf"},
+		{"https://gateway.example/v1", "application/pdf", []string{"application/pdf"}, "text/plain"},
+		{"", "application/pdf,text/plain", []string{"application/pdf", "text/plain"}, "audio/wav"},
+	} {
+		cfg := &Config{Server: Server{Host: "127.0.0.1", Port: 1}, Formats: []string{"openai"},
+			Providers: []Provider{{ID: "o", Kind: "openai", BaseURL: c.base, Options: map[string]string{"file_types": c.types}}}}
+		if err := cfg.validate(true); err != nil {
+			t.Fatalf("%q, %q: %v", c.base, c.types, err)
+		}
+		p, err := newProvider(Provider{ID: "o", Kind: "openai", BaseURL: c.base, Options: map[string]string{"file_types": c.types}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		caps := p.Capabilities()
+		for _, mime := range c.reads {
+			if !caps.TakesFile(mime) {
+				t.Errorf("%q, %q: %s is not read", c.base, c.types, mime)
+			}
+		}
+		if caps.TakesFile(c.not) {
+			t.Errorf("%q, %q: %s is read", c.base, c.types, c.not)
+		}
+	}
+}
+
 func TestANamedKeyWhoseVariableIsUnsetStopsTheProxy(t *testing.T) {
 	cfg := &Config{Server: Server{Keys: []ServerKey{{Name: "ci", KeyEnv: "GOOSE_KEY_CI"}}}}
 	if _, err := cfg.resolveSecrets(func(string) string { return "" }, true); err == nil || !strings.Contains(err.Error(), "GOOSE_KEY_CI") {
