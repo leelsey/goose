@@ -238,7 +238,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, codec wire.
 		e := llm.AsError(encErr)
 		s.log().Warn("stream failed after the headers were committed",
 			"provider", meta.Provider, "model", meta.Model,
-			"kind", string(e.Kind), "code", e.Code, "error", e.Message)
+			"kind", string(e.Kind), "code", e.Code, "error", e.Reason(false))
 	}
 }
 
@@ -311,7 +311,7 @@ func (s *Server) hide(e *llm.Error) *llm.Error {
 		return e
 	}
 	s.log().Debug("upstream failure", "provider", e.Provider, "status", e.Status,
-		"code", e.Code, "error", e.Message, "body", e.Body)
+		"code", e.Code, "error", e.Reason(false), "body", e.Body)
 	redacted := *e
 	redacted.Message, redacted.Code, redacted.Body = generic(e.Kind), "", ""
 	return &redacted

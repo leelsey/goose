@@ -29,10 +29,12 @@ const (
 	KindNoRoute        ErrorKind = "no_route"
 )
 
-// Reason is the ledger's short account of a failure. A message parsed out of
-// an upstream's body is the upstream's own sentence, and for a content filter
-// that sentence is usually the passage it objected to, so redaction covers it
-// too; goose's own words are kept, since nobody's request is in them.
+// Reason is the ledger's short account of a failure, held to so much as what
+// a diagnostic says is, since a client or a backend chooses some of its words.
+// A message parsed out of an upstream's body is the upstream's own sentence,
+// and for a content filter that sentence is usually the passage it objected
+// to, so redaction covers it too; goose's own words are kept, since nobody's
+// request is in them.
 func (e *Error) Reason(redact bool) string {
 	if e == nil {
 		return ""
@@ -40,7 +42,7 @@ func (e *Error) Reason(redact bool) string {
 	if redact && e.Body != "" {
 		return string(e.Kind)
 	}
-	return e.Message
+	return clip(e.Message)
 }
 
 // Detail is what the ledger is told beyond the reason, and is the upstream's

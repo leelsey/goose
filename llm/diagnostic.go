@@ -301,7 +301,7 @@ func (p LossPolicy) Check(ds []Diagnostic) error {
 	var fatal []Diagnostic
 	for _, d := range ds {
 		if p.Apply(d).Severity == SeverityFatal {
-			fatal = append(fatal, d)
+			fatal = append(fatal, d.clipped())
 		}
 	}
 	if len(fatal) == 0 {

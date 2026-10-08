@@ -114,3 +114,16 @@ func TestAnAttemptsRefusalsAreHeldOnlySoFar(t *testing.T) {
 		t.Fatalf("held %d refusals (check = %v)", len(a.refused), a.Check())
 	}
 }
+
+// A refusal's message and the ledger's account of a failure are held to so
+// much, however long a client or a backend made the words in them.
+func TestARefusalAndAReasonAreHeldToSoMuch(t *testing.T) {
+	long := strings.Repeat("x", 1<<20)
+	err := LossPolicy{Strict: true}.Check(Diagnostics{{Code: DropImage, Class: ClassContent, Severity: SeverityLoss, Detail: long}})
+	if e := AsError(err); e == nil || len(e.Message) > 2*maxText || len(e.Diagnostics[0].Detail) > maxText+len("…") {
+		t.Fatalf("refusal of %d bytes: the client's words were kept whole", len(AsError(err).Message))
+	}
+	if r := (&Error{Message: long}).Reason(false); len(r) > maxText+len("…") {
+		t.Fatalf("reason of %d bytes: the backend's words were kept whole", len(r))
+	}
+}
