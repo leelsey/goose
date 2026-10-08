@@ -240,7 +240,11 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 				if len(v.Data) > 0 {
 					url = "data:" + nameOr(v.MediaType(), "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
 				}
-				content = append(content, map[string]any{"type": "input_image", "image_url": url})
+				img := map[string]any{"type": "input_image", "image_url": url}
+				if v.Detail != "" {
+					img["detail"] = v.Detail
+				}
+				content = append(content, img)
 			case *llm.File:
 				file := map[string]any{"type": "input_file", "filename": fileName(v)}
 				switch {

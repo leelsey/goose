@@ -450,3 +450,19 @@ func TestAJoinedChatTurnsNameIsNamed(t *testing.T) {
 		t.Fatalf("sent %s, diagnostics %q: the joined turn's name went without a word", *sent, rec.Header().Get(httpx.DiagnosticsHeader))
 	}
 }
+
+// How closely an image is to be looked at goes with it to a backend that
+// reads the same.
+func TestAnImagesDetailReachesAResponsesBackend(t *testing.T) {
+	front, seen := responsesProxy(t)
+	resp, err := front.Client().Post(front.URL+"/v1/responses", "application/json", strings.NewReader(
+		`{"model":"m","input":[{"role":"user","content":[{"type":"input_image","image_url":"https://leelsey.com/a.png","detail":"high"}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(*seen), `"detail":"high"`) {
+		t.Fatalf("sent %s: the image went without how closely it was to be looked at", *seen)
+	}
+}

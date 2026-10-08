@@ -105,6 +105,9 @@ were left alone.
 - An agent CLI, which is handed the conversation as text, dropped the name a
   turn gave its participant without a word. It is named as not sent, as every
   other backend with no field for one names it.
+- An image sent to an OpenAI backend on the Responses API lost the `detail`
+  it was given, how closely it was to be looked at, which chat completions
+  already carried. It now travels on both.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
