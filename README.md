@@ -567,6 +567,14 @@ ANTHROPIC_API_KEY=... OPENAI_API_KEY=... GEMINI_API_KEY=... OLLAMA_HOST=... \
   make conformance
 ```
 
+The cloud backends authenticate with variables often set for other reasons, so
+each runs only when its model is named as well: Bedrock with
+`GOOSE_BEDROCK_MODEL`, `AWS_REGION` and an access key in the environment;
+Vertex with `GOOSE_VERTEX_MODEL` and a service account key at
+`GOOGLE_APPLICATION_CREDENTIALS`; Azure with `GOOSE_AZURE_MODEL`,
+`GOOSE_AZURE_RESOURCE` and `AZURE_OPENAI_API_KEY`. Workers AI runs on
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
 It spends a few tokens per backend: a one-token answer, a short stream, one
 tool call, one refusal and a readiness probe. Each asserts what goose promises
 rather than what the vendor happened to return — in particular that a real

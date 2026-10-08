@@ -1088,6 +1088,11 @@ were left alone.
 
 ### Added
 
+- `make fuzz` covers what the backends write as well as what clients send:
+  every vendor's answer crossing the proxy on its own wire, a stream from any
+  upstream on each backend that streams, the tool-server endpoint and pipe,
+  and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
+  Azure and Workers AI, each only when its model is named.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and

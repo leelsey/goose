@@ -21,10 +21,14 @@ import (
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/provider/azure"
+	"github.com/leelsey/goose/provider/bedrock"
+	"github.com/leelsey/goose/provider/cloudflare"
 	"github.com/leelsey/goose/provider/google"
 	"github.com/leelsey/goose/provider/ollama"
 	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/provider/openrouter"
+	"github.com/leelsey/goose/provider/vertex"
 )
 
 func env(t *testing.T, name string) string {
@@ -84,6 +88,61 @@ func backends() map[string]func(*testing.T) (*goose.Client, string) {
 			}
 			return client(t, p), modelOr("GOOSE_OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
 		},
+		// The cloud backends authenticate with what is commonly set for other
+		// reasons, so each waits to be asked for by its model.
+		"bedrock": func(t *testing.T) (*goose.Client, string) {
+			model := env(t, "GOOSE_BEDROCK_MODEL")
+			p, err := bedrock.New(bedrock.Options{
+				ID: "bedrock", Region: env(t, "AWS_REGION"),
+				Credentials: bedrock.StaticCredentials(bedrock.Credentials{
+					AccessKeyID:     env(t, "AWS_ACCESS_KEY_ID"),
+					SecretAccessKey: env(t, "AWS_SECRET_ACCESS_KEY"),
+					SessionToken:    os.Getenv("AWS_SESSION_TOKEN"),
+				}),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return client(t, p), model
+		},
+		"vertex": func(t *testing.T) (*goose.Client, string) {
+			model := env(t, "GOOSE_VERTEX_MODEL")
+			key, err := os.ReadFile(env(t, "GOOGLE_APPLICATION_CREDENTIALS"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, project, err := vertex.ServiceAccountToken(key, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := vertex.New(vertex.Options{
+				ID: "vertex", Project: modelOr("GOOGLE_CLOUD_PROJECT", project),
+				Region: modelOr("GOOGLE_CLOUD_LOCATION", "global"), Model: model, Token: token,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return client(t, p), model
+		},
+		"azure": func(t *testing.T) (*goose.Client, string) {
+			model := env(t, "GOOSE_AZURE_MODEL")
+			p, err := azure.New(azure.Options{
+				ID: "azure", Resource: env(t, "GOOSE_AZURE_RESOURCE"), APIKey: env(t, "AZURE_OPENAI_API_KEY"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return client(t, p), model
+		},
+		"cloudflare": func(t *testing.T) (*goose.Client, string) {
+			p, err := cloudflare.New(cloudflare.Options{
+				ID: "cloudflare", AccountID: env(t, "CLOUDFLARE_ACCOUNT_ID"), APIKey: env(t, "CLOUDFLARE_API_TOKEN"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return client(t, p), modelOr("GOOSE_CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct")
+		},
 	}
 }
 
@@ -141,7 +200,9 @@ func report(w io.Writer) error {
 
 	if len(names) == 0 {
 		return fmt.Errorf("conformance: no backend was configured, so nothing was checked against a vendor; " +
-			"set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or OLLAMA_HOST")
+			"set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or OLLAMA_HOST, " +
+			"GOOSE_BEDROCK_MODEL, GOOSE_VERTEX_MODEL or GOOSE_AZURE_MODEL with their credentials, " +
+			"or CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID")
 	}
 
 	fmt.Fprintln(w, "\nconformance: what a vendor actually agreed to")
