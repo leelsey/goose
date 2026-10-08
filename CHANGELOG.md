@@ -1279,6 +1279,8 @@ were left alone.
   keeps the texts among parts for a field that holds nothing else and names the
   rest, and `llm.Diagnostics.Add` adds diagnostics, a repeat of a recent one
   standing for it rather than beside it, as a stream's own notes now are.
+  `llm.Diagnostics.Note` now adds as `Add` does, where it appended every note,
+  so a list a call keeps its notes in is bounded as `Add` bounds one.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and
