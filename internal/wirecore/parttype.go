@@ -20,6 +20,16 @@ func PartType(written, read string) string {
 	return read
 }
 
+// ImageNameLost says a file that travels as the image its bytes show went
+// without its name, which no image on any wire has a field for.
+func ImageNameLost(format string) llm.Diagnostic {
+	return llm.Diagnostic{
+		Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+		Severity: llm.SeverityInfo, Format: format, Field: "filename",
+		Detail: "a file whose bytes are an image travels as one, and an image has no name on any wire, so it went without its name",
+	}
+}
+
 // ImageBytes says bytes whose type was given only as bytes, or not at all, are
 // an image by what they show, and so travel as one: every wire has a part for
 // an image, and a backend that reads images may read no other file.

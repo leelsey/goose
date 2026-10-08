@@ -423,6 +423,9 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 			if mime, b, ok := dataURL(data); ok {
 				if wirecore.ImageBytes(mime, b) {
 					parts = append(parts, &llm.Image{MIME: mime, Data: b})
+					if name != "" {
+						diags = append(diags, wirecore.ImageNameLost(Name))
+					}
 					continue
 				}
 				parts = append(parts, &llm.File{MIME: mime, Data: b, Name: name})

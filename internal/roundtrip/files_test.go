@@ -463,3 +463,25 @@ func TestAFileNamingNoTypeGoesOnlyToGemini(t *testing.T) {
 		t.Fatalf("status = %d, sent %s: a page was handed over as an image to fetch", rec.Code, *csent)
 	}
 }
+
+// A file that goes as the image its bytes show goes without its name, and
+// that is said.
+func TestAnImageFilesNameThatCannotTravelIsNamed(t *testing.T) {
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	for name, c := range map[string]struct {
+		codec      wire.Codec
+		path, body string
+	}{
+		"chat": {openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"file","file":{"filename":"diagram.png","file_data":"data:application/octet-stream;base64,` + png + `"}},{"type":"text","text":"what?"}]}]}`},
+		"responses": {openairesp.New(openairesp.Options{}), "/v1/responses",
+			`{"model":"m","input":[{"role":"user","content":[{"type":"input_file","filename":"diagram.png","file_data":"data:application/octet-stream;base64,` + png + `"},{"type":"input_text","text":"what?"}]}]}`},
+	} {
+		up, _ := recorder(t, claudeAnswer)
+		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		rec := proxyTo(t, cp, c.codec, c.path, c.body)
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
+			t.Errorf("%s: status = %d, diagnostics %q: the name went without a word", name, rec.Code, d)
+		}
+	}
+}
