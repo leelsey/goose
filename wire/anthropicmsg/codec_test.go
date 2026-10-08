@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire"
 )
@@ -618,7 +619,7 @@ func TestBetaHeaderDeduplicationIsNotQuadratic(t *testing.T) {
 	if len(out) != n {
 		t.Fatalf("betas = %d values, want %d", len(out), n)
 	}
-	if elapsed > 500*time.Millisecond {
+	if !race.Enabled && elapsed > 500*time.Millisecond {
 		t.Fatalf("betas took %s for %d distinct values: de-duplication must not be quadratic", elapsed, n)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire"
 )
@@ -36,7 +37,8 @@ func TestAToolResultInsideAToolResultIsRefused(t *testing.T) {
 	if err == nil {
 		t.Fatal("a deeply nested tool result must be refused")
 	}
-	if elapsed > 500*time.Millisecond {
+	// What it costs under the race detector is the detector's.
+	if !race.Enabled && elapsed > 500*time.Millisecond {
 		t.Fatalf("decoding %d bytes of nested tool results took %s: it must not cost the square of their depth", len(body), elapsed)
 	}
 }
