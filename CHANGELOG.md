@@ -40,6 +40,10 @@ were left alone.
   `X-Goose-Usage`, `X-Goose-Session`, `X-Goose-Provider` and
   `X-Goose-Diagnostics` headers, which a client reads as what goose measured
   or noted. They are no longer forwarded.
+- A stop that arrived while the tool servers were still connecting, at start
+  or, for the proxy, during a reload, killed goose with the servers it had
+  started still running, or was not acted on until they had connected. It now
+  ends the start, or the reload, and closes what had connected.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
@@ -1221,6 +1225,10 @@ were left alone.
   `llm.ExtraFields` names them as a diagnostic does. `openairesp.EndsMessage`
   says which parts the Responses stream writes as items of their own, for an
   adapter that has to know where a streamed message ends.
+- `llm.Stream.Whole` says a backend's answer ran to its end, `llm.TextOnly`
+  keeps the texts among parts for a field that holds nothing else and names the
+  rest, and `llm.Diagnostics.Add` adds diagnostics, a repeat of a recent one
+  adding its count to it, as a stream's own notes now are.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and
