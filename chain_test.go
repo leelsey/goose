@@ -1040,3 +1040,71 @@ func TestAnAnswerEndedShortOfTheBackendsEndIsNotTheBill(t *testing.T) {
 		t.Fatalf("rows = %+v: an answer handed back beside a failure was booked as the bill", rows)
 	}
 }
+
+// unstreamed answers in one piece, as a backend that does not stream does.
+type unstreamed struct{ stub }
+
+func (u *unstreamed) Capabilities() llm.Capabilities { return llm.Capabilities{} }
+
+// An answer a backend that does not stream gave whole is the bill however
+// little of it the caller read.
+func TestAnAnswerGivenWholeIsTheBillHoweverLittleWasRead(t *testing.T) {
+	mem := usage.NewMemory()
+	p := &unstreamed{stub{id: "p", resp: &llm.Response{
+		Choices: []llm.Choice{{Message: llm.Message{Content: []llm.Part{&llm.Text{Text: "a"}, &llm.Text{Text: "b"}}}, Stop: llm.StopEnd}},
+		Usage:   llm.Usage{Prompt: 1000, Completion: 900, Reported: true},
+	}}}
+	c, _ := New(WithProvider(p), WithUsage(mem))
+	s, err := c.Stream(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+		break
+	}
+	_ = s.Close()
+	rows := mem.Records()
+	if len(rows) != 1 || slices.ContainsFunc(rows[0].Usage.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown }) {
+		t.Fatalf("rows = %+v: an answer given whole was marked as cut short", rows)
+	}
+}
+
+// A stream a strict caller's policy refused part way had not been told what
+// the backend wrote, and neither had one that failed before its first content.
+func TestAStreamRefusedOrFailedEarlyIsNotTheBill(t *testing.T) {
+	cut := func(rows []usage.Record) bool {
+		return len(rows) == 1 && slices.ContainsFunc(rows[0].Usage.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown })
+	}
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	refused := usage.NewMemory()
+	p := &stub{id: "p", frames: []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "hel"}}, Usage: &llm.Usage{Prompt: 1000, Completion: 1, Reported: true}},
+		{Delta: []llm.Part{&llm.Raw{Vendor: "elsewhere", Type: "x", JSON: []byte(`{}`)}}},
+		{Delta: []llm.Part{&llm.Text{Text: "lo"}}},
+		{Stop: llm.StopEnd, TurnEnd: true, Usage: &llm.Usage{Prompt: 1000, Completion: 900, Reported: true}},
+	}}
+	c, _ := New(WithProvider(p), WithUsage(refused), WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, err := c.Stream(context.Background(), req(), WithRenders(llm.Renders{ToolCalls: true, Candidates: 1, Raw: []string{"here"}}))
+	if err == nil {
+		for range s.Frames() {
+		}
+		_ = s.Close()
+	}
+	if !cut(refused.Records()) {
+		t.Fatalf("rows = %+v: a stream refused part way was booked as the bill", refused.Records())
+	}
+
+	early := usage.NewMemory()
+	c, _ = New(WithProvider(&stub{id: "p", frames: []*llm.Frame{
+		{Usage: &llm.Usage{Prompt: 1000, Reported: true}},
+		{Err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "reset"}},
+	}}), WithUsage(early))
+	if _, err := c.Stream(context.Background(), req()); err == nil {
+		t.Fatal("a stream that failed before its first content was served")
+	}
+	if !cut(early.Records()) {
+		t.Fatalf("rows = %+v: a stream that failed before its first content was booked as the bill", early.Records())
+	}
+}

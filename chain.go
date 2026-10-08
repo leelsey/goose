@@ -465,7 +465,10 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			rec := base
 			rec.Sent, rec.Outcome = true, llm.OutcomeOK
 			rec.Started, rec.Elapsed = started, elapsed(started, c.now())
-			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), done.Whole())
+			// One a backend that does not stream answered whole is whole
+			// however much of it was read.
+			whole := done.Whole() || !p.Capabilities().Streaming
+			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), whole)
 			done.Settle(rec.Usage)
 			rec.Diagnostics = done.Diagnostics()
 			if e != nil {
