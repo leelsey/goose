@@ -175,13 +175,16 @@ func (c *Client) sequence(dec route.Decision, req *llm.Request, group []llm.Tool
 // been billed and the one a retry may cure. Nor does it take the place of any
 // failure when the link was put behind the others, since it is reached only
 // after they have all failed. A wait at its gate that ran out is the attempt
-// ending, not a refusal, and stands.
+// ending, not a refusal, and stands. A backend that could not be reached is
+// one a retry may cure, sent or not, and stands as one that was.
 func owes(last, e *llm.Error, behind bool) bool {
-	if last == nil || e.Sent || queued(e) {
+	if last == nil || reached(e) || queued(e) {
 		return true
 	}
-	return !behind && !last.Sent
+	return !behind && !reached(last)
 }
+
+func reached(e *llm.Error) bool { return e.Sent || e.Kind == llm.KindTransport }
 
 func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption) (*llm.Response, error) {
 	cc := c.config(false, opts)

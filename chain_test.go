@@ -967,3 +967,29 @@ func TestAStreamCutShortIsNotTakenForTheWholeBill(t *testing.T) {
 		t.Fatalf("rows = %+v: a stream a failure ended was booked as if what it reported were the bill", rows)
 	}
 }
+
+// unreachable is a backend whose connection is refused.
+type unreachable struct{ capped }
+
+func (u *unreachable) Complete(context.Context, *llm.Attempt) (*llm.Response, error) {
+	return nil, &llm.Error{Kind: llm.KindTransport, Provider: u.id, Message: "connection refused"}
+}
+
+// A backend that could not be reached is the failure a retry may cure, so a
+// later link's refusal to carry the request does not take its place.
+func TestAnUnreachableBackendIsTheFailureOwed(t *testing.T) {
+	blind := full()
+	blind.ImageIn = false
+	c, err := New(WithProvider(&unreachable{capped{id: "a", caps: full()}}), WithProvider(&capped{id: "b", caps: blind}), WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "a"}, {Provider: "b"}}},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Chat(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{
+		&llm.Text{Text: "what?"}, &llm.Image{MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")},
+	}}}})
+	if e := llm.AsError(err); e == nil || e.Kind != llm.KindTransport || e.Provider != "a" {
+		t.Fatalf("err = %v: the backend that could not be reached was hidden by one that could not read the image", err)
+	}
+}
