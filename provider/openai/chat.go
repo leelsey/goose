@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"sort"
 	"strings"
 
@@ -384,18 +385,33 @@ type chatMessageOut struct {
 	extra map[string]json.RawMessage
 }
 
+// UnmarshalJSON reads a message into what it already holds, as a struct is
+// read, so a message spelled twice in one answer keeps what the second does not
+// say.
 func (m *chatMessageOut) UnmarshalJSON(b []byte) error {
 	type alias chatMessageOut
-	var a alias
+	a := alias(*m)
 	if err := json.Unmarshal(b, &a); err != nil {
 		return err
 	}
+	extra := m.extra
 	*m = chatMessageOut(a)
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(b, &obj) == nil {
-		m.extra = wirecore.CarriedFolded(obj, "role", "content", "refusal", "reasoning_content", "tool_calls")
+		m.extra = overlay(extra, wirecore.CarriedFolded(obj, "role", "content", "refusal", "reasoning_content", "tool_calls"))
 	}
 	return nil
+}
+
+// overlay is what a value spelled twice carries beside its modelled fields:
+// the first's, with the second's in place of any it repeats.
+func overlay(was, more map[string]json.RawMessage) map[string]json.RawMessage {
+	if len(was) == 0 {
+		return more
+	}
+	out := maps.Clone(was)
+	maps.Copy(out, more)
+	return out
 }
 
 func (m *chatMessageOut) streamParts(st *choiceTools) []llm.Part {

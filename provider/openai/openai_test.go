@@ -707,3 +707,26 @@ func TestAFileChatCompletionsCannotTakeSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// A message spelled twice in one answer is read as a struct is, so what the
+// second does not say the first still does.
+func TestAMessageSpelledTwiceKeepsWhatTheSecondLeavesOut(t *testing.T) {
+	var m chatMessageOut
+	if err := json.Unmarshal([]byte(`{"message":{"role":"assistant","content":"hello","x":1},"message":{"role":"assistant","y":2}}`), &struct {
+		Message *chatMessageOut `json:"message"`
+	}{&m}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Content == nil || len(m.extra) != 2 {
+		t.Fatalf("message = %+v: the first spelling's content and fields went", m)
+	}
+	var c responsesContent
+	if err := json.Unmarshal([]byte(`{"part":{"type":"output_text","text":"hello"},"part":{"type":"output_text","annotations":[]}}`), &struct {
+		Part *responsesContent `json:"part"`
+	}{&c}); err != nil {
+		t.Fatal(err)
+	}
+	if c.Text != "hello" {
+		t.Fatalf("part = %+v: the first spelling's text went", c)
+	}
+}

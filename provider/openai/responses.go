@@ -375,16 +375,18 @@ type responsesContent struct {
 	extra map[string]json.RawMessage
 }
 
+// UnmarshalJSON reads a part into what it already holds, as a struct is read.
 func (c *responsesContent) UnmarshalJSON(b []byte) error {
 	type alias responsesContent
-	var a alias
+	a := alias(*c)
 	if err := json.Unmarshal(b, &a); err != nil {
 		return err
 	}
+	extra := c.extra
 	*c = responsesContent(a)
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(b, &obj) == nil && (c.Type == "output_text" || c.Type == "text") {
-		c.extra = wirecore.CarriedFolded(obj, "type", "text")
+		c.extra = overlay(extra, wirecore.CarriedFolded(obj, "type", "text"))
 	}
 	return nil
 }
