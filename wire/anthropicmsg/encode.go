@@ -338,6 +338,8 @@ func documentBlock(v *llm.File) (map[string]any, string) {
 		source = map[string]any{"type": "text", "media_type": mime, "data": string(v.Data)}
 	case mime == "text/plain" && len(v.Data) > 0:
 		return nil, "a text document has to be text, and this one is not"
+	case mime == "text/plain" && v.URL != "":
+		return nil, "a text document on this wire is sent as its text, and this one came as an address"
 	case mime == "application/pdf" || mime == "text/plain":
 		return nil, "the file carried neither bytes nor an address, so there was nothing to send"
 	default:

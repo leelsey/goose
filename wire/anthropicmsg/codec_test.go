@@ -655,3 +655,19 @@ func TestATextBlockKeepsWhatItCarriesBesideItsText(t *testing.T) {
 		t.Fatalf("block = %s: another vendor's fields mean nothing on this wire", blocks[0])
 	}
 }
+
+func TestADocumentThatCannotGoSaysWhy(t *testing.T) {
+	for _, c := range []struct {
+		file *llm.File
+		why  string
+	}{
+		{&llm.File{MIME: "text/plain", URL: "https://leelsey.com/a.txt"}, "came as an address"},
+		{&llm.File{MIME: "text/plain"}, "neither bytes nor an address"},
+		{&llm.File{MIME: "text/plain", Data: []byte{0xff, 0xfe}}, "has to be text"},
+		{&llm.File{MIME: "audio/wav", Data: []byte{1}}, "PDF or plain text"},
+	} {
+		if block, why := documentBlock(c.file); block != nil || !strings.Contains(why, c.why) {
+			t.Errorf("file %+v: said %q, want %q", c.file, why, c.why)
+		}
+	}
+}

@@ -283,7 +283,7 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 				listed = true
 			case *llm.File:
 				if len(v.Data) == 0 {
-					diags = append(diags, fileByAddress(provider))
+					diags = append(diags, fileUnsent(provider, v))
 					continue
 				}
 				content = append(content, map[string]any{"type": "file", "file": map[string]any{

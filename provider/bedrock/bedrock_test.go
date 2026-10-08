@@ -659,3 +659,31 @@ func TestADocumentTitleConverseTakesWhole(t *testing.T) {
 		t.Fatalf("diagnostics = %v: the title went whole", resp.Diagnostics.Codes())
 	}
 }
+
+func TestADocumentThatCannotGoSaysWhy(t *testing.T) {
+	p, _, _ := serve(t, cached())
+	for _, c := range []struct {
+		file *llm.File
+		why  string
+	}{
+		{&llm.File{MIME: "application/pdf"}, "neither bytes nor an address"},
+		{&llm.File{MIME: "application/pdf", URL: "https://leelsey.com/a.pdf"}, "not an address"},
+		{&llm.File{MIME: "audio/wav", Data: []byte{1}}, "formats Converse names"},
+	} {
+		r := hello()
+		r.Messages[0].Content = append(r.Messages[0].Content, c.file)
+		resp, err := p.Complete(context.Background(), attempt(r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said string
+		for _, d := range resp.Diagnostics {
+			if d.Code == llm.DropFile {
+				said = d.Detail
+			}
+		}
+		if !strings.Contains(said, c.why) {
+			t.Errorf("file %+v: said %q, want %q", c.file, said, c.why)
+		}
+	}
+}

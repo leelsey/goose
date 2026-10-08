@@ -678,3 +678,32 @@ func TestAFileWithNothingInItIsNamedOnResponses(t *testing.T) {
 		t.Fatalf("diagnostics = %v, body = %s: an empty file went without a word", resp.Diagnostics.Codes(), (*bodies)[0])
 	}
 }
+
+func TestAFileChatCompletionsCannotTakeSaysWhy(t *testing.T) {
+	p, _, _ := serve(t, Options{Dialect: OpenAIDialect()}, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	})
+	for _, c := range []struct {
+		file *llm.File
+		why  string
+	}{
+		{&llm.File{MIME: "application/pdf"}, "neither bytes nor an address"},
+		{&llm.File{MIME: "application/pdf", URL: "https://leelsey.com/a.pdf"}, "came as an address"},
+	} {
+		resp, err := p.Complete(context.Background(), attempt("m", &llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{
+			&llm.Text{Text: "read"}, c.file,
+		}}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said string
+		for _, d := range resp.Diagnostics {
+			if d.Code == llm.DropFile {
+				said = d.Detail
+			}
+		}
+		if !strings.Contains(said, c.why) {
+			t.Errorf("file %+v: said %q, want %q", c.file, said, c.why)
+		}
+	}
+}

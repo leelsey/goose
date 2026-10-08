@@ -603,8 +603,11 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]in
 			format, ok := documentFormats[v.MediaType()]
 			if !ok || len(v.Data) == 0 {
 				detail := "this backend takes a document's bytes, not an address"
-				if !ok {
+				switch {
+				case !ok:
 					detail = "a document here is one of the formats Converse names, and this file is none of them"
+				case v.URL == "":
+					detail = "the file carried neither bytes nor an address, so there was nothing to send"
 				}
 				local = append(local, llm.Diagnostic{
 					Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageRequest,

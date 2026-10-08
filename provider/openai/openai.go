@@ -474,10 +474,15 @@ func fileName(v *llm.File) string {
 	return "file." + ext
 }
 
-func fileByAddress(provider string) llm.Diagnostic {
+// fileUnsent says why a file went no further: it came as an address, which
+// chat completions have no field for, or as nothing at all.
+func fileUnsent(provider string, v *llm.File) llm.Diagnostic {
+	detail := "the file carried neither bytes nor an address, so there was nothing to send"
+	if v.URL != "" {
+		detail = "chat completions take a file as its bytes, and this one came as an address"
+	}
 	return llm.Diagnostic{
 		Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageRequest,
-		Severity: llm.SeverityLoss, Provider: provider,
-		Detail: "chat completions take a file as its bytes, and this one came as an address",
+		Severity: llm.SeverityLoss, Provider: provider, Detail: detail,
 	}
 }

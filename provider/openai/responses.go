@@ -234,11 +234,7 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 				case v.URL != "":
 					file["file_url"] = v.URL
 				default:
-					diags = append(diags, llm.Diagnostic{
-						Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageRequest,
-						Severity: llm.SeverityLoss, Provider: provider,
-						Detail: "the file carried neither bytes nor an address, so there was nothing to send",
-					})
+					diags = append(diags, fileUnsent(provider, v))
 					continue
 				}
 				content = append(content, file)
