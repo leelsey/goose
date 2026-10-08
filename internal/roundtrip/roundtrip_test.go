@@ -182,7 +182,8 @@ func joinedRoles(v any) []string {
 		}
 		calls, _ := m["tool_calls"].([]any)
 		legacy, _ := m["function_call"].(map[string]any)
-		calling = role == "assistant" && (len(calls) > 0 || legacy != nil)
+		named, _ := legacy["name"].(string)
+		calling = role == "assistant" && (len(calls) > 0 || named != "")
 		out = append(out, role)
 	}
 	return out

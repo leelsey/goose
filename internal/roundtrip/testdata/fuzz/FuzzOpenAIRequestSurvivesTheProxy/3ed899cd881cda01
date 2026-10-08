@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"messages\":[{\"role\":\"assistant\",\"\":null,\"funCtion_CAll\":{\"0000\":\"0\"}},{\"role\":\"assistant\"}]}")
