@@ -1654,6 +1654,18 @@ func TestAGeminiBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	}
 }
 
+func TestFileTypesOnAVertexModelThatIsNotGeminiAreRefused(t *testing.T) {
+	for _, p := range []Provider{
+		{ID: "v", Kind: "vertex", Model: "claude-sonnet-5", Options: map[string]string{"project": "p", "access_token": "t", "file_types": "application/msword"}},
+		{ID: "v", Kind: "vertex", Options: map[string]string{"project": "p", "access_token": "t", "publisher": "meta", "file_types": "application/msword"}},
+	} {
+		cfg := &Config{Server: Server{Host: "127.0.0.1", Port: 1}, Formats: []string{"openai"}, Providers: []Provider{p}}
+		if err := cfg.validate(true); err == nil || !strings.Contains(err.Error(), "file_types") {
+			t.Errorf("%+v: err = %v: a setting nothing reads looked applied", p, err)
+		}
+	}
+}
+
 func TestAnOpenAIBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	for _, c := range []struct {
 		base, types string

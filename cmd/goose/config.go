@@ -6,7 +6,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"github.com/leelsey/goose/usage"
 	"math"
 	"net/url"
 	"os"
@@ -19,6 +18,8 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/vertex"
+	"github.com/leelsey/goose/usage"
 )
 
 type Config struct {
@@ -719,6 +720,17 @@ func checkOptions(id string, p Provider) error {
 	for _, t := range mediaTypes(p.Options["file_types"]) {
 		if kind, sub, ok := strings.Cut(t, "/"); !ok || kind == "" || sub == "" || strings.ContainsAny(t, " ;\t") {
 			return fmt.Errorf("provider %q: option file_types names %q, which is not a media type", id, t)
+		}
+	}
+	// On Vertex only a Gemini model reads the files it is told to; another
+	// publisher's are its own, and the setting would look applied and not be.
+	if p.Kind == "vertex" && p.Options["file_types"] != "" {
+		publisher := p.Options["publisher"]
+		if publisher == "" {
+			publisher = vertex.Publisher(p.Model)
+		}
+		if publisher != "google" {
+			return fmt.Errorf("provider %q: option file_types is read only for a Gemini model, and this one is %q's", id, publisher)
 		}
 	}
 	if v := p.Options["allow_fallbacks"]; v != "" && v != "true" && v != "false" {
