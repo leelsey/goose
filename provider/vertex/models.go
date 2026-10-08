@@ -85,7 +85,7 @@ func (g *garden) CountTokens(ctx context.Context, a *llm.Attempt) (int, error) {
 	if c, ok := g.Provider.(llm.Counter); ok {
 		return c.CountTokens(ctx, a)
 	}
-	return 0, &llm.Error{Kind: llm.KindUnsupported, Provider: g.ID(), Message: "this publisher's models do not count tokens here"}
+	return 0, &llm.Error{Kind: llm.KindUnsupported, Code: llm.CapNoCount, Provider: g.ID(), Message: "this publisher's models do not count tokens here"}
 }
 
 func (g *garden) request(query string) httpcore.Request {

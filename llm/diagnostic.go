@@ -83,10 +83,13 @@ const (
 	CapSessionElsewhere = "cap.session_elsewhere"
 	CapCeilingRespelt   = "cap.ceiling_respelt"
 	CapCeilingSupplied  = "cap.ceiling_supplied"
-	CapCacheBreakpoint  = "cap.cache_breakpoint_budget"
-	CapCandidatesOne    = "cap.candidates_one"
-	CapParallelTools    = "cap.parallel_tools"
-	CapNoModelList      = "cap.no_model_list"
+	// CapNoCount is a backend that cannot count tokens, or not a request of
+	// this shape, on a token count.
+	CapNoCount         = "cap.no_count"
+	CapCacheBreakpoint = "cap.cache_breakpoint_budget"
+	CapCandidatesOne   = "cap.candidates_one"
+	CapParallelTools   = "cap.parallel_tools"
+	CapNoModelList     = "cap.no_model_list"
 
 	AcctRowDropped      = "acct.row_dropped"
 	AcctTurnRestate     = "acct.turn_restated"
@@ -113,7 +116,7 @@ func Codes() []string {
 		DropCacheHint, DropToolDefinition, DropMCPServer, DropMessage, DropToolError,
 		CapNoStreamUsage, CapNoSessions, CapSessionElsewhere, CapCeilingRespelt,
 		CapCacheBreakpoint, CapCandidatesOne, CapParallelTools, CapNoModelList,
-		CapCeilingSupplied,
+		CapCeilingSupplied, CapNoCount,
 		AcctRowDropped, AcctTurnRestate, AcctMultiTurn, AcctFigureUncarried,
 		WireFrameMalformed, WireErrorInBody, WireNoFinish, WireBufferFull,
 		PolicyBodyTooLarge, PolicySaturated, PolicyBreakerOpen, PolicyKeyWithheld,

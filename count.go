@@ -5,44 +5,44 @@ package goose
 
 import (
 	"context"
+	"net/http"
+	"slices"
 
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/route"
 )
 
-// CountTokens asks the backend the request's route would send it to first how
-// many tokens its input is, as that backend counts them. Only that backend is
-// asked: another vendor counts with another tokeniser, and its count passed off
-// as this one's would be wrong with nothing to say so. A backend that cannot
-// count is refused as unsupported, and nothing is billed or booked either way.
-// What the request lost on its way to that backend is said beside the count,
-// since the count is of what arrived.
+// CountTokens asks the backend a call would be sent to how many tokens the
+// request's input is, as that backend counts them. The links are taken in the
+// order a call takes them, and one is passed over where a call would pass it
+// over before sending anything: one that cannot carry the request whole, one
+// that would refuse it once built, and one behind an open breaker, which is
+// said. The link that is asked answers alone, its count or its failure: another
+// vendor counts with another tokeniser, and its count passed off as this one's
+// would be wrong. A backend that cannot count is refused as unsupported with
+// llm.CapNoCount, and nothing is billed or booked either way. What the request
+// lost on its way to that backend is said beside the count, since the count is
+// of what arrived.
 func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...CallOption) (int, llm.Diagnostics, error) {
 	cc := c.config(false, opts)
 	dec, err := c.plan(req, cc)
 	if err != nil {
 		return 0, nil, err
 	}
-	// The links are taken in the order a call takes them, and one is passed
-	// over where a call would pass over it: refused before anything is sent,
-	// behind an open breaker, or failing as the next link might not.
 	group := c.groupTools(dec)
 	order, lead := c.sequence(dec, req, group, cc.renders)
 	var last *llm.Error
 	var skipped llm.Diagnostics
 	for n, i := range order {
-		count, diags, e, walk := c.countOn(ctx, dec, i, req, group, cc, &skipped)
+		count, diags, e, passed := c.countOn(ctx, dec, i, req, group, cc, &skipped)
 		if e == nil {
-			// A link passed over for its breaker is said, as it is beside a
-			// call, since another backend's count is in its place.
 			return count, append(diags, skipped...), nil
 		}
-		// The link a call would be answered by is the one whose count is
-		// owed, so its being unable to count is the answer.
-		if owes(last, e, n >= lead) || !walk && e.Kind == llm.KindUnsupported {
+		// The link that was asked is the one whose answer is owed.
+		if !passed || owes(last, e, n >= lead) {
 			last = e
 		}
-		if !walk || ctx.Err() != nil {
+		if !passed || ctx.Err() != nil {
 			break
 		}
 	}
@@ -50,11 +50,13 @@ func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...Call
 		last = llm.Errorf(llm.KindNoRoute, "the route produced no usable provider")
 	}
 	last.Route = dec.Rule
+	last.Diagnostics = append(last.Diagnostics, skipped...)
 	return 0, nil, last
 }
 
-// countOn asks one link, readied as prepare readies one for a call. walk says
-// the next link would be asked in its place.
+// countOn readies one link as prepare readies one for a call, and asks it.
+// passed says it was passed over before anything was sent, as a call would
+// pass it over, so the next link is asked in its place.
 func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *llm.Request, group []llm.Tool, cc callConfig, skipped *llm.Diagnostics) (int, llm.Diagnostics, *llm.Error, bool) {
 	target := dec.Targets[i]
 	p, ok := c.providers[target.Provider]
@@ -72,16 +74,16 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 		*skipped = append(*skipped, a.Policy.Apply(breakerOpen(target.Provider)))
 		return 0, nil, llm.Errorf(llm.KindOverloaded, "%s has been failing and was skipped", target.Provider), true
 	}
-	refused := func(err error) (int, llm.Diagnostics, *llm.Error, bool) {
+	failed := func(err error) (int, llm.Diagnostics, *llm.Error, bool) {
 		e := llm.AsError(err)
 		e.Provider, e.Model = target.Provider, a.Model
-		return 0, nil, e, fallbackWorthy(e)
+		return 0, nil, e, refusedUnsent(e)
 	}
 	if err := negotiate(a, p.Capabilities()); err != nil {
-		return refused(err)
+		return failed(err)
 	}
 	if err := a.Policy.Check(*diags); err != nil {
-		return refused(err)
+		return failed(err)
 	}
 	if pc, ok := p.(llm.Precheck); ok {
 		found, err := pc.Precheck(a)
@@ -89,13 +91,13 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 			err = a.Policy.Check(found)
 		}
 		if err != nil {
-			return refused(err)
+			return failed(err)
 		}
 	}
 	counter, ok := p.(llm.Counter)
 	if !ok {
 		return 0, nil, &llm.Error{
-			Kind: llm.KindUnsupported, Provider: target.Provider,
+			Kind: llm.KindUnsupported, Code: llm.CapNoCount, Provider: target.Provider,
 			Message: "this route's backend does not count tokens",
 		}, false
 	}
@@ -103,11 +105,25 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 	defer cancel()
 	n, err := counter.CountTokens(actx, a)
 	if err != nil {
+		return failed(err)
+	}
+	// What the count lost is held to the policy as an answer's is.
+	if err := a.Policy.Check(*diags); err != nil {
 		e := llm.AsError(err)
-		e.Provider = target.Provider
-		// One that cannot count this request, as Claude on Vertex cannot, is
-		// the link a call would be answered by all the same.
-		return 0, nil, e, e.Kind != llm.KindUnsupported && fallbackWorthy(e) && !queued(e)
+		e.Provider, e.Model, e.Sent = target.Provider, a.Model, true
+		return 0, nil, e, false
 	}
 	return n, *diags, nil, false
+}
+
+// refusedUnsent says a link refused a request before sending it, for what the
+// request asks rather than for its own health: a call would pass it over the
+// same way, and the next link's count is the one a call would be answered by.
+// A backend that cannot count at all is the answer, not a link to pass over.
+func refusedUnsent(e *llm.Error) bool {
+	if e.Sent || e.Code == llm.CapNoCount {
+		return false
+	}
+	return slices.Contains([]llm.ErrorKind{llm.KindUnsupported, llm.KindLoss, llm.KindNoRoute}, e.Kind) ||
+		e.Status == http.StatusRequestEntityTooLarge
 }

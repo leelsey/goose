@@ -270,3 +270,40 @@ func TestATokenCountSaysWhichOfTheCallersFieldsItLeftOut(t *testing.T) {
 		t.Fatalf("vertex count = %d %s, diagnostics %q, sent %s: the caller's field was left out without a word", rec.Code, rec.Body, d, *vsent)
 	}
 }
+
+// The link a count is sent to answers alone: its failure is the answer, not a
+// reason to ask another vendor's tokeniser, and a request no link can read is
+// refused rather than forwarded as one the backend cannot count.
+func TestATokenCountIsAnsweredByTheLinkItWasSentTo(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusRequestTimeout} {
+		failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"type":"error","error":{"type":"api_error","message":"no"}}`))
+		}))
+		geminiUp, geminiPath, _ := counting(t, `{"totalTokens":17}`)
+		cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: failing.URL, APIKey: "k"})
+		gp, _ := google.New(google.Options{ID: "gemini", BaseURL: geminiUp.URL, APIKey: "k"})
+		c, _ := goose.New(goose.WithProvider(cp), goose.WithProvider(gp), goose.WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("claude-*"), Chain: []route.Target{{Provider: "claude"}, {Provider: "gemini", Model: "gemini-x"}}},
+		))
+		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(`{"model":"claude-x","messages":[{"role":"user","content":"hi"}]}`)))
+		failing.Close()
+		if rec.Code == http.StatusOK || *geminiPath != "" {
+			t.Errorf("%d: count = %d %s, gemini asked %q: another vendor's tokeniser answered for the one asked", status, rec.Code, rec.Body, *geminiPath)
+		}
+	}
+
+	up, _, sent := counting(t, `{"input_tokens":99}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}, Passthrough: "claude"})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(
+		`{"model":"claude-x","messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/heic","data":"AAAA"}}]}]}`)))
+	if rec.Code == http.StatusOK || *sent != "" {
+		t.Fatalf("count = %d %s, sent %s: a request no link reads was forwarded as one the backend cannot count", rec.Code, rec.Body, *sent)
+	}
+}

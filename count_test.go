@@ -160,3 +160,88 @@ func TestATokenCountLeavesTheBreakersProbeToACall(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// refusingToBuild counts, but refuses the request once it builds it, as a
+// backend does a tool server it cannot honour.
+type refusingToBuild struct{ tallying }
+
+func (r *refusingToBuild) CountTokens(context.Context, *llm.Attempt) (int, error) {
+	return 0, &llm.Error{Kind: llm.KindUnsupported, Message: "cannot honour this"}
+}
+
+// losing counts and notes a loss of its own as it builds the request.
+type losing struct{ counted }
+
+func (n *losing) CountTokens(ctx context.Context, a *llm.Attempt) (int, error) {
+	a.Note(llm.Diagnostic{Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest, Severity: llm.SeverityLoss})
+	return n.counted.CountTokens(ctx, a)
+}
+
+func TestATokenCountPassesOverWhatABuildRefusesAndHoldsItsOwnLossToThePolicy(t *testing.T) {
+	route2 := func(first, second string) Option {
+		return WithRoutes(route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: first}, {Provider: second}}})
+	}
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	c, _ := New(WithProvider(&refusingToBuild{tallying{stub{id: "first"}}}), WithProvider(&counted{tallying{stub{id: "second"}}, 7}), route2("first", "second"))
+	if n, _, err := c.CountTokens(context.Background(), req()); err != nil || n != 7 {
+		t.Fatalf("n = %d, err = %v: a call passes over a link that refuses the request it builds, and so does a count", n, err)
+	}
+	denying, _ := New(WithProvider(&losing{counted{tallying{stub{id: "first"}}, 3}}), WithProvider(&counted{tallying{stub{id: "second"}}, 7}),
+		route2("first", "second"), WithLossPolicy(llm.LossPolicy{Deny: []string{llm.DropExtraField}}))
+	if n, _, err := denying.CountTokens(context.Background(), req()); err == nil {
+		t.Fatalf("n = %d: a loss the caller denies was served beside the count", n)
+	}
+}
+
+// While a call holds the probe a breaker lets through, every other call is
+// turned away, and so is a count; and a count that fails says what it passed.
+func TestATokenCountReadsTheBreakerAsACallWouldMeetIt(t *testing.T) {
+	p := &recovering{tallying: tallying{stub{id: "first"}}, counting: make(chan struct{}), release: make(chan struct{})}
+	held := make(chan struct{})
+	slow := &slowFirst{recovering: p, held: held, let: make(chan struct{})}
+	c, err := New(WithProvider(slow), WithProvider(&refusingCount{tallying{stub{id: "second"}}}),
+		WithBreaker(Breaker{Failures: 1, Cooldown: time.Millisecond}), WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "second"}}},
+		))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	_, _ = c.Chat(context.Background(), req())
+	time.Sleep(10 * time.Millisecond)
+	go func() { _, _ = c.Chat(context.Background(), req()) }()
+	<-held
+	_, _, err = c.CountTokens(context.Background(), req())
+	close(slow.let)
+	if e := llm.AsError(err); e == nil || !llm.Diagnostics(e.Diagnostics).Has(llm.PolicyBreakerOpen) {
+		t.Fatalf("err = %v: the first link's probe was in flight, so the second was asked, and its failure says the first was passed", err)
+	}
+}
+
+// slowFirst is a recovering backend whose second call holds its probe until
+// let go.
+type slowFirst struct {
+	*recovering
+	held, let chan struct{}
+}
+
+func (s *slowFirst) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response, error) {
+	if s.failed.Load() {
+		close(s.held)
+		<-s.let
+	}
+	return s.recovering.Complete(ctx, a)
+}
+
+func (s *slowFirst) CountTokens(context.Context, *llm.Attempt) (int, error) { return 42, nil }
+
+// refusingCount counts and fails at it.
+type refusingCount struct{ tallying }
+
+func (r *refusingCount) CountTokens(context.Context, *llm.Attempt) (int, error) {
+	return 0, &llm.Error{Kind: llm.KindUpstream, Status: 500, Sent: true, Message: "broken"}
+}

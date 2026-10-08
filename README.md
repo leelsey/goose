@@ -545,11 +545,13 @@ The point of it is that nothing goes missing between the two ends.
   `llm.Capabilities` is consulted by the router or by the adapter that owns it; none is decoration. A
   vendor verb that is not generation — Gemini puts the verb in the path — is refused rather than
   answered with a completion nobody asked for, or forwarded to `server.passthrough` where one is
-  configured. A token count is the one that is answered: it is asked of the backend the route would
-  send the request to first, as that backend counts, since another vendor's tokeniser gives another
-  number. Claude on its own API and Gemini on its own or on Vertex count; a route whose first link
-  cannot is refused, or forwarded to the passthrough. What did not reach that backend is named as it
-  is beside an answer. A count goose answers is neither billed nor booked; one forwarded to the
+  configured. A token count is the one that is answered: it is asked of the backend a call would be
+  sent to, as that backend counts. A link a call would pass over before sending anything — one that
+  cannot carry the request whole, or behind an open breaker, which is named — is passed over; the
+  link that is asked answers alone, its count or its failure, since another vendor's tokeniser gives
+  another number. Claude on its own API and Gemini on its own or on Vertex count; where the link
+  asked cannot, the count is refused, or forwarded to the passthrough. What did not reach that
+  backend is named as it is beside an answer. A count goose answers is neither billed nor booked; one forwarded to the
   passthrough is booked as any forwarded call is.
 - **A failed call is reported as one.** An upstream that generated something and then failed is not
   served as a 200 with a short answer. What it cost still reaches the client on the usage header,

@@ -1149,10 +1149,13 @@ were left alone.
   longer share it through `mcp.SetVersion`, which is kept for a manager that
   names none and for a client `mcp.Connect` dials on its own.
 - A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
-  and the Gemini wire's `:countTokens`, by the backend the route would send the
-  request to first, in the asking wire's shape, whatever vendor that backend
-  is, with what did not reach that backend named on `X-Goose-Diagnostics` as
-  beside an answer. `goose.Client.CountTokens` and `llm.Counter` do the same
+  and the Gemini wire's `:countTokens`, by the backend a call would be sent
+  to, in the asking wire's shape, whatever vendor that backend is, with what
+  did not reach that backend named on `X-Goose-Diagnostics` as beside an
+  answer. Links a call would pass over before sending are passed over; the one
+  asked answers alone, its count or its failure, and one that cannot count is
+  refused with `cap.no_count`, or forwarded to the passthrough.
+  `goose.Client.CountTokens`, `llm.Counter` and `llm.CapNoCount` do the same
   for an embedder, and a codec answers a count by setting `wire.Options.Count`
   as it decodes and implementing `wire.Counted`.
 - `SIGHUP` serves the configuration file again without closing the listener,

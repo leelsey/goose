@@ -112,7 +112,7 @@ func (s *Server) serveCount(w http.ResponseWriter, r *http.Request, codec wire.C
 	if err != nil {
 		// A count the route's backend cannot give goes where it went before
 		// goose counted at all, where the operator says it should.
-		if e := llm.AsError(err); e.Kind == llm.KindUnsupported && s.opts.Passthrough != "" {
+		if e := llm.AsError(err); e.Code == llm.CapNoCount && s.opts.Passthrough != "" {
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			s.passthrough(w, r)
 			return
