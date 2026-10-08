@@ -5,7 +5,6 @@ package goose
 
 import (
 	"context"
-	"net/http"
 	"slices"
 
 	"github.com/leelsey/goose/llm"
@@ -124,6 +123,5 @@ func refusedUnsent(e *llm.Error) bool {
 	if e.Sent || e.Code == llm.CapNoCount {
 		return false
 	}
-	return slices.Contains([]llm.ErrorKind{llm.KindUnsupported, llm.KindLoss, llm.KindNoRoute}, e.Kind) ||
-		e.Status == http.StatusRequestEntityTooLarge
+	return slices.Contains([]llm.ErrorKind{llm.KindUnsupported, llm.KindLoss, llm.KindNoRoute}, e.Kind)
 }

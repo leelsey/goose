@@ -57,10 +57,12 @@ were left alone.
 - What a backend writes beside a text was dropped without a word, on its own
   wire as on any other: Anthropic's citations, from a document or a search, and
   the annotations OpenAI cites a search's sources with, in Responses and chat
-  completions alike, streamed or not, and from the Claude CLI too. A streamed
-  citation, and any delta goose did not read, went the same way. They now reach a client on the same wire as
-  the backend wrote them, a backend on that wire when a client replays them,
-  and anything else is told by `drop.extra_field` what it did not get. A text
+  completions alike, streamed or not, and from the Claude CLI too, and a
+  streamed citation went the same way. They now reach a client on the same
+  wire as the backend wrote them, a backend on that wire when a client replays
+  them, and anything else is told by `drop.extra_field` what it did not get. A
+  streamed delta of a kind goose does not read is named `drop.unknown_block`
+  rather than dropped without a word. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
   it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway, was

@@ -83,8 +83,7 @@ const (
 	CapSessionElsewhere = "cap.session_elsewhere"
 	CapCeilingRespelt   = "cap.ceiling_respelt"
 	CapCeilingSupplied  = "cap.ceiling_supplied"
-	// CapNoCount is a backend that cannot count tokens, or not a request of
-	// this shape, on a token count.
+	// CapNoCount is a backend that cannot count tokens, on a token count.
 	CapNoCount         = "cap.no_count"
 	CapCacheBreakpoint = "cap.cache_breakpoint_budget"
 	CapCandidatesOne   = "cap.candidates_one"
