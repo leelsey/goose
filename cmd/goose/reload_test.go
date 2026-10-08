@@ -269,8 +269,12 @@ base_url = "`+ollamaNamed(t, "x")+`"
 		t.Fatal(err)
 	}
 	t.Cleanup(g.close)
+	if !g.calls.enter() {
+		t.Fatal("the request was not let in")
+	}
+	defer g.calls.leave()
 	g.calls.drain(0)
-	res, err := g.tools.Call(context.Background(), "models", json.RawMessage(`{}`))
+	res, err := g.tools.Call(g.calls.admit(context.Background()), "models", json.RawMessage(`{}`))
 	if err != nil || res.IsError {
 		t.Fatalf("result = %+v, err = %v: a call already let in was turned away", res, err)
 	}

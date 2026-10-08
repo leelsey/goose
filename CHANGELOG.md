@@ -671,7 +671,8 @@ were left alone.
 - Stopping goose closed the usage ledger and printed the summary while the
   calls it had just cut off were still unwinding, so a stream still running ten
   seconds after SIGTERM, or an `ask` in flight when an MCP client closed the
-  pipe or sent a signal, was billed and never booked. `mcp.Manager.ServeStdio`
+  pipe, sent a signal or left the stream its progress came on, was billed and
+  never booked. `mcp.Manager.ServeStdio`
   now waits for its calls, for a bounded time, and the binary waits up to five
   seconds more for them to book what they spent, and says so on stderr when
   one does not.

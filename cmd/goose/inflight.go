@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,6 +43,32 @@ func (f *inflight) enter() bool {
 	f.open++
 	f.wg.Add(1)
 	return true
+}
+
+// join counts a call that a request this count let in has started. A build
+// being retired lets it finish, as it does the request, and it is counted on
+// its own because it can outlast the request: a streamed tool call goes on
+// unwinding after its client has gone.
+func (f *inflight) join() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	// With nothing else open, a call joins nothing: its request has already
+	// been let go, and drain may be waiting on the group.
+	if f.closing && f.open == 0 {
+		return false
+	}
+	f.open++
+	f.wg.Add(1)
+	return true
+}
+
+type admittedKey struct{}
+
+// admit marks a request as one this count let in, beside any other that did,
+// for join.
+func (f *inflight) admit(ctx context.Context) context.Context {
+	by, _ := ctx.Value(admittedKey{}).([]*inflight)
+	return context.WithValue(ctx, admittedKey{}, append(slices.Clip(by), f))
 }
 
 func (f *inflight) leave() {
@@ -93,7 +120,7 @@ func (f *inflight) handler(next http.Handler) http.Handler {
 			return
 		}
 		defer f.leave()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(f.admit(r.Context())))
 	})
 }
 
@@ -102,10 +129,28 @@ func (f *inflight) tools(list []mcp.Tool) []mcp.Tool {
 	for i, t := range list {
 		call := t.Call
 		t.Call = func(ctx context.Context, args json.RawMessage) (*mcp.Result, error) {
-			if !f.enter() {
-				return nil, errors.New("goose is shutting down")
+			// A call over HTTP is counted wherever its request was, the
+			// process's own count among them, so that a shutdown waits for it
+			// as a reload does.
+			by, _ := ctx.Value(admittedKey{}).([]*inflight)
+			var held []*inflight
+			defer func() {
+				for _, h := range held {
+					h.leave()
+				}
+			}()
+			if !slices.Contains(by, f) {
+				if !f.enter() {
+					return nil, errors.New("goose is shutting down")
+				}
+				held = append(held, f)
 			}
-			defer f.leave()
+			for _, a := range by {
+				if !a.join() {
+					return nil, errors.New("goose is shutting down")
+				}
+				held = append(held, a)
+			}
 			return call(ctx, args)
 		}
 		out[i] = t

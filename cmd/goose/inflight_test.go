@@ -88,6 +88,62 @@ func TestAShutdownWaitsForTheCallsItCutOffToBookWhatTheySpent(t *testing.T) {
 	}
 }
 
+// A tool call over HTTP that streams its progress goes on unwinding once its
+// client has gone. It was sent all the same, so a shutdown waits for it to
+// book its row before the ledger closes.
+func TestAShutdownWaitsForAStreamedToolCallItsClientLeft(t *testing.T) {
+	script, started := slowToLetGo(t)
+	cfg, _, err := load(writeConfig(t, `
+formats = ["openai"]
+[server]
+host = "127.0.0.1"
+port = 11234
+mcp_tools = true
+[[provider]]
+id = "cli"
+kind = "claude"
+base_url = '`+script+`'
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := usage.NewMemory()
+	g, err := assemble(cfg, flags{}, discard(), []usage.Sink{mem}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.close)
+	cur := &current{}
+	cur.gen.Store(g)
+	calls := &inflight{}
+	server := &http.Server{Handler: calls.handler(cur)}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go server.Serve(l)
+
+	ctx, leave := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "POST", "http://"+l.Addr().String()+"/mcp", strings.NewReader(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask","arguments":{"prompt":"hi"},"_meta":{"progressToken":"p"}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	go func() {
+		// The client listens until it leaves.
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+	}()
+	started()
+	leave()
+
+	shutdown(server, calls, 50*time.Millisecond, discard(), nil)
+	if attempts, _ := mem.Stats(); attempts != 1 {
+		t.Fatalf("attempts = %d once shutdown returned: the call was sent and billed, and the ledger would close before its row", attempts)
+	}
+}
+
 func TestGooseMCPBooksTheCallInFlightWhenItIsStopped(t *testing.T) {
 	script, started := slowToLetGo(t)
 	dir := t.TempDir()
