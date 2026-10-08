@@ -473,6 +473,19 @@ func unlistedAnnotations(v *llm.Text) (llm.Diagnostic, bool) {
 	if !ownExtra(v) || !ok {
 		return llm.Diagnostic{}, false
 	}
+	// Given in more than one spelling, they are written once, and the rest
+	// do not travel.
+	spellings := 0
+	for k := range v.Extra {
+		if strings.EqualFold(k, "annotations") {
+			spellings++
+		}
+	}
+	if spellings > 1 {
+		d := drop(llm.DropExtraField, "annotations given in more than one spelling are written once, so the rest did not travel")
+		d.Field = "annotations"
+		return d, true
+	}
 	var list []json.RawMessage
 	if json.Unmarshal(raw, &list) == nil {
 		return llm.Diagnostic{}, false

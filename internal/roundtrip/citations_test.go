@@ -484,3 +484,21 @@ func TestAnnotationsSpelledAnotherWayAreTheAnnotations(t *testing.T) {
 		t.Fatalf("answer %s: the annotations were shadowed by an empty list", body)
 	}
 }
+
+// Annotations given in two spellings are written once, and the other is said
+// not to have travelled.
+func TestAnnotationsGivenTwiceAreNamed(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	}, openairesp.New(openairesp.Options{}))
+	answer(`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"See.","annotations":[` + annotation + `],"Annotations":[` + annotation + `]}]}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	resp, err := srv.Client().Post(srv.URL+"/v1/responses", "application/json", strings.NewReader(`{"model":"m","input":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if !strings.Contains(resp.Header.Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("diagnostics = %q: one spelling went without a word", resp.Header.Get(httpx.DiagnosticsHeader))
+	}
+}
