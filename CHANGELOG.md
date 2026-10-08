@@ -1189,7 +1189,9 @@ were left alone.
   forwarded to the passthrough.
   `goose.Client.CountTokens`, `llm.Counter` and `llm.CapNoCount` do the same
   for an embedder, and a codec answers a count by setting `wire.Options.Count`
-  as it decodes and implementing `wire.Counted`.
+  as it decodes and implementing `wire.Counted`. The Anthropic and Google
+  providers count, through `CountTokens` on each, and the Anthropic and Gemini
+  codecs answer one, through `EncodeCount` on each.
 - `SIGHUP` serves the configuration file again without closing the listener,
   and closes the build it replaced once that build's calls are done; a tool
   server's notification stream, which only waits, is ended so that its client
