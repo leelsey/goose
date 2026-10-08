@@ -447,12 +447,16 @@ func firstPart(req *llm.Request, match func(llm.Part) bool) llm.Part {
 		}
 		return nil
 	}
-	for _, m := range req.Messages {
+	// A system prompt, and the system turns a conversation leads with, which
+	// are sent as it, are not looked in: a backend that takes it as text leaves
+	// what else it holds out and names it, whatever its type.
+	_, msgs := req.SystemAndMessages()
+	for _, m := range msgs {
 		if p := in(m.Content); p != nil {
 			return p
 		}
 	}
-	return in(req.System)
+	return nil
 }
 
 func hasFailedToolResult(req *llm.Request) bool {

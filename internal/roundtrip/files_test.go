@@ -538,6 +538,18 @@ func TestAFileInASystemPromptIsNotSentWhereOnlyTextGoes(t *testing.T) {
 	}
 }
 
+// What a system prompt holds beside its text is left out and named whatever
+// its type, a type the backend reads nowhere else among them.
+func TestASystemPromptsMediaIsLeftOutWhateverItsType(t *testing.T) {
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"developer","content":[{"type":"input_text","text":"be brief"},{"type":"input_file","file_data":"data:audio/mpeg;base64,SUQz"}]},{"role":"user","content":"hi"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropFile) || strings.Contains(*sent, "audio") {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: a recording in the system prompt refused a backend that leaves it out", rec.Code, d, *sent)
+	}
+}
+
 // A document's own breakpoint spends the backend's budget as a turn's does, so
 // one past it is dropped and said rather than sent to be refused with a 400.
 func TestADocumentsBreakpointSpendsTheBudget(t *testing.T) {
