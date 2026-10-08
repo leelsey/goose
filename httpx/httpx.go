@@ -621,8 +621,10 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request) {
 	// The answer is named by this proxy's id; the backend's own, which its
 	// support asks for, goes on a header of its own rather than beside it.
 	// Anthropic names it request-id. One the backend put on that header
-	// itself is not the backend's own id, and does not stand beside it.
-	drop := []string{RequestIDHeader, UpstreamRequestIDHeader}
+	// itself is not the backend's own id, and does not stand beside it; nor
+	// does anything it put on a header goose answers with, which a client
+	// reads as what goose measured or noted.
+	drop := []string{RequestIDHeader, UpstreamRequestIDHeader, UsageHeader, SessionHeader, ProviderHeader, DiagnosticsHeader}
 	for _, name := range []string{RequestIDHeader, "Request-Id"} {
 		if id := resp.Header.Get(name); id != "" {
 			w.Header().Set(UpstreamRequestIDHeader, id)

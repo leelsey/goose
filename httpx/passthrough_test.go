@@ -590,6 +590,8 @@ func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("request-id", "req_011CS")
 		w.Header().Set(UpstreamRequestIDHeader, "spoofed")
+		w.Header().Set(UsageHeader, `{"prompt_tokens":0}`)
+		w.Header().Set(DiagnosticsHeader, "spoofed")
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(up.Close)
@@ -602,5 +604,8 @@ func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
 	defer resp.Body.Close()
 	if got := resp.Header.Values(UpstreamRequestIDHeader); len(got) != 1 || got[0] != "req_011CS" {
 		t.Fatalf("upstream id = %q: the backend's own id, once", got)
+	}
+	if resp.Header.Get(UsageHeader) != "" || resp.Header.Get(DiagnosticsHeader) != "" {
+		t.Fatalf("headers = %v: what a backend put on goose's own headers is not what goose measured or noted", resp.Header)
 	}
 }

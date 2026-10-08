@@ -32,6 +32,10 @@ were left alone.
   was read as the field it spells and passed on beside it as well, so a client
   reading the answer as its own decoder does could take the other value. A
   spelling the decoder read is no longer passed on.
+- A forwarded answer carried whatever the backend put on goose's own
+  `X-Goose-Usage`, `X-Goose-Session`, `X-Goose-Provider` and
+  `X-Goose-Diagnostics` headers, which a client reads as what goose measured
+  or noted. They are no longer forwarded.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request
   that never connected is booked as not sent.
