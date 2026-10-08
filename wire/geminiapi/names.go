@@ -68,6 +68,9 @@ func jsonNames(body []byte) ([]byte, bool) {
 // maxDepth is as deep as the decoder reads a body, past which it refuses one.
 const maxDepth = 10000
 
+// maxName is as long as a field name, quoted, that the scanner reads.
+const maxName = 128
+
 var errNotJSON = errors.New("not JSON")
 
 type respeller struct {
@@ -154,11 +157,13 @@ func (r *respeller) object(depth int, names bool, kindOf func(name string) strin
 		if err != nil {
 			return err
 		}
+		// No field goose knows has a name near this long, so a longer one is
+		// left as written, and so is its value.
 		var name string
-		if json.Unmarshal(raw, &name) != nil {
+		if len(raw) <= maxName && json.Unmarshal(raw, &name) != nil {
 			return errNotJSON
 		}
-		if names {
+		if names && name != "" {
 			if n := jsonName(name); n != name {
 				quoted, _ := json.Marshal(n)
 				r.out = append(r.out[:at], quoted...)

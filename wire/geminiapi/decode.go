@@ -68,13 +68,9 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		opts.Count = true
 		// Counted whole, the request rides inside one of its own, which names
 		// the model the path already does.
-		var wrapped struct {
-			Request map[string]json.RawMessage `json:"generateContentRequest"`
-		}
-		if json.Unmarshal(in.Body, &wrapped) == nil && wrapped.Request != nil {
-			delete(wrapped.Request, "model")
+		if body, ok := wrappedRequest(in.Body); ok {
 			inner := *in
-			inner.Body = mustJSON(wrapped.Request)
+			inner.Body = body
 			in = &inner
 		}
 	default:
@@ -553,4 +549,24 @@ func media(mime string, data []byte) bool {
 		return llm.IsImage(t)
 	}
 	return mime == ""
+}
+
+// wrappedRequest is the request a count carries whole, without the model the
+// path already names. It is written back as it was written: escaped for HTML,
+// a text of angle brackets would grow six times over.
+func wrappedRequest(body []byte) ([]byte, bool) {
+	var wrapped struct {
+		Request map[string]json.RawMessage `json:"generateContentRequest"`
+	}
+	if json.Unmarshal(body, &wrapped) != nil || wrapped.Request == nil {
+		return nil, false
+	}
+	delete(wrapped.Request, "model")
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(wrapped.Request) != nil {
+		return nil, false
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), true
 }

@@ -126,3 +126,19 @@ func TestADeepBodyIsRespeltInTimeItsSizeTakes(t *testing.T) {
 		t.Fatalf("took %v: each name read every other name in its object", time.Since(start))
 	}
 }
+
+// A name far longer than any field goose knows is left as written, and the
+// request a count carries whole is written back unescaped: neither grows a
+// body of angle brackets six times over.
+func TestABodyOfAngleBracketsIsNotGrown(t *testing.T) {
+	brackets := strings.Repeat("<", 1<<20)
+	body := []byte(`{"contents":[{"parts":[{"text":"hi"}],"a_` + brackets + `":1}],"generation_config":{}}`)
+	if out, _ := jsonNames(body); len(out) > len(body) {
+		t.Fatalf("respelt %d bytes into %d", len(body), len(out))
+	}
+	counted := []byte(`{"generateContentRequest":{"model":"models/m","contents":[{"parts":[{"text":"` + brackets + `"}]}]}}`)
+	out, ok := wrappedRequest(counted)
+	if !ok || len(out) > len(counted) || strings.Contains(string(out), `\u003c`) || strings.Contains(string(out), `"model"`) {
+		t.Fatalf("unwrapped %d bytes into %d (ok = %v)", len(counted), len(out), ok)
+	}
+}
