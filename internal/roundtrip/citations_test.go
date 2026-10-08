@@ -641,3 +641,25 @@ func TestWhatBesideATextFlattenedIsNamed(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s: a system text kept whole was said to lose what it kept", rec.Code, d, *sent)
 	}
 }
+
+// What a chat client's text part says beside its text, a breakpoint a gateway
+// reads or annotations replayed on history, goes to no backend, and is said.
+func TestWhatAChatTextPartSaysBesideItsTextIsNamed(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	for _, part := range []string{
+		`{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}`,
+		`{"type":"output_text","text":"See.","annotations":[` + annotation + `]}`,
+	} {
+		rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+			`{"model":"m","messages":[{"role":"user","content":[`+part+`]},{"role":"user","content":"more"}]}`)
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
+			t.Fatalf("%s: status = %d, diagnostics %q, sent %s: what the part said beside its text went without a word", part, rec.Code, d, *sent)
+		}
+	}
+	rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: a part with nothing beside its text was said to lose something", d)
+	}
+}

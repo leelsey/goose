@@ -434,6 +434,7 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "content: %v", err)
 	}
 	var parts []llm.Part
+	var beside map[string]json.RawMessage
 	for _, item := range items {
 		var kind string
 		_ = jsonField(item, "type", &kind)
@@ -443,6 +444,12 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 			_ = jsonField(item, "text", &s)
 			if s != "" {
 				parts = append(parts, &llm.Text{Text: s})
+			}
+			for k, v := range wirecore.Carried(item, "type", "text") {
+				if beside == nil {
+					beside = map[string]json.RawMessage{}
+				}
+				beside[k] = v
 			}
 		case "refusal":
 			var s string
@@ -498,6 +505,13 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 				Detail: "content block carried verbatim; a provider that cannot take it will say so",
 			})
 		}
+	}
+	if len(beside) > 0 {
+		diags = append(diags, llm.Diagnostic{
+			Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageDecode,
+			Severity: llm.SeverityInfo, Format: Name, Field: llm.ExtraFields(beside),
+			Detail: "what a text part says beside its text, such as a breakpoint or annotations, is taken back by no backend, so the text went without it",
+		})
 	}
 	return parts, diags, nil
 }

@@ -88,7 +88,8 @@ were left alone.
   wire as the backend wrote them, a backend on that wire when a client replays
   them, Anthropic's and the Responses API's both, and anything else is told by
   `drop.extra_field` what it did not get, a chat client's replayed history
-  among them, whose fields beside what goose reads no backend takes back, and
+  among them, whose fields beside what goose reads, on a message or beside a
+  text part's text, no backend takes back, and
   a text sent where a backend takes its words alone, as the Responses API's
   instructions and a tool's output are. Texts written as one, as a streamed
   message's parts are, keep one value of a field each wrote beside it, and
