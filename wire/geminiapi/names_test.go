@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire"
 )
@@ -56,15 +58,52 @@ func TestARequestSpelledWithProtoNamesIsReadAsItsJSONSpelling(t *testing.T) {
 	}
 }
 
-// A field written both ways is read by its JSON spelling, and the other is not
-// respelt onto it; a body with nothing to respell is left as it came.
-func TestAFieldSpelledBothWaysIsNotRespeltOntoTheOther(t *testing.T) {
-	body := []byte(`{"generationConfig":{"maxOutputTokens":3},"generation_config":{"max_output_tokens":9},"contents":[{"parts":[{"text":"a_b"}]}]}`)
-	if out, changed := jsonNames(body); changed || string(out) != string(body) {
-		t.Fatalf("respelt %s: the second spelling was put in place of the first", out)
+// A field written both ways is read by the later spelling, as one written
+// twice is; a body with nothing to respell is left as it came.
+func TestAFieldSpelledBothWaysIsReadByTheLater(t *testing.T) {
+	body := `{"generationConfig":{"maxOutputTokens":3},"generation_config":{"max_output_tokens":9},"contents":[{"parts":[{"text":"a_b"}]}]}`
+	r, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil || r.MaxOutputTokens == nil || *r.MaxOutputTokens != 9 {
+		t.Fatalf("request = %+v (%v): the later spelling was not the one read", r, err)
 	}
 	plain := []byte(`{"contents":[{"parts":[{"text":"no underscore"}]}]}`)
 	if out, changed := jsonNames(plain); changed || &out[0] != &plain[0] {
 		t.Fatalf("respelt %s: a body with nothing to respell was copied", out)
+	}
+}
+
+// A name spelled with an escaped underscore is a proto name as well, and what
+// is respelt keeps everything else as it was written, spacing and escapes.
+func TestARespeltBodyKeepsWhatItDoesNotRespell(t *testing.T) {
+	body := []byte(`{"contents":[{"parts":[{"inline\u005fdata":{"mime_type":"image/png","data":"iVBORw0KGgo="}},` +
+		`{"function_call":{"name":"f","args":{ "user_id" : "a\u00e9b" }}}]}]}`)
+	out, changed := jsonNames(body)
+	want := `{"contents":[{"parts":[{"inlineData":{"mimeType":"image/png","data":"iVBORw0KGgo="}},` +
+		`{"functionCall":{"name":"f","args":{ "user_id" : "a\u00e9b" }}}]}]}`
+	if !changed || string(out) != want {
+		t.Fatalf("respelt %s", out)
+	}
+	escaped := []byte(`{"contents":[{"parts":[{"inline\u005fdata":{"mime\u005ftype":"image/png","data":"x"}}]}]}`)
+	if out, _ := jsonNames(escaped); string(out) != `{"contents":[{"parts":[{"inlineData":{"mimeType":"image/png","data":"x"}}]}]}` {
+		t.Fatalf("respelt %s: names spelled only with escaped underscores were left", out)
+	}
+	if out, changed := jsonNames([]byte(`{"contents":[{"parts":[{"text":"a_b"}]}`)); changed || string(out) != `{"contents":[{"parts":[{"text":"a_b"}]}` {
+		t.Fatalf("respelt %s: a body that is not JSON was changed", out)
+	}
+}
+
+// A body nested as deep as the decoder reads one is respelt in time its size
+// takes, not its size again for every level.
+func TestADeepBodyIsRespeltInTimeItsSizeTakes(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	const depth = 9000
+	schema := strings.Repeat(`{"items":`, depth) + `{"type":"STRING"}` + strings.Repeat(`}`, depth)
+	body := []byte(`{"contents":[{"parts":[{"text":"snake_case"}]}],"tools":[{"function_declarations":[{"name":"f","parameters":` + schema + `}]}]}`)
+	start := time.Now()
+	out, changed := jsonNames(body)
+	if took := time.Since(start); took > time.Second || !changed || !json.Valid(out) {
+		t.Fatalf("took %v: each level read the levels below it again", took)
 	}
 }

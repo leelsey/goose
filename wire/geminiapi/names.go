@@ -6,6 +6,7 @@ package geminiapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"unicode"
 )
@@ -13,8 +14,9 @@ import (
 // Gemini's API reads a field by its proto name as well as by its JSON one,
 // generation_config as generationConfig, and its own documentation writes a
 // request both ways. jsonNames spells the JSON way every field whose place in
-// a request goose knows, so that what reads the request reads one spelling;
-// what a client wrote inside a value that is its own, such as a call's
+// a request goose knows, so that what reads the request reads one spelling,
+// and the later of two spellings is the one read, as it is of one spelled
+// twice; what a client wrote inside a value that is its own, such as a call's
 // arguments or a schema's property names, is left as it was written.
 
 // shapes names, for each kind of object a request holds, the fields that hold
@@ -44,118 +46,202 @@ var shapes = map[string]map[string]string{
 }
 
 // jsonNames is body with every field it knows the place of spelled the JSON
-// way, and says whether any was spelled otherwise.
+// way, and says whether any was spelled otherwise. The body is read once,
+// byte by byte, and copied as written but for the names respelt: a value is
+// not read again for each object it sits in. A body that is not JSON is left
+// as it came, for the decoder to refuse.
 func jsonNames(body []byte) ([]byte, bool) {
-	if bytes.IndexByte(body, '_') < 0 {
+	if bytes.IndexByte(body, '_') < 0 && !bytes.Contains(body, []byte(`\u005`)) {
 		return body, false
 	}
-	return respell(body, "request")
-}
-
-// respell spells the fields of raw, a value of the kind named, the JSON way,
-// and says whether any was spelled otherwise. A value that is not what its
-// kind says is left as it is, for the decoder to refuse or read as it would.
-func respell(raw json.RawMessage, kind string) (json.RawMessage, bool) {
-	switch {
-	case strings.HasSuffix(kind, "[]"):
-		var list []json.RawMessage
-		if json.Unmarshal(raw, &list) != nil {
-			return raw, false
-		}
-		changed := false
-		for i, v := range list {
-			var c bool
-			list[i], c = respell(v, strings.TrimSuffix(kind, "[]"))
-			changed = changed || c
-		}
-		if !changed {
-			return raw, false
-		}
-		var b bytes.Buffer
-		b.WriteByte('[')
-		for i, v := range list {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			b.Write(v)
-		}
-		b.WriteByte(']')
-		return b.Bytes(), true
-	case strings.HasSuffix(kind, "{}"):
-		return respellObject(raw, func(string) string { return strings.TrimSuffix(kind, "{}") }, false)
+	r := respeller{in: body, out: make([]byte, 0, len(body))}
+	if err := r.value("request", 0); err != nil || !r.changed {
+		return body, false
 	}
-	fields := shapes[kind]
-	return respellObject(raw, func(name string) string { return fields[name] }, true)
-}
-
-type entry struct {
-	key   string
-	value json.RawMessage
-}
-
-// respellObject respells an object's values by the kind of each, and its keys
-// too where they are field names, keeping them in the order written: where
-// one field is spelled twice, the later spelling is the one read.
-func respellObject(raw json.RawMessage, kindOf func(name string) string, names bool) (json.RawMessage, bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return raw, false
+	r.space()
+	if r.i != len(r.in) {
+		return body, false
 	}
-	var entries []entry
-	for dec.More() {
-		tok, err := dec.Token()
+	return r.out, true
+}
+
+// maxDepth is as deep as the decoder reads a body, past which it refuses one.
+const maxDepth = 10000
+
+var errNotJSON = errors.New("not JSON")
+
+type respeller struct {
+	in      []byte
+	i       int
+	out     []byte
+	changed bool
+}
+
+// space copies the white space before what comes next.
+func (r *respeller) space() {
+	for r.i < len(r.in) {
+		switch r.in[r.i] {
+		case ' ', '\t', '\n', '\r':
+			r.out = append(r.out, r.in[r.i])
+			r.i++
+		default:
+			return
+		}
+	}
+}
+
+// value copies one value of the kind named: an object of a kind respells its
+// field names and reads each field's value by the kind shapes give it, a
+// list of a kind reads each item so, and any other value, or one of a kind
+// it is not, is copied as written.
+func (r *respeller) value(kind string, depth int) error {
+	if depth > maxDepth {
+		return errNotJSON
+	}
+	r.space()
+	if r.i >= len(r.in) {
+		return errNotJSON
+	}
+	switch c := r.in[r.i]; {
+	case c == '{':
+		switch {
+		case strings.HasSuffix(kind, "{}"):
+			return r.object(depth, false, func(string) string { return strings.TrimSuffix(kind, "{}") })
+		case kind != "" && !strings.HasSuffix(kind, "[]"):
+			fields := shapes[kind]
+			return r.object(depth, true, func(name string) string { return fields[name] })
+		}
+		return r.object(depth, false, func(string) string { return "" })
+	case c == '[':
+		item := ""
+		if strings.HasSuffix(kind, "[]") {
+			item = strings.TrimSuffix(kind, "[]")
+		}
+		return r.list(item, depth)
+	case c == '"':
+		_, err := r.str()
+		return err
+	default:
+		start := r.i
+		for r.i < len(r.in) && !strings.ContainsRune(" \t\n\r,]}", rune(r.in[r.i])) {
+			r.i++
+		}
+		if r.i == start {
+			return errNotJSON
+		}
+		r.out = append(r.out, r.in[start:r.i]...)
+		return nil
+	}
+}
+
+// object copies an object, respelling its keys where they are field names.
+func (r *respeller) object(depth int, names bool, kindOf func(name string) string) error {
+	r.out = append(r.out, '{')
+	r.i++
+	r.space()
+	if r.i < len(r.in) && r.in[r.i] == '}' {
+		r.out = append(r.out, '}')
+		r.i++
+		return nil
+	}
+	for {
+		r.space()
+		if r.i >= len(r.in) || r.in[r.i] != '"' {
+			return errNotJSON
+		}
+		at := len(r.out)
+		raw, err := r.str()
 		if err != nil {
-			return raw, false
+			return err
 		}
-		key, _ := tok.(string)
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return raw, false
+		var name string
+		if json.Unmarshal(raw, &name) != nil {
+			return errNotJSON
 		}
-		entries = append(entries, entry{key, v})
-	}
-	changed := false
-	for i, e := range entries {
-		name := e.key
 		if names {
-			if n := jsonName(e.key); n != e.key && !spelled(entries, n) {
-				name, changed = n, true
+			if n := jsonName(name); n != name {
+				quoted, _ := json.Marshal(n)
+				r.out = append(r.out[:at], quoted...)
+				name, r.changed = n, true
 			}
 		}
-		if kind := kindOf(name); kind != "" {
-			var c bool
-			entries[i].value, c = respell(e.value, kind)
-			changed = changed || c
+		r.space()
+		if r.i >= len(r.in) || r.in[r.i] != ':' {
+			return errNotJSON
 		}
-		entries[i].key = name
-	}
-	if !changed {
-		return raw, false
-	}
-	var b bytes.Buffer
-	b.WriteByte('{')
-	for i, e := range entries {
-		if i > 0 {
-			b.WriteByte(',')
+		r.out = append(r.out, ':')
+		r.i++
+		if err := r.value(kindOf(name), depth+1); err != nil {
+			return err
 		}
-		k, _ := json.Marshal(e.key)
-		b.Write(k)
-		b.WriteByte(':')
-		b.Write(e.value)
+		r.space()
+		if r.i >= len(r.in) {
+			return errNotJSON
+		}
+		switch r.in[r.i] {
+		case ',':
+			r.out = append(r.out, ',')
+			r.i++
+		case '}':
+			r.out = append(r.out, '}')
+			r.i++
+			return nil
+		default:
+			return errNotJSON
+		}
 	}
-	b.WriteByte('}')
-	return b.Bytes(), true
 }
 
-// spelled says the object already spells name, in any case, so a spelling
-// respelt to it would be read in its place or beside it.
-func spelled(entries []entry, name string) bool {
-	for _, e := range entries {
-		if strings.EqualFold(e.key, name) {
-			return true
+// list copies a list, reading each item as the kind named.
+func (r *respeller) list(item string, depth int) error {
+	r.out = append(r.out, '[')
+	r.i++
+	r.space()
+	if r.i < len(r.in) && r.in[r.i] == ']' {
+		r.out = append(r.out, ']')
+		r.i++
+		return nil
+	}
+	for {
+		if err := r.value(item, depth+1); err != nil {
+			return err
+		}
+		r.space()
+		if r.i >= len(r.in) {
+			return errNotJSON
+		}
+		switch r.in[r.i] {
+		case ',':
+			r.out = append(r.out, ',')
+			r.i++
+		case ']':
+			r.out = append(r.out, ']')
+			r.i++
+			return nil
+		default:
+			return errNotJSON
 		}
 	}
-	return false
+}
+
+// str copies a string and returns it as written, quotes and all.
+func (r *respeller) str() ([]byte, error) {
+	start := r.i
+	r.i++
+	for r.i < len(r.in) {
+		switch r.in[r.i] {
+		case '\\':
+			r.i += 2
+		case '"':
+			r.i++
+			raw := r.in[start:r.i]
+			r.out = append(r.out, raw...)
+			return raw, nil
+		default:
+			r.i++
+		}
+	}
+	return nil, errNotJSON
 }
 
 // jsonName is a proto field name as its JSON name spells it: each letter after
