@@ -373,6 +373,7 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 	}{
 		{"a search between", between(`{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}}`), false},
 		{"a reasoning item between", between(`{"type":"reasoning","id":"rs_1","summary":[]}`), false},
+		{"a generated image between", between(`{"type":"image_generation_call","id":"ig_1","status":"completed","result":"iVBORw0KGgo="}`), false},
 		{"a failed image between", between(`{"type":"image_generation_call","id":"ig_1","status":"failed","result":null}`), true},
 		{"an empty reasoning item between", between(`{"type":"reasoning","summary":[]}`), true},
 		{"two parts of one message", message("msg_1", "Alpha", "Bravo"), true},

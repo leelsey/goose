@@ -376,3 +376,18 @@ func TestWhatAGeminiPartSaysOfItsFileTravels(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q: what the part said of its image went without a word", rec.Code, d)
 	}
 }
+
+// What a Gemini backend says of a file in its answer reaches a Gemini client
+// with it, which a strict caller takes as nothing lost.
+func TestWhatAGeminiAnswerSaysOfAFileReachesAGeminiClient(t *testing.T) {
+	pdf := base64.StdEncoding.EncodeToString(pdfBytes)
+	up, _ := recorder(t, `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"application/pdf","data":"`+pdf+`"},"partMetadata":{"page":"1"}}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"a page"}]}]}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"partMetadata":{"page":"1"}`) {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+}
