@@ -27,12 +27,14 @@ func TestPrecheckRefusesWhatTheBinaryIsNeverRunFor(t *testing.T) {
 		what string
 		a    *llm.Attempt
 		lost string
+		kind llm.ErrorKind
 	}{
-		{"a model that reads as a flag", flag, ""},
-		{"a request with no prompt left", attempt(silent()), llm.DropMessage},
+		{"a model that reads as a flag", flag, "", llm.KindInvalidRequest},
+		// One link left nothing to send may be the next's to carry.
+		{"a request with no prompt left", attempt(silent()), llm.DropMessage, llm.KindUnsupported},
 	} {
 		diags, err := p.Precheck(tc.a)
-		if e := llm.AsError(err); e == nil || e.Kind != llm.KindInvalidRequest || e.Sent {
+		if e := llm.AsError(err); e == nil || e.Kind != tc.kind || e.Sent {
 			t.Fatalf("%s: err = %v", tc.what, err)
 		}
 		if tc.lost != "" && !diags.Has(tc.lost) {
@@ -51,7 +53,7 @@ func TestARefusalSaysWhatTheRequestLostOnTheWay(t *testing.T) {
 	var noted llm.Diagnostics
 	a := attempt(silent())
 	a.Recorder = &noted
-	if _, err := p.Stream(context.Background(), a); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindInvalidRequest {
+	if _, err := p.Stream(context.Background(), a); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindUnsupported {
 		t.Fatalf("err = %v", err)
 	}
 	if !noted.Has(llm.DropMessage) {

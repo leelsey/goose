@@ -171,7 +171,7 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 	}
 	diags = append(diags, d...)
 	if len(turns) == 0 {
-		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "no messages survived translation")
+		return nil, diags, llm.Errorf(llm.KindUnsupported, "no messages survived translation")
 	}
 	body["messages"] = turns
 

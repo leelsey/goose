@@ -144,14 +144,14 @@ func TestARequestTheProviderRefusesOutrightNeverQueues(t *testing.T) {
 	empty := &llm.Request{Model: "m", Messages: []llm.Message{
 		{Role: llm.RoleUser, Content: []llm.Part{&llm.Thinking{Text: "nothing to say"}}},
 	}}
-	for _, r := range []*llm.Request{flag, empty} {
+	for r, kind := range map[*llm.Request]llm.ErrorKind{flag: llm.KindInvalidRequest, empty: llm.KindUnsupported} {
 		for _, stream := range []bool{false, true} {
 			if stream {
 				_, err = c.Stream(context.Background(), r)
 			} else {
 				_, err = c.Chat(context.Background(), r)
 			}
-			if e := llm.AsError(err); e == nil || e.Kind != llm.KindInvalidRequest || e.Sent {
+			if e := llm.AsError(err); e == nil || e.Kind != kind || e.Sent {
 				t.Fatalf("model %q, stream %v: err = %v: a request the binary is never run for waited for a slot instead",
 					r.Model, stream, err)
 			}

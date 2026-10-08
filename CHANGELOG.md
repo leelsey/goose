@@ -108,6 +108,10 @@ were left alone.
 - An image sent to an OpenAI backend on the Responses API lost the `detail`
   it was given, how closely it was to be looked at, which chat completions
   already carried. It now travels on both.
+- A request that left a link nothing to send, as one holding only a file
+  another vendor's backend keeps does, ended the chain there as malformed,
+  though a later link could have carried it. That link is now passed over,
+  and the request refused as unsupported only where no link can carry it.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed

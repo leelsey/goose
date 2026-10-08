@@ -165,7 +165,7 @@ func systemFolded(id string) llm.Diagnostic {
 // another flag is up to each binary's own parser.
 func refused(prompt, model string) error {
 	if prompt == "" {
-		return llm.Errorf(llm.KindInvalidRequest, "no prompt survived translation")
+		return llm.Errorf(llm.KindUnsupported, "no prompt survived translation")
 	}
 	if strings.HasPrefix(model, "-") {
 		return llm.Errorf(llm.KindInvalidRequest, "a model name cannot begin with a dash")

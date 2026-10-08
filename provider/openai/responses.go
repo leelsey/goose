@@ -33,7 +33,7 @@ func (p *Provider) responsesBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagn
 	input, d := responsesInput(msgs, p.ID(), p.Capabilities().Takes(openairesp.Name))
 	diags = append(diags, d...)
 	if len(input) == 0 && body["instructions"] == nil {
-		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "no input survived translation")
+		return nil, diags, llm.Errorf(llm.KindUnsupported, "no input survived translation")
 	}
 	body["input"] = input
 

@@ -260,7 +260,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 		contents = append(contents, map[string]any{"role": role, "parts": parts})
 	}
 	if len(contents) == 0 {
-		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "no contents survived translation")
+		return nil, diags, llm.Errorf(llm.KindUnsupported, "no contents survived translation")
 	}
 	if placeheld > 0 {
 		diags = append(diags, llm.Diagnostic{

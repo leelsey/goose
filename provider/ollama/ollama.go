@@ -222,7 +222,7 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 		msgs = append(msgs, entry)
 	}
 	if len(msgs) == 0 {
-		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "no messages survived translation")
+		return nil, diags, llm.Errorf(llm.KindUnsupported, "no messages survived translation")
 	}
 	body["messages"] = msgs
 

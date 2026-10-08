@@ -811,3 +811,22 @@ func TestANullSchemaGoesAsAnEmptyOneEverywhere(t *testing.T) {
 		}
 	}
 }
+
+// A request that leaves a link nothing to send, as one holding only a file
+// another vendor keeps does, is that link's to pass over, and the next, which
+// reads it, answers.
+func TestARequestOneLinkCanSendNothingOfGoesToTheNext(t *testing.T) {
+	gup, gsent := recorder(t, geminiAnswer)
+	cup, csent := recorder(t, claudeAnswer)
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithProvider(cp), goose.WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "gemini"}, {Provider: "claude"}}}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}`)))
+	if rec.Code != http.StatusOK || *gsent != "" || !strings.Contains(*csent, "file_1") {
+		t.Fatalf("status = %d %s, gemini sent %q: the link that read the file was never asked", rec.Code, rec.Body, *gsent)
+	}
+}
