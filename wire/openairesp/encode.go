@@ -241,6 +241,9 @@ func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.
 		case *llm.Text:
 			// A part carrying nothing but a signature has nothing for a message
 			// to hold, and the stream leaves it out too.
+			if d, lost := unlistedAnnotations(v); lost {
+				diags = append(diags, d)
+			}
 			if v.Text == "" && !ownExtra(v) {
 				continue
 			}
@@ -428,9 +431,13 @@ func outputText(v *llm.Text) contentPart {
 		return part
 	}
 	for k, raw := range v.Extra {
-		var list []json.RawMessage
-		if k == "annotations" && json.Unmarshal(raw, &list) == nil {
-			part.Annotations = list
+		if k == "annotations" {
+			// Not a list, they are no annotations this wire can write, and
+			// unlistedAnnotations says so.
+			var list []json.RawMessage
+			if json.Unmarshal(raw, &list) == nil {
+				part.Annotations = list
+			}
 			continue
 		}
 		if part.extra == nil {
@@ -439,4 +446,20 @@ func outputText(v *llm.Text) contentPart {
 		part.extra[k] = raw
 	}
 	return part
+}
+
+// unlistedAnnotations is a loss where this wire's own annotations beside a text
+// are not a list, since the field holds nothing else.
+func unlistedAnnotations(v *llm.Text) (llm.Diagnostic, bool) {
+	raw, ok := v.Extra["annotations"]
+	if !ownExtra(v) || !ok {
+		return llm.Diagnostic{}, false
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) == nil {
+		return llm.Diagnostic{}, false
+	}
+	d := drop(llm.DropExtraField, "annotations that are not a list have no field on this wire")
+	d.Field = "annotations"
+	return d, true
 }

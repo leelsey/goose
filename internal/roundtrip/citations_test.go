@@ -337,3 +337,69 @@ func TestAnnotationsOfALaterStreamedMessageAreNamed(t *testing.T) {
 		t.Fatalf("diagnostics = %+v: only the second message's annotations are misplaced, and they are said to be", s.Diagnostics())
 	}
 }
+
+// An item between two messages ends the first on the Responses wire, so the
+// second's annotations point at its own text and nothing is lost; text that is
+// streamed after other text in one run is what misplaces them.
+func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
+	message := func(id string, parts ...string) []string {
+		var content []string
+		for i, text := range parts {
+			c := `{"type":"output_text","text":"` + text + `"}`
+			if i == len(parts)-1 {
+				c = `{"type":"output_text","text":"` + text + `","annotations":[` + annotation + `]}`
+			}
+			content = append(content, c)
+		}
+		events := []string{"event: response.output_item.added\ndata: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"` + id + `","role":"assistant","status":"in_progress","content":[]}}` + "\n\n"}
+		for i, text := range parts {
+			events = append(events, "event: response.output_text.delta\ndata: "+`{"type":"response.output_text.delta","item_id":"`+id+`","output_index":0,"content_index":`+string(rune('0'+i))+`,"delta":"`+text+`"}`+"\n\n")
+		}
+		return append(events, "event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"`+id+`","role":"assistant","status":"completed","content":[`+strings.Join(content, ",")+`]}}`+"\n\n")
+	}
+	between := map[string]string{
+		"search":    `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}}`,
+		"reasoning": `{"type":"reasoning","id":"rs_1","summary":[]}`,
+	}
+	for _, c := range []struct {
+		name      string
+		events    []string
+		misplaced bool
+	}{
+		{"a search between", append(append(message("msg_1", "Alpha"), "event: response.output_item.added\ndata: "+`{"type":"response.output_item.added","output_index":1,"item":`+between["search"]+`}`+"\n\n"), message("msg_2", "Bravo")...), false},
+		{"a reasoning item between", append(append(message("msg_1", "Alpha"), "event: response.output_item.added\ndata: "+`{"type":"response.output_item.added","output_index":1,"item":`+between["reasoning"]+`}`+"\n\n"), message("msg_2", "Bravo")...), false},
+		{"two parts of one message", message("msg_1", "Alpha", "Bravo"), true},
+		{"one message alone", message("msg_1", "Alpha"), false},
+	} {
+		backend, emit := sseBackend(t, "text/event-stream")
+		events := append([]string{"event: response.created\ndata: " + `{"type":"response.created","response":{"id":"resp_1","model":"m","status":"in_progress"}}` + "\n\n"}, c.events...)
+		emit(append(events, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n"))
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		gc, _ := goose.New(goose.WithProvider(p), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+		s, _ := httpx.New(gc, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"m","input":"hi","stream":true}`)))
+		failed := strings.Contains(rec.Body.String(), "response.failed")
+		if failed != c.misplaced {
+			t.Fatalf("%s: refused = %v, want %v:\n%s", c.name, failed, c.misplaced, rec.Body)
+		}
+	}
+}
+
+// Annotations that are not a list are no annotations the Responses wire can
+// write, and are said to be lost rather than written as an empty list.
+func TestAnnotationsThatAreNotAListAreNamed(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	}, openairesp.New(openairesp.Options{}))
+	answer(`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"See.","annotations":` + annotation + `}]}],"usage":{"input_tokens":1,"output_tokens":1}}`)
+	resp, err := srv.Client().Post(srv.URL+"/v1/responses", "application/json", strings.NewReader(`{"model":"m","input":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if !strings.Contains(resp.Header.Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("diagnostics = %q: the annotations went without a word", resp.Header.Get(httpx.DiagnosticsHeader))
+	}
+}

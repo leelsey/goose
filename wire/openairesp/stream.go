@@ -243,6 +243,11 @@ func (s *streamer) notePart(p llm.Part) {
 	if d, lost := wirecore.ExtraLost([]llm.Part{p}, Name); lost {
 		s.diags = append(s.diags, d)
 	}
+	if t, ok := p.(*llm.Text); ok {
+		if d, lost := unlistedAnnotations(t); lost {
+			s.diags = append(s.diags, d)
+		}
+	}
 	switch v := p.(type) {
 	case *llm.Thinking:
 		if len(v.Redacted) > 0 {

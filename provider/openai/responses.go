@@ -603,16 +603,26 @@ type responsesParser struct {
 	// summarised is the reasoning item whose summary has streamed, so its
 	// closing item adds nothing unless it brings a signature.
 	summarised string
-	// spoken says a message item before this one has already streamed text.
-	spoken bool
+	// run is how much output text has streamed since the last item that
+	// ends a message on this wire, which is any item but a message or a
+	// function call: text streamed in the same run is written as one.
+	run int
 }
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	var text, refusal string
 	var extra map[string]json.RawMessage
+	// An annotation points into its own part's text. Streamed, that text is
+	// written after whatever the run already holds, so an annotation on a
+	// part that does not begin the run points at the wrong words.
+	start := r.run - r.textSent
+	misplaced := false
 	for _, c := range it.Content {
 		switch c.Type {
 		case "output_text", "text":
+			if _, cites := c.extra["annotations"]; cites && start+len(text) > 0 {
+				misplaced = true
+			}
 			text += c.Text
 			if len(c.extra) > 0 {
 				extra = wirecore.GatherExtra(extra, c.extra)
@@ -637,23 +647,19 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	if len(refusal) > r.refusalSent {
 		parts = append(parts, &llm.Refusal{Text: refusal[r.refusalSent:]})
 	}
+	r.run += max(len(text)-r.textSent, 0)
 	r.textSent, r.refusalSent = len(text), len(refusal)
 	if len(parts) == 0 {
-		r.spoken = r.spoken || text != ""
 		return nil
 	}
 	f := &llm.Frame{Delta: parts}
-	// A stream carries one message's text after another's as one text, and
-	// an annotation points into its own message's: read against the two, it
-	// points at the wrong words.
-	if _, cites := extra["annotations"]; cites && r.spoken {
+	if misplaced {
 		f.Diagnostics = llm.Diagnostics{{
 			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageResponse,
 			Severity: llm.SeverityLoss, Provider: r.provider, Field: "annotations",
-			Detail: "a message's annotations point into its own text, and streamed after another message's they are read against both",
+			Detail: "an annotation points into its own part's text, and streamed after other text in the same run it is read against both",
 		}}
 	}
-	r.spoken = r.spoken || text != ""
 	return f
 }
 
@@ -730,6 +736,7 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 			}, nil
 		case "response.output_text.delta":
 			r.textSent += len(env.Delta)
+			r.run += len(env.Delta)
 			return &llm.Frame{Delta: []llm.Part{&llm.Text{Text: env.Delta}}}, nil
 		case "response.refusal.delta":
 			r.refusalSent += len(env.Delta)
@@ -740,6 +747,9 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 		case "response.output_item.added":
 			if env.Item != nil && env.Item.Type == "message" {
 				r.textSent, r.refusalSent = 0, 0
+			}
+			if env.Item != nil && env.Item.Type != "message" && env.Item.Type != "function_call" {
+				r.run = 0
 			}
 			if env.Item != nil && env.Item.Type == "function_call" {
 				idx := r.toolIdx
