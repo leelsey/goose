@@ -95,7 +95,8 @@ were left alone.
   after it. It now stops once its calls have had their time to settle.
 - `goose mcp` hung up on, as it is when the terminal its client runs in
   closes, was killed on the spot, before it booked a call already billed or
-  stopped its tool servers. A hang-up now stops it as a stop does.
+  stopped its tool servers. A hang-up now stops it as a stop does, unless it
+  was started to ignore one, as nohup starts it.
 - A copilot binary relaying the Anthropic API's framing had a turn's thinking
   and the tools it called dropped without a word, so a turn that said it
   stopped for a tool handed over no call; a turn opened with the message the
