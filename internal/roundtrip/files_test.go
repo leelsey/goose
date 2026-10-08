@@ -420,3 +420,18 @@ func TestAnImageDrawnWhileThinkingStaysAThought(t *testing.T) {
 		t.Fatalf("diagnostics %q: the text beside an image went without a word", d)
 	}
 }
+
+// What a streamed Gemini answer lost on decoding is said as it is on an
+// unstreamed one, so a strict caller does not take it.
+func TestAStreamedGeminiAnswerSaysWhatItLost(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{"data: " + `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"},"mediaResolution":{"level":"MEDIA_RESOLUTION_HIGH"}}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}` + "\n\n"})
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:streamGenerateContent?alt=sse", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"draw"}]}]}`)))
+	if strings.Contains(rec.Body.String(), `"inlineData"`) && !strings.Contains(rec.Body.String(), "error") {
+		t.Fatalf("status = %d: %s: a strict caller was handed what lost a field without a word", rec.Code, rec.Body)
+	}
+}

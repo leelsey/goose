@@ -641,7 +641,7 @@ func (g *parser) next() (*llm.Frame, error) {
 		var frames []*llm.Frame
 		for _, c := range out.Candidates {
 			idx := c.Index
-			parts, _, err := geminiapi.DecodeParts(c.Content.Parts)
+			parts, decoded, err := geminiapi.DecodeParts(c.Content.Parts)
 			if err != nil {
 				return nil, err
 			}
@@ -650,7 +650,7 @@ func (g *parser) next() (*llm.Frame, error) {
 			frames = append(frames, &llm.Frame{
 				ID: out.ResponseID, Model: out.ModelVersion, Choice: &idx, Delta: parts,
 				Stop:        decodeFinish(c.FinishReason, called),
-				Diagnostics: g.beside.Note(c.raw, candidateKnown, "candidate", g.attempt),
+				Diagnostics: append(decoded, g.beside.Note(c.raw, candidateKnown, "candidate", g.attempt)...),
 			})
 		}
 		if len(frames) == 0 {
