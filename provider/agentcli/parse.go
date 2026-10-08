@@ -23,7 +23,10 @@ type state struct {
 	finished bool
 	// failed says the binary said the run failed, after which no stop is
 	// made up for it: it did not end as one that stopped does.
-	failed      bool
+	failed bool
+	// framed says a turn framed as Anthropic's began and has not said it
+	// ended, so the run's end makes up no stop for it: it was cut short.
+	framed      bool
 	turnOpen    bool
 	streamed    bool
 	msg         string
@@ -52,7 +55,7 @@ func (st *state) toolFrame(id, name string, args json.RawMessage) []*llm.Frame {
 }
 
 func (st *state) ending() llm.StopReason {
-	if st.finished || st.failed {
+	if st.finished || st.failed || st.framed {
 		return llm.StopNone
 	}
 	st.finished = true

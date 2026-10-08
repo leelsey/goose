@@ -259,7 +259,7 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		// Framed as Anthropic's, each turn says it began, so one that failed
 		// before it wrote anything is not taken for the run having ended, and
 		// one that ends without saying why is given a stop as the first was.
-		st.finished = false
+		st.finished, st.framed = false, true
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session, Opens: true}}, nil
 
 	case "message", "message.delta", "assistant_message", "item.assistant_message", "text", "content",
@@ -285,6 +285,7 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			u = llm.RawUsage{Prompt: prompt, Completion: evt.Usage.OutputTokens, Reported: true}.Normalise()
 		}
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
+		st.framed = false
 		f.Stop = st.ending()
 		// Framed as Anthropic's, each turn says why it stopped, which is
 		// taken over the one made up for the run.
