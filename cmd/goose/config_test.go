@@ -1728,6 +1728,7 @@ func TestTheSummarySaysWhenItsCostIsNotTheWholeBill(t *testing.T) {
 	for _, u := range []llm.Usage{
 		{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 1, Currency: "USD"}},
 		{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 5, Currency: "EUR"}},
+		{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 7, Currency: "GBP"}},
 		{Prompt: 1, Reported: true},
 	} {
 		_ = mem.Record(context.Background(), usage.Record{Provider: "p", Sent: true, Usage: u})
@@ -1739,7 +1740,7 @@ func TestTheSummarySaysWhenItsCostIsNotTheWholeBill(t *testing.T) {
 	summary(f, mem)
 	_ = f.Close()
 	got, _ := os.ReadFile(f.Name())
-	for _, want := range []string{"cost 1.0000 USD, not the whole bill", "some calls had no price", "another currency (USD+EUR)"} {
+	for _, want := range []string{"cost 1.0000 USD, not the whole bill", "some calls had no price", "another currency (USD+EUR+GBP)"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("summary does not say %q:\n%s", want, got)
 		}

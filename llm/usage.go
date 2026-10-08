@@ -3,6 +3,11 @@
 
 package llm
 
+import (
+	"slices"
+	"strings"
+)
+
 type Usage struct {
 	Prompt     int `json:"prompt"`
 	Completion int `json:"completion"`
@@ -289,8 +294,7 @@ func (u Usage) Cover(other Usage) Usage {
 	case u.Cost.Currency != other.Cost.Currency && u.Cost.Currency != "" && other.Cost.Currency != "":
 		// Two prices in two currencies do not compare, so the larger number is
 		// not the larger cost and neither may stand for the other.
-		u.Anomalies = appendAnomaly(u.Anomalies,
-			Anomaly{Code: AnomalyCurrencyMixed, Detail: u.Cost.Currency + "+" + other.Cost.Currency})
+		u.Anomalies = mixedCurrencies(u.Anomalies, u.Cost.Currency+"+"+other.Cost.Currency)
 	case other.Cost.Amount > u.Cost.Amount:
 		c := *other.Cost
 		u.Cost = &c
@@ -332,7 +336,7 @@ func addCost(a, b *Cost, an []Anomaly) (*Cost, []Anomaly) {
 		c := *b
 		return &c, an
 	case a.Currency != b.Currency && a.Currency != "" && b.Currency != "":
-		return a, appendAnomaly(an, Anomaly{Code: AnomalyCurrencyMixed, Detail: a.Currency + "+" + b.Currency})
+		return a, mixedCurrencies(an, a.Currency+"+"+b.Currency)
 	default:
 		c := Cost{Amount: a.Amount + b.Amount, Currency: a.Currency}
 		if c.Currency == "" {
@@ -358,9 +362,36 @@ func appendAnomaly(list []Anomaly, a Anomaly) []Anomaly {
 
 func mergeAnomalies(a, b []Anomaly) []Anomaly {
 	for _, x := range b {
+		if x.Code == AnomalyCurrencyMixed {
+			a = mixedCurrencies(a, x.Detail)
+			continue
+		}
 		a = appendAnomaly(a, x)
 	}
 	return a
+}
+
+// mixedCurrencies notes the currencies, joined by "+", that met in a total
+// beside those it already noted, so each one left out of the total is named.
+// Like appendAnomaly, it never writes into the slice it was handed.
+func mixedCurrencies(list []Anomaly, currencies string) []Anomaly {
+	i := slices.IndexFunc(list, func(a Anomaly) bool { return a.Code == AnomalyCurrencyMixed })
+	if i < 0 {
+		return appendAnomaly(list, Anomaly{Code: AnomalyCurrencyMixed, Detail: currencies})
+	}
+	named := strings.Split(list[i].Detail, "+")
+	grown := false
+	for _, c := range strings.Split(currencies, "+") {
+		if !slices.Contains(named, c) {
+			named, grown = append(named, c), true
+		}
+	}
+	if !grown {
+		return list
+	}
+	out := slices.Clone(list)
+	out[i].Detail = strings.Join(named, "+")
+	return out
 }
 
 // Clipped is u with the names a backend gave its tier and its speed held to
