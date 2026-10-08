@@ -1777,7 +1777,7 @@ func TestTheSummarySaysACallCutShortIsNotWhole(t *testing.T) {
 	summary(f, mem)
 	_ = f.Close()
 	got, _ := os.ReadFile(f.Name())
-	if !strings.Contains(string(got), "not the whole bill: some calls ended before what they used was known") {
+	if !strings.Contains(string(got), "not the whole bill: what some calls used was not known in full") {
 		t.Errorf("summary:\n%s", got)
 	}
 }

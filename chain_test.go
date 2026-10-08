@@ -993,3 +993,50 @@ func TestAnUnreachableBackendIsTheFailureOwed(t *testing.T) {
 		t.Fatalf("err = %v: the backend that could not be reached was hidden by one that could not read the image", err)
 	}
 }
+
+// An answer a caller stopped reading, or one handed back beside a failure, had
+// not been told what the backend wrote either.
+func TestAnAnswerEndedShortOfTheBackendsEndIsNotTheBill(t *testing.T) {
+	cut := func(u llm.Usage) bool {
+		return slices.ContainsFunc(u.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown })
+	}
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	mem := usage.NewMemory()
+	p := &stub{id: "p", frames: []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "hel"}}, Usage: &llm.Usage{Prompt: 1000, Completion: 1, Reported: true}},
+		{Delta: []llm.Part{&llm.Text{Text: "lo"}}},
+		{Stop: llm.StopEnd, TurnEnd: true, Usage: &llm.Usage{Prompt: 1000, Completion: 900, Reported: true}},
+	}}
+	c, _ := New(WithProvider(p), WithUsage(mem))
+	s, err := c.Stream(context.Background(), req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+		break
+	}
+	_ = s.Close()
+	if rows := mem.Records(); len(rows) != 1 || !cut(rows[0].Usage) {
+		t.Fatalf("rows = %+v: a stream its caller left was booked as the bill", rows)
+	}
+
+	whole := usage.NewMemory()
+	c, _ = New(WithProvider(&stub{id: "p", frames: p.frames}), WithUsage(whole))
+	s, _ = c.Stream(context.Background(), req())
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	if rows := whole.Records(); len(rows) != 1 || cut(rows[0].Usage) {
+		t.Fatalf("rows = %+v: a stream that ran to its end was marked short", rows)
+	}
+
+	partial := usage.NewMemory()
+	c, _ = New(WithProvider(&stub{id: "p", err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "turn failed"},
+		resp: &llm.Response{Usage: llm.Usage{Prompt: 1000, Completion: 10, Reported: true}}}), WithUsage(partial))
+	_, _ = c.Chat(context.Background(), req())
+	if rows := partial.Records(); len(rows) != 1 || !cut(rows[0].Usage) {
+		t.Fatalf("rows = %+v: an answer handed back beside a failure was booked as the bill", rows)
+	}
+}

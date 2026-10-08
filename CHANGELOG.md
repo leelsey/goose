@@ -1189,9 +1189,10 @@ were left alone.
   did not say, which is charged at the dearer of the two write prices. Every
   row and the usage a client is handed carry the cost, and the summary at exit
   says when its total is not the whole bill: a call with no price, one priced
-  in another currency, one nobody measured, or one whose stream a failure
-  ended before the backend said what it had written, which is marked
-  `output_unknown`.
+  in another currency, one nobody measured, or one whose usage was not known in
+  full, `input_unknown` or `output_unknown`, as an answer ended short of the
+  backend's own end is marked, whether a failure, a policy's refusal or its
+  caller ended it.
   `goose.WithPricing`, which takes a `goose.Pricer`, and `usage.Prices`, a
   list of `usage.PriceRule` each holding a `usage.Price` whose `Of` prices one
   call's usage, do the same for an embedder.

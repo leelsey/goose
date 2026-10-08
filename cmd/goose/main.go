@@ -500,7 +500,7 @@ func summary(out *os.File, mem *usage.Memory) {
 		case llm.AnomalyPriceMissing:
 			short = append(short, "some calls had no price")
 		case llm.AnomalyInputUnknown, llm.AnomalyOutputUnknown:
-			short = append(short, "some calls ended before what they used was known")
+			short = append(short, "what some calls used was not known in full")
 		case llm.AnomalyCurrencyMixed:
 			short = append(short, "some were priced in another currency ("+a.Detail+")")
 		}

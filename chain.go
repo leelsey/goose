@@ -228,7 +228,8 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		rec := pend.base
 		rec.Started, rec.Elapsed, rec.Diagnostics = started, elapsed(started, c.now()), *pend.diags
 		if resp != nil {
-			rec.Usage = c.priced(p, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+			// An answer handed back beside a failure is what came before it.
+			rec.Usage = cutShort(c.priced(p, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), cerr == nil)
 			resp.Usage = rec.Usage
 		}
 
@@ -367,7 +368,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			case s != nil:
 				// Read the same way a row that succeeded is read: what a
 				// backend did not count is uncounted, not nothing.
-				rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), e)
+				rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), s.Whole())
 			case e.Sent:
 				rec.Usage = rec.Usage.Unmeasured()
 			}
@@ -464,7 +465,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			rec := base
 			rec.Sent, rec.Outcome = true, llm.OutcomeOK
 			rec.Started, rec.Elapsed = started, elapsed(started, c.now())
-			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), e)
+			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), done.Whole())
 			done.Settle(rec.Usage)
 			rec.Diagnostics = done.Diagnostics()
 			if e != nil {
@@ -591,26 +592,26 @@ func blames(e *llm.Error, caps llm.Capabilities, asked bool) bool {
 	return true
 }
 
+// cutShort marks what an answer reported before it was ended short of the
+// backend's own end, by a failure, a policy's refusal or a caller leaving: the
+// backend had not said what it wrote by then, and may write on, so the count
+// is not the bill. whole says the backend's answer ran to its end.
+func cutShort(u llm.Usage, whole bool) llm.Usage {
+	if whole || !u.Reported {
+		return u
+	}
+	return u.WithAnomaly(llm.Anomaly{
+		Code:   llm.AnomalyOutputUnknown,
+		Detail: "the answer ended before the backend said what it had written",
+	})
+}
+
 // A target's failure is worth falling back from unless it would fail the same
 // way everywhere: the request itself is malformed, or the caller has gone. Too
 // large for one backend is not too large for the next, which has a ceiling of
 // its own. A timeout is worth it only while the caller's own context is still
 // alive, which the callers check for themselves. A capability one backend lacks
 // is its own: what none of them has was refused while planning.
-// cutShort marks what a stream reported before a failure ended it, the caller
-// leaving among them: the backend had not said what it wrote by then, and may
-// write on, so the count is not the bill. A loss a policy refused ended an
-// answer the backend had finished.
-func cutShort(u llm.Usage, e *llm.Error) llm.Usage {
-	if e == nil || e.Kind == llm.KindLoss || !e.Sent || !u.Reported {
-		return u
-	}
-	return u.WithAnomaly(llm.Anomaly{
-		Code:   llm.AnomalyOutputUnknown,
-		Detail: "the stream ended on a failure before the backend said what it had written",
-	})
-}
-
 func fallbackWorthy(e *llm.Error) bool {
 	switch e.Kind {
 	case llm.KindInvalidRequest:

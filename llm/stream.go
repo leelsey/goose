@@ -433,6 +433,15 @@ func (s *Stream) unfinished() bool {
 	return !s.turnComplete()
 }
 
+// Whole says the backend's answer ran to its end: its stream ended of itself,
+// with every candidate saying why it stopped. One closed, refused or failed
+// before then was not.
+func (s *Stream) Whole() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exhausted && !s.unfinished()
+}
+
 func (s *Stream) truncated() {
 	if !s.exhausted || s.err != nil || !s.unfinished() {
 		return
