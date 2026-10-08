@@ -734,6 +734,16 @@ func TestTheAnthropicShapedCopilotStreamIsRead(t *testing.T) {
 	}
 }
 
+// Each turn of an Anthropic-framed run that does not say why it stopped is
+// taken to have ended as the run's last does, an empty one among them.
+func TestEveryAnthropicShapedCopilotTurnEnds(t *testing.T) {
+	p := provider(t, Copilot, "fake-copilot-anthropic-turns.sh", nil)
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err != nil || !resp.Whole || llm.TextOf(resp.Choices[0].Message.Content) != "one two" {
+		t.Fatalf("resp = %+v, err = %v: a later turn was taken for one cut short", resp, err)
+	}
+}
+
 func TestARequestOverTheRouteBoundIsNotSpawned(t *testing.T) {
 	p, err := New(Options{ID: "cli", Kind: Claude, Binary: fake(t, "fake-claude.sh")})
 	if err != nil {

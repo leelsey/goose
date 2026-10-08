@@ -257,7 +257,9 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 
 	case "message_start":
 		// Framed as Anthropic's, each turn says it began, so one that failed
-		// before it wrote anything is not taken for the run having ended.
+		// before it wrote anything is not taken for the run having ended, and
+		// one that ends without saying why is given a stop as the first was.
+		st.finished = false
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session, Opens: true}}, nil
 
 	case "message", "message.delta", "assistant_message", "item.assistant_message", "text", "content",
