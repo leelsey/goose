@@ -124,3 +124,69 @@ func TestATokenCountSaysWhatDidNotArrive(t *testing.T) {
 		t.Fatalf("diagnostics %q: the count was of a smaller request, and nothing said so", d)
 	}
 }
+
+// countingOrAnswering is a backend that answers a count and a call alike, and
+// keeps every path it was asked.
+func countingOrAnswering(t *testing.T, count, answer string) (*httptest.Server, *[]string) {
+	t.Helper()
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "count_tokens") || strings.HasSuffix(r.URL.Path, ":countTokens") {
+			_, _ = w.Write([]byte(count))
+			return
+		}
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &paths
+}
+
+// A count passes a link over wherever a call would: one a strict caller's
+// loss turns away, and one behind an open breaker.
+func TestATokenCountPassesOverWhatACallPassesOver(t *testing.T) {
+	failed := 0
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		failed++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"overloaded_error","message":"down"}}`))
+	}))
+	t.Cleanup(failing.Close)
+	claudeUp, _ := countingOrAnswering(t, `{"input_tokens":42}`, claudeAnswer)
+	geminiUp, geminiPaths := countingOrAnswering(t, `{"totalTokens":17}`, geminiAnswer)
+	chain := func(claude string, opts ...goose.Option) *httpx.Server {
+		cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: claude, APIKey: "k"})
+		gp, _ := google.New(google.Options{ID: "gemini", BaseURL: geminiUp.URL, APIKey: "k"})
+		c, err := goose.New(append(opts, goose.WithProvider(cp), goose.WithProvider(gp), goose.WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "claude"}, {Provider: "gemini"}}},
+		))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+		return s
+	}
+	serve := func(s *httpx.Server, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return rec
+	}
+
+	// Claude reads plain text only as its text, so one given by address is
+	// lost on the way, which a strict caller does not take.
+	strict := chain(claudeUp.URL, goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	addressed := `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"text/plain","fileUri":"https://leelsey.com/a.txt"}},{"text":"summarise"}]}]}`
+	if rec := serve(strict, "/v1beta/models/m:countTokens", addressed); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"totalTokens":17}` {
+		t.Fatalf("strict count = %d %s: a call is answered by gemini, so gemini counts", rec.Code, rec.Body)
+	}
+
+	broken := chain(failing.URL, goose.WithBreaker(goose.Breaker{Failures: 1}))
+	plain := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
+	_ = serve(broken, "/v1beta/models/m:generateContent", plain)
+	*geminiPaths, failed = nil, 0
+	if rec := serve(broken, "/v1beta/models/m:countTokens", plain); rec.Code != http.StatusOK || len(*geminiPaths) != 1 || failed != 0 {
+		t.Fatalf("count behind an open breaker = %d %s, gemini asked %v, the broken link asked %d times", rec.Code, rec.Body, *geminiPaths, failed)
+	}
+}
