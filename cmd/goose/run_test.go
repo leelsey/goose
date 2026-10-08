@@ -757,15 +757,15 @@ func TestATypedBaseURLStillTakesTheVendorsKey(t *testing.T) {
 func TestAProviderFlagKeepsThePricesItCanStillUse(t *testing.T) {
 	cfg := defaults()
 	cfg.Providers = []Provider{{ID: "cl", Kind: "anthropic"}}
-	cfg.Prices = []Price{{Provider: "cl", Models: []string{"*"}, Input: 1}, {Models: []string{"*"}, Input: 2}}
+	cfg.Prices = []Price{{Provider: "cl", Models: []string{"*"}, Input: 1}, {Models: []string{"*"}, Input: 2}, {Provider: "ollama", Models: []string{"*"}, Input: 3}}
 	if err := apply(cfg, flags{provider: "ollama"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cfg.validate(true); err != nil {
 		t.Fatalf("err = %v: a price for a provider -p replaced stopped the proxy", err)
 	}
-	if len(cfg.Prices) != 1 || cfg.Prices[0].Input != 2 {
-		t.Fatalf("prices = %+v", cfg.Prices)
+	if len(cfg.Prices) != 2 || cfg.Prices[0].Input != 2 || cfg.Prices[1].Input != 3 {
+		t.Fatalf("prices = %+v: a price for the provider -p names is one it can still use", cfg.Prices)
 	}
 }
 
