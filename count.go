@@ -29,10 +29,13 @@ func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...Call
 	group := c.groupTools(dec)
 	order, lead := c.sequence(dec, req, group, cc.renders)
 	var last *llm.Error
+	var skipped llm.Diagnostics
 	for n, i := range order {
-		count, diags, e, walk := c.countOn(ctx, dec, i, req, group, cc)
+		count, diags, e, walk := c.countOn(ctx, dec, i, req, group, cc, &skipped)
 		if e == nil {
-			return count, diags, nil
+			// A link passed over for its breaker is said, as it is beside a
+			// call, since another backend's count is in its place.
+			return count, append(diags, skipped...), nil
 		}
 		// The link a call would be answered by is the one whose count is
 		// owed, so its being unable to count is the answer.
@@ -52,7 +55,7 @@ func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...Call
 
 // countOn asks one link, readied as prepare readies one for a call. walk says
 // the next link would be asked in its place.
-func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *llm.Request, group []llm.Tool, cc callConfig) (int, llm.Diagnostics, *llm.Error, bool) {
+func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *llm.Request, group []llm.Tool, cc callConfig, skipped *llm.Diagnostics) (int, llm.Diagnostics, *llm.Error, bool) {
 	target := dec.Targets[i]
 	p, ok := c.providers[target.Provider]
 	if !ok {
@@ -65,6 +68,7 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 	}
 	pr, ok := c.breaker.allow(target.Provider)
 	if !ok {
+		*skipped = append(*skipped, a.Policy.Apply(breakerOpen(target.Provider)))
 		return 0, nil, llm.Errorf(llm.KindOverloaded, "%s has been failing and was skipped", target.Provider), true
 	}
 	// A count says nothing of how the backend answers, so a probe it was let

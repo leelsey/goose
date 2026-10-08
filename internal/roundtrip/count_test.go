@@ -186,8 +186,12 @@ func TestATokenCountPassesOverWhatACallPassesOver(t *testing.T) {
 	plain := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
 	_ = serve(broken, "/v1beta/models/m:generateContent", plain)
 	*geminiPaths, failed = nil, 0
-	if rec := serve(broken, "/v1beta/models/m:countTokens", plain); rec.Code != http.StatusOK || len(*geminiPaths) != 1 || failed != 0 {
+	rec := serve(broken, "/v1beta/models/m:countTokens", plain)
+	if rec.Code != http.StatusOK || len(*geminiPaths) != 1 || failed != 0 {
 		t.Fatalf("count behind an open breaker = %d %s, gemini asked %v, the broken link asked %d times", rec.Code, rec.Body, *geminiPaths, failed)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.PolicyBreakerOpen) {
+		t.Fatalf("diagnostics %q: another backend counted in the first one's place, and nothing said so", d)
 	}
 }
 
