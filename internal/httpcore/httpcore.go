@@ -209,8 +209,11 @@ func Send(ctx context.Context, client *http.Client, provider string, r *http.Req
 	}
 	var op *net.OpError
 	dialled := errors.As(err, &op) && op.Op == "dial"
-	_, own := client.Transport.(*http.Transport)
-	own = own || client.Transport == nil
+	t := client.Transport
+	if t == nil {
+		t = http.DefaultTransport
+	}
+	_, own := t.(*http.Transport)
 	e.Sent = wrote.Load() || !traced.Load() && !own && !dialled
 	return nil, e
 }

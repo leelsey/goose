@@ -367,3 +367,15 @@ func TestATransportThatSaysNothingIsTakenToHaveSent(t *testing.T) {
 		t.Fatalf("err = %+v: what may have been billed was booked as not sent", e)
 	}
 }
+
+// A client that names no transport uses whatever the default is, which may be
+// one that says nothing of its connections.
+func TestADefaultTransportReplacedIsReadAsWhatItIs(t *testing.T) {
+	was := http.DefaultTransport
+	http.DefaultTransport = failing{}
+	defer func() { http.DefaultTransport = was }()
+	_, err := (&Caller{Provider: "p", HTTP: &http.Client{}}).Do(context.Background(), Request{URL: "http://leelsey.com/", Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || !e.Sent {
+		t.Fatalf("err = %+v: what a transport that says nothing may have sent was booked as not sent", e)
+	}
+}
