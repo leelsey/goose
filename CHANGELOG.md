@@ -38,9 +38,10 @@ were left alone.
   read it. Anthropic, Bedrock and OpenAI's own endpoint now say which image types
   they read, a request carrying any other is refused for that link before
   anything is sent, and the chain walks on. `image/jpg` is sent as the
-  `image/jpeg` these backends take, an image whose type says only that it is
-  bytes is sent as what its bytes say, and Bedrock is no longer handed a whole
-  media type as an image format.
+  `image/jpeg` these backends take, an image or a file whose type says only
+  that it is bytes is sent as what its bytes say, to Gemini and to an MCP
+  client as well, and Bedrock is no longer handed a whole media type as an
+  image format.
 - A route chain stopped at the first link that failed for a reason the next one
   might not have shared: a revoked key, a model that backend does not serve, a
   region that refused. It now walks on for those and stops only where walking on

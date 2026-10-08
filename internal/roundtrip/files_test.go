@@ -269,3 +269,18 @@ func TestAnImageDeclaredAsBytesIsSentAsWhatItIs(t *testing.T) {
 		t.Fatalf("status = %d, sent %s: the bytes said what they were", rec.Code, *sent)
 	}
 }
+
+// Gemini names the type of every part it is sent and reads no part named only
+// as bytes, so a part declared as bytes goes as the type it was let in as.
+func TestAPartDeclaredAsBytesGoesToGeminiAsWhatItIs(t *testing.T) {
+	jpeg := base64.StdEncoding.EncodeToString([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"))
+	pdf := base64.StdEncoding.EncodeToString(pdfBytes)
+	up, sent := recorder(t, geminiAnswer)
+	p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, p, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:application/octet-stream;base64,`+jpeg+`"}},{"type":"file","file":{"file_data":"data:application/octet-stream;base64,`+pdf+`"}},{"type":"text","text":"what?"}]}]}`)
+	if rec.Code != http.StatusOK || strings.Contains(*sent, "octet-stream") ||
+		!strings.Contains(*sent, `"mimeType":"image/jpeg"`) || !strings.Contains(*sent, `"mimeType":"application/pdf"`) {
+		t.Fatalf("status = %d, sent %s: the bytes said what they were", rec.Code, *sent)
+	}
+}

@@ -473,6 +473,18 @@ func TestAnAudioResultKeepsItsKind(t *testing.T) {
 	}
 }
 
+func TestMediaDeclaredAsBytesIsNamedAsWhatItIs(t *testing.T) {
+	wav := []byte("RIFF\x24\x00\x00\x00WAVEfmt ")
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	out := encodeContent([]llm.Part{
+		&llm.File{MIME: "application/octet-stream", Data: wav},
+		&llm.Image{MIME: "application/octet-stream", Data: png},
+	})
+	if len(out) != 2 || !strings.Contains(string(out[0]), `"mimeType":"audio/wave"`) || !strings.Contains(string(out[1]), `"mimeType":"image/png"`) {
+		t.Fatalf("blocks = %s: the bytes said what they were", out)
+	}
+}
+
 func TestTheAgreedProtocolVersionTravelsOnEveryRequest(t *testing.T) {
 	var sent []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

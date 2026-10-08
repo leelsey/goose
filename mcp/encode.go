@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -74,7 +75,7 @@ func encodeParts(parts []llm.Part, depth int, room *budget) []json.RawMessage {
 			add(mustJSON(map[string]any{"type": "text", "text": v.Text}))
 		case *llm.Image:
 			add(mustJSON(map[string]any{
-				"type": "image", "mimeType": v.MIME,
+				"type": "image", "mimeType": wirecore.PartType(v.MIME, v.MediaType()),
 				"data": base64.StdEncoding.EncodeToString(v.Data),
 			}))
 		case *llm.File:
@@ -83,12 +84,8 @@ func encodeParts(parts []llm.Part, depth int, room *budget) []json.RawMessage {
 				add(mustJSON(map[string]any{"type": "text", "text": text}))
 				continue
 			}
-			mime := v.MIME
-			if mime == "" {
-				mime = v.MediaType()
-			}
 			add(mustJSON(map[string]any{
-				"type": "audio", "mimeType": mime,
+				"type": "audio", "mimeType": wirecore.PartType(v.MIME, v.MediaType()),
 				"data": base64.StdEncoding.EncodeToString(v.Data),
 			}))
 		case *llm.ToolResult:

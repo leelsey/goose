@@ -114,20 +114,16 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 			diags = append(diags, llm.Flattened(v.Content, "",
 				"this wire takes a tool result as an object of text, so what was not text did not travel")...)
 		case *llm.Image:
+			mime := wirecore.PartType(v.MIME, v.MediaType())
 			if len(v.Data) > 0 {
 				out = append(out, signed(map[string]any{"inlineData": map[string]any{
-					"mimeType": v.MIME, "data": base64.StdEncoding.EncodeToString(v.Data),
+					"mimeType": mime, "data": base64.StdEncoding.EncodeToString(v.Data),
 				}}, sig))
 				continue
 			}
-			out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": v.MIME, "fileUri": v.URL}}, sig))
+			out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, sig))
 		case *llm.File:
-			// The type goes as it was written: its parameters, such as an
-			// audio clip's rate, are what the other end plays it by.
-			mime := v.MIME
-			if mime == "" {
-				mime = v.MediaType()
-			}
+			mime := wirecore.PartType(v.MIME, v.MediaType())
 			if v.Name != "" {
 				diags = append(diags, fileNameLost())
 			}
