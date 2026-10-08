@@ -16,6 +16,9 @@ type streamer struct {
 	c     *Codec
 	sse   *wire.SSE
 	diags llm.Diagnostics
+	// unsigned is where the diagnostic totalling the signatures the stream
+	// lost stands, as wirecore.Tally keeps it.
+	unsigned int
 
 	open  string
 	index int
@@ -204,7 +207,7 @@ func (s *streamer) delta(v map[string]any) {
 // will not take must be caught before what it lost is written, not after.
 func (s *streamer) notePart(p llm.Part) {
 	if sig, _ := wirecore.Signed(p); sig != "" && p.Kind() != llm.KindThinking {
-		s.diags = append(s.diags, unsignedParts(1))
+		s.diags = wirecore.Tally(s.diags, &s.unsigned, unsignedParts(1), 1)
 	}
 	switch v := p.(type) {
 	case *llm.Text:
@@ -215,24 +218,23 @@ func (s *streamer) notePart(p llm.Part) {
 			s.diags = s.diags.Add(d)
 		}
 		if late := unstreamable(v, s.open == "text"); len(late) > 0 {
-			s.note(llm.DropExtraField, "only citations can follow a text block once it has opened, so the rest of what was written beside it was not")
-			s.diags[len(s.diags)-1].Field = llm.ExtraFields(late)
+			s.note(llm.DropExtraField, llm.ExtraFields(late), "only citations can follow a text block once it has opened, so the rest of what was written beside it was not")
 		}
 	case *llm.Refusal:
 		// A refusal streams as many deltas, and it is one refusal.
 		if v.Text != "" && !s.refused {
 			s.refused = true
-			s.diags = append(s.diags, refusalAsText())
+			s.diags = s.diags.Add(refusalAsText())
 		}
 	case *llm.Image:
-		s.note(llm.DropImage, "an assistant image has no block on this wire")
+		s.note(llm.DropImage, "", "an assistant image has no block on this wire")
 	case *llm.File:
-		s.note(llm.DropFile, "an assistant file has no block on this wire")
+		s.note(llm.DropFile, "", "an assistant file has no block on this wire")
 	case *llm.ToolResult:
-		s.note(llm.DropToolResult, "a tool result cannot be streamed from an assistant turn")
+		s.note(llm.DropToolResult, "", "a tool result cannot be streamed from an assistant turn")
 	case *llm.Raw:
 		if _, ok := rawBlock(v); !ok {
-			s.note(llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire")
+			s.note(llm.DropUnknownBlock, "", "content block "+v.Type+" has no shape on this wire")
 		}
 	}
 }
@@ -366,7 +368,7 @@ func (s *streamer) prepareTools() []toolBlock {
 	for _, t := range s.tools {
 		args, broken := wirecore.ObjectArgsBroken(t.Args)
 		if broken {
-			s.diags = append(s.diags, brokenArgs(t.Name))
+			s.diags = s.diags.Add(brokenArgs(t.Name))
 		}
 		blocks = append(blocks, toolBlock{id: t.ID, name: t.Name, args: args})
 	}
@@ -394,14 +396,17 @@ func (s *streamer) textAfterTool() {
 		return
 	}
 	s.toolSeen = false
-	s.note(llm.DropUnknownBlock, "text arrived after a tool call; tool blocks are emitted after the text on this wire")
-	s.diags[len(s.diags)-1].Severity = llm.SeverityInfo
+	s.diags = s.diags.Add(llm.Diagnostic{
+		Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageEncode,
+		Severity: llm.SeverityInfo, Format: Name,
+		Detail: "text arrived after a tool call; tool blocks are emitted after the text on this wire",
+	})
 }
 
-func (s *streamer) note(code, detail string) {
-	s.diags = append(s.diags, llm.Diagnostic{
+func (s *streamer) note(code, field, detail string) {
+	s.diags = s.diags.Add(llm.Diagnostic{
 		Code: code, Class: llm.ClassContent, Stage: llm.StageEncode,
-		Severity: llm.SeverityLoss, Format: Name, Detail: detail,
+		Severity: llm.SeverityLoss, Format: Name, Field: field, Detail: detail,
 	})
 }
 

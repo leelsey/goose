@@ -368,7 +368,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 				// the block until it is signed or interrupted by other content.
 				ready, full := hold.join(choice, th)
 				if full {
-					diags = append(diags, heldThoughtFull())
+					diags = diags.Add(heldThoughtFull())
 				}
 				live = append(live, ready...)
 				continue

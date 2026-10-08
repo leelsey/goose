@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 Leelsey
+// SPDX-License-Identifier: MIT
+
+package roundtrip
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/leelsey/goose"
+	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/usage"
+	"github.com/leelsey/goose/wire"
+	"github.com/leelsey/goose/wire/anthropicmsg"
+	"github.com/leelsey/goose/wire/geminiapi"
+	"github.com/leelsey/goose/wire/ollamaapi"
+	"github.com/leelsey/goose/wire/openaichat"
+	"github.com/leelsey/goose/wire/openairesp"
+)
+
+// heldAtMost is what a call may hold of diagnostics a request or an answer
+// names without end: so many, and one of each kind past them.
+const heldAtMost = 300
+
+func blocks(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, `{"type":"x%d"},`, i)
+	}
+	return b.String()
+}
+
+// A client's request of blocks without end, each named its own way, grows
+// what the call books of them only so far.
+func TestARequestOfBlocksWithoutEndIsBookedOnlySoFar(t *testing.T) {
+	up, _ := recorder(t, claudeAnswer)
+	p, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[`+blocks(3000)+`{"type":"text","text":"hi"}]}]}`)))
+	rows := mem.Records()
+	if len(rows) != 1 || len(rows[0].Diags) > heldAtMost || !llm.Diagnostics(rows[0].Diags).Has(llm.DropUnknownBlock) {
+		n := 0
+		if len(rows) > 0 {
+			n = len(rows[0].Diags)
+		}
+		t.Fatalf("status = %d, rows = %d, diagnostics on the row = %d: a client grew the row as far as it liked", rec.Code, len(rows), n)
+	}
+}
+
+// A backend's answer of blocks without end grows what the answer holds of
+// them only so far.
+func TestAnAnswerOfBlocksWithoutEndIsHeldOnlySoFar(t *testing.T) {
+	up, _ := recorder(t, `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[`+blocks(3000)+
+		`{"type":"text","text":"hi"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	p, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(p))
+	resp, err := c.Chat(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(resp.Diagnostics); n > heldAtMost {
+		t.Fatalf("held %d diagnostics: the backend grew the answer's as far as it liked", n)
+	}
+}
+
+// What a stream's parts lose on a client's wire is held only so far, and the
+// signatures they lose are counted on one diagnostic, however long the stream.
+func TestWhatAStreamsPartsLoseIsHeldOnlySoFar(t *testing.T) {
+	var frames []*llm.Frame
+	for i := range 3000 {
+		frames = append(frames, &llm.Frame{Delta: []llm.Part{
+			&llm.Text{Text: "a", Signature: "s", Signer: llm.FamilyGoogle},
+			&llm.Raw{Vendor: "v", Type: fmt.Sprintf("x%d", i), JSON: []byte(`{}`)},
+			&llm.Text{Text: "b", Signature: "t", Signer: llm.FamilyGoogle},
+		}})
+	}
+	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
+	for _, c := range []wire.Codec{
+		anthropicmsg.New(anthropicmsg.Options{}), openairesp.New(openairesp.Options{}), openaichat.New(openaichat.Options{}),
+		ollamaapi.NewChat(ollamaapi.Options{}), ollamaapi.NewGenerate(ollamaapi.Options{}), geminiapi.New(geminiapi.Options{}),
+	} {
+		s := llm.StaticStream(llm.StreamMeta{ID: "x", Model: "m"}, frames)
+		diags, err := c.EncodeStream(context.Background(), s, wire.Options{Stream: true}, &wire.BufferWriter{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name(), err)
+		}
+		if len(diags) > heldAtMost {
+			t.Errorf("%s: held %d diagnostics: the backend grew them as far as it liked", c.Name(), len(diags))
+		}
+		if lost := diags.Find(llm.DropSignature); c.Name() != geminiapi.Name && (len(lost) != 1 || lost[0].Count != 6000) {
+			t.Errorf("%s: signatures lost = %+v: six thousand went", c.Name(), lost)
+		}
+	}
+}

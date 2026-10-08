@@ -320,6 +320,8 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 	merger := wirecore.NewToolMerger()
 	var streamErr error
 	checked := 0
+	// The one diagnostic every unsigned part the stream carries is counted on.
+	unsigned := 0
 	// An unmodelled field rides one chunk: the one its own frame produced, or
 	// the next chunk out where that frame produced none. Repeating it on every
 	// later chunk re-sends the upstream's bytes per delta; dropping it loses
@@ -349,7 +351,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 		// one diagnostic at the end: a loss the policy will not take must be
 		// caught before what it lost is written, not after.
 		if n := signed(fr.Delta); n > 0 {
-			diags = append(diags, unsignedParts(NameChat, n))
+			diags = wirecore.Tally(diags, &unsigned, unsignedParts(NameChat, n), n)
 		}
 		if d, lost := wirecore.ExtraLost(fr.Delta, NameChat); lost {
 			diags = diags.Add(d)
@@ -364,7 +366,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 				msg.Thinking += v.Text
 				emit = emit || v.Text != ""
 				if len(v.Redacted) > 0 {
-					diags = append(diags, drop(NameChat, llm.DropThinking, "redacted thinking has no field on this wire"))
+					diags = diags.Add(drop(NameChat, llm.DropThinking, "redacted thinking has no field on this wire"))
 				}
 			case *llm.Refusal:
 				// The whole-answer path parts a refusal from the text before it,
@@ -372,7 +374,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 				// words, whether or not a frame boundary falls between them.
 				if !refusing {
 					refusing = true
-					diags = append(diags, refusalAsText(NameChat))
+					diags = diags.Add(refusalAsText(NameChat))
 					if sentContent {
 						msg.Content += "\n\n"
 					}
@@ -384,13 +386,13 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 				merger.Merge(v, nil)
 				pendingTools = merger.Tools()
 			case *llm.Image:
-				diags = append(diags, drop(NameChat, llm.DropImage, "an assistant image has no field on this wire"))
+				diags = diags.Add(drop(NameChat, llm.DropImage, "an assistant image has no field on this wire"))
 			case *llm.File:
-				diags = append(diags, drop(NameChat, llm.DropFile, "an assistant file has no field on this wire"))
+				diags = diags.Add(drop(NameChat, llm.DropFile, "an assistant file has no field on this wire"))
 			case *llm.ToolResult:
-				diags = append(diags, drop(NameChat, llm.DropToolResult, "a tool result cannot ride on an assistant message"))
+				diags = diags.Add(drop(NameChat, llm.DropToolResult, "a tool result cannot ride on an assistant message"))
 			case *llm.Raw:
-				diags = append(diags, drop(NameChat, llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
+				diags = diags.Add(drop(NameChat, llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
 			}
 		}
 		// What a frame loses here is known before any of it is written, so a

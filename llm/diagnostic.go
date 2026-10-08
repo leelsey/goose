@@ -133,7 +133,9 @@ type Recorder interface {
 
 type Diagnostics []Diagnostic
 
-func (d *Diagnostics) Note(x Diagnostic) { *d = append(*d, x) }
+// Note adds x as Add does, so a list a call keeps notes in holds no more than
+// Add lets it, however many a client's request or a backend's answer gives.
+func (d *Diagnostics) Note(x Diagnostic) { *d = d.Add(x) }
 
 // Add adds diagnostics to d, a repeat of one of the latest it holds standing
 // for that one rather than beside it: a loss a stream repeats on every chunk is

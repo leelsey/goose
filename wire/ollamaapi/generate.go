@@ -254,6 +254,8 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 	sawText, refusing := false, false
 	var streamErr error
 	checked := 0
+	// The one diagnostic every unsigned part the stream carries is counted on.
+	unsigned := 0
 	// An unmodelled field rides the line its own frame produced, or the next
 	// line out where that frame produced none. The unstreamed answer on this
 	// endpoint carries them, so this one does too.
@@ -281,7 +283,7 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 		// one diagnostic at the end: a loss the policy will not take must be
 		// caught before what it lost is written, not after.
 		if n := signed(fr.Delta); n > 0 {
-			diags = append(diags, unsignedParts(NameGenerate, n))
+			diags = wirecore.Tally(diags, &unsigned, unsignedParts(NameGenerate, n), n)
 		}
 		if d, lost := wirecore.ExtraLost(fr.Delta, NameGenerate); lost {
 			diags = diags.Add(d)
@@ -297,7 +299,7 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 				// frame boundaries happen to fall.
 				if !refusing {
 					refusing = true
-					diags = append(diags, refusalAsText(NameGenerate))
+					diags = diags.Add(refusalAsText(NameGenerate))
 					if sawText {
 						frame.Response += "\n\n"
 					}
@@ -308,18 +310,18 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 				frame.Thinking += v.Text
 				emit = emit || v.Text != ""
 				if len(v.Redacted) > 0 {
-					diags = append(diags, drop(NameGenerate, llm.DropThinking, "redacted thinking has no field on this wire"))
+					diags = diags.Add(drop(NameGenerate, llm.DropThinking, "redacted thinking has no field on this wire"))
 				}
 			case *llm.ToolUse:
 				tools++
 			case *llm.Image:
-				diags = append(diags, drop(NameGenerate, llm.DropImage, "an assistant image has no field on this wire"))
+				diags = diags.Add(drop(NameGenerate, llm.DropImage, "an assistant image has no field on this wire"))
 			case *llm.File:
-				diags = append(diags, drop(NameGenerate, llm.DropFile, "an assistant file has no field on this wire"))
+				diags = diags.Add(drop(NameGenerate, llm.DropFile, "an assistant file has no field on this wire"))
 			case *llm.ToolResult:
-				diags = append(diags, drop(NameGenerate, llm.DropToolResult, "a tool result has no field on this wire"))
+				diags = diags.Add(drop(NameGenerate, llm.DropToolResult, "a tool result has no field on this wire"))
 			case *llm.Raw:
-				diags = append(diags, drop(NameGenerate, llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
+				diags = diags.Add(drop(NameGenerate, llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
 			}
 		}
 		// A call is lost in the frame it arrives in, so a policy that will not

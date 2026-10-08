@@ -79,4 +79,11 @@ func TestDiagnosticsABackendNamesWithoutEndAreBounded(t *testing.T) {
 	if (LossPolicy{Strict: true}).Check(d) == nil {
 		t.Fatal("what was held past the bound no longer read as the loss it was")
 	}
+	var noted Diagnostics
+	for i := range 100000 {
+		noted.Note(Diagnostic{Code: DropUnknownBlock, Field: strconv.Itoa(i)})
+	}
+	if len(noted) != maxDiagnostics {
+		t.Fatalf("noted %d: a call's notes grew as far as they were given", len(noted))
+	}
 }

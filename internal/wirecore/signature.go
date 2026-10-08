@@ -114,3 +114,18 @@ func unseal(s string) (llm.Family, string, bool) {
 	}
 	return llm.Family(signer), sig, true
 }
+
+// Tally counts n more of what d says a stream lost on the one diagnostic that
+// totals them, adding d as that one the first time: one for every part would
+// grow with the stream. at is where that one stands, counted from one, or
+// zero before there is one.
+func Tally(diags llm.Diagnostics, at *int, d llm.Diagnostic, n int) llm.Diagnostics {
+	if *at > 0 {
+		diags[*at-1].Count += n
+		return diags
+	}
+	d.Count = n
+	diags = append(diags, d)
+	*at = len(diags)
+	return diags
+}

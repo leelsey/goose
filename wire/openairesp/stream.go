@@ -58,7 +58,10 @@ type streamer struct {
 
 	items []item
 	diags llm.Diagnostics
-	err   error
+	// unsigned is where the diagnostic totalling the signatures the stream
+	// lost stands, as wirecore.Tally keeps it.
+	unsigned int
+	err      error
 
 	tools  []*llm.ToolUse
 	merger *wirecore.ToolMerger
@@ -238,28 +241,28 @@ func (s *streamer) nextID(prefix string) string {
 // will not take must be caught before what it lost is written, not after.
 func (s *streamer) notePart(p llm.Part) {
 	if sig, _ := wirecore.Signed(p); sig != "" && p.Kind() != llm.KindThinking {
-		s.diags = append(s.diags, unsignedParts(1))
+		s.diags = wirecore.Tally(s.diags, &s.unsigned, unsignedParts(1), 1)
 	}
 	if d, lost := wirecore.ExtraLost([]llm.Part{p}, Name); lost {
 		s.diags = s.diags.Add(d)
 	}
 	if t, ok := p.(*llm.Text); ok {
 		if d, lost := unlistedAnnotations(t); lost {
-			s.diags = append(s.diags, d)
+			s.diags = s.diags.Add(d)
 		}
 	}
 	switch v := p.(type) {
 	case *llm.Thinking:
 		if len(v.Redacted) > 0 {
-			s.diags = append(s.diags, drop(llm.DropThinking, "redacted thinking has no item on this wire"))
+			s.diags = s.diags.Add(drop(llm.DropThinking, "redacted thinking has no item on this wire"))
 		}
 	case *llm.ToolResult:
-		s.diags = append(s.diags, drop(llm.DropToolResult, "a tool result cannot ride on an assistant turn here"))
+		s.diags = s.diags.Add(drop(llm.DropToolResult, "a tool result cannot ride on an assistant turn here"))
 	case *llm.File:
-		s.diags = append(s.diags, drop(llm.DropFile, "an assistant file has no item on this wire"))
+		s.diags = s.diags.Add(drop(llm.DropFile, "an assistant file has no item on this wire"))
 	case *llm.Raw:
 		if _, ok := rawItem(v); !ok {
-			s.diags = append(s.diags, drop(llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
+			s.diags = s.diags.Add(drop(llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))
 		}
 	}
 }
@@ -571,7 +574,7 @@ func (s *streamer) prepareTools() []toolBlock {
 			if _, broken := wirecore.ObjectArgsBroken(t.Args); broken {
 				d := drop(llm.DropToolCall, "this call's arguments did not survive, so it travelled with none rather than with what was meant")
 				d.Field = t.Name
-				s.diags = append(s.diags, d)
+				s.diags = s.diags.Add(d)
 			}
 			args = "{}"
 		}

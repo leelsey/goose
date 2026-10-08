@@ -274,8 +274,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		pend.book(rec)
 		resp.Attempts = attempts
 		answered(resp, pend, noted)
-		resp.Diagnostics = append(resp.Diagnostics, skipped...)
-		resp.Diagnostics = append(resp.Diagnostics, *pend.diags...)
+		resp.Diagnostics = llm.Diagnostics(nil).Add(slices.Concat(resp.Diagnostics, skipped, *pend.diags)...)
 		resp.Policy = a.Policy
 		if err := a.Policy.Check(slices.Concat(resp.Diagnostics, a.Renders.Unrendered(resp))); err != nil {
 			// Refused once it was answered, so the request went and was billed,

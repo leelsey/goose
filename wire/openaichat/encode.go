@@ -342,7 +342,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	var streamErr error
 	checked := 0
 	// The one diagnostic every unsigned part the stream carries is counted on.
-	unsignedAt := -1
+	unsignedAt := 0
 
 	for fr := range s.Frames() {
 		if err := ctx.Err(); err != nil {
@@ -364,12 +364,8 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 				unsigned++
 			}
 		}
-		switch {
-		case unsigned > 0 && unsignedAt >= 0:
-			diags[unsignedAt].Count += unsigned
-		case unsigned > 0:
-			unsignedAt = len(diags)
-			diags = append(diags, unsignedParts(unsigned))
+		if unsigned > 0 {
+			diags = wirecore.Tally(diags, &unsignedAt, unsignedParts(unsigned), unsigned)
 		}
 		delta, d := c.delta(fr.Delta, calls, idx)
 		reason, clean := finishReason(fr.Stop)
