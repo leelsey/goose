@@ -304,8 +304,14 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 	if err != nil {
 		return nil, err
 	}
+	// What folding notes is the attempt's, weighed as its other notes are,
+	// where the attempt keeps notes; otherwise it stays on the answer.
+	var rec llm.Recorder
+	if a.Recorder != nil {
+		rec = a
+	}
 	resp, ferr := wirecore.Fold(s, wirecore.FoldOptions{
-		MaxBufferBytes: a.Limits.MaxBufferBytes, Recorder: a,
+		MaxBufferBytes: a.Limits.MaxBufferBytes, Recorder: rec,
 	})
 	if resp != nil {
 		resp.Provider = p.ID()

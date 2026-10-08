@@ -1129,3 +1129,15 @@ func TestNoStopIsMadeUpAfterAFailureAndOneSaidIsKept(t *testing.T) {
 		t.Fatalf("frames = %+v (%v): the stop the turn said was not kept", frames, err)
 	}
 }
+
+// A caller that keeps no notes of its own is handed what folding noted on the
+// answer, as before the attempt weighed them.
+func TestWhatTheFoldNotesStaysOnTheAnswerWithoutARecorder(t *testing.T) {
+	p := provider(t, Claude, "fake-claude.sh", nil)
+	a := &llm.Attempt{Request: hello(), Model: "test-model"}
+	a.Limits.MaxBufferBytes = 4
+	resp, _ := p.Complete(context.Background(), a)
+	if resp == nil || !resp.Diagnostics.Has(llm.WireBufferFull) {
+		t.Fatalf("answer = %+v: what folding noted went nowhere", resp)
+	}
+}
