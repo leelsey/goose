@@ -936,3 +936,35 @@ func TestAToolServerTheBackendCannotDialIsReported(t *testing.T) {
 		t.Fatalf("servers = %+v", q.seen.Request.MCPServers)
 	}
 }
+
+func TestAFileGoesOnlyToALinkThatReadsItsType(t *testing.T) {
+	takes := func(types ...string) llm.Capabilities {
+		caps := full()
+		caps.FileTypes = types
+		return caps
+	}
+	for name, c := range map[string]struct {
+		caps  llm.Capabilities
+		file  *llm.File
+		reads bool
+	}{
+		"named":             {takes("application/pdf"), &llm.File{MIME: "application/pdf"}, true},
+		"by its family":     {takes("audio/*"), &llm.File{MIME: "audio/wav"}, true},
+		"of another type":   {takes("application/pdf"), &llm.File{MIME: "text/plain"}, false},
+		"read by nobody":    {full(), &llm.File{MIME: "application/pdf"}, false},
+		"of no known type":  {takes("application/pdf"), &llm.File{Data: []byte{0, 1, 2}}, false},
+		"sniffed from data": {takes("application/pdf"), &llm.File{Data: pdf}, true},
+	} {
+		p := &capped{id: "one", caps: c.caps}
+		cl, _ := New(WithProvider(p))
+		r := req()
+		r.Messages[0].Content = append(r.Messages[0].Content, c.file)
+		_, err := cl.Chat(context.Background(), r)
+		if reads := err == nil && p.seen != nil; reads != c.reads {
+			t.Fatalf("%s: read = %v, err = %v", name, reads, err)
+		}
+		if !c.reads && !llm.Diagnostics(llm.AsError(err).Diagnostics).Has(llm.DropFile) {
+			t.Fatalf("%s: err = %v: the refusal does not say a file was why", name, err)
+		}
+	}
+}

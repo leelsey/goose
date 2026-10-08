@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: 2026 Leelsey
+// SPDX-License-Identifier: MIT
+
+package roundtrip
+
+import (
+	"encoding/base64"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/leelsey/goose"
+	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/provider/google"
+	"github.com/leelsey/goose/provider/openai"
+	"github.com/leelsey/goose/usage"
+	"github.com/leelsey/goose/wire"
+	"github.com/leelsey/goose/wire/anthropicmsg"
+	"github.com/leelsey/goose/wire/geminiapi"
+	"github.com/leelsey/goose/wire/openaichat"
+	"github.com/leelsey/goose/wire/openairesp"
+)
+
+var pdfBytes = []byte("%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n")
+
+// recorder is a backend that keeps the last body it was sent and answers it.
+func recorder(t *testing.T, answer string) (*httptest.Server, *string) {
+	t.Helper()
+	var sent string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &sent
+}
+
+const (
+	claudeAnswer = `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"read it"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
+	geminiAnswer = `{"candidates":[{"content":{"role":"model","parts":[{"text":"read it"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`
+	gptAnswer    = `{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"read it"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+	respAnswer   = `{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"read it"}]}],"usage":{"input_tokens":1,"output_tokens":1}}`
+)
+
+func proxyTo(t *testing.T, p llm.Provider, codec wire.Codec, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	c, err := goose.New(goose.WithProvider(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := httpx.New(c, httpx.Options{Codecs: []wire.Codec{codec}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+	return rec
+}
+
+func TestADocumentCrossesEveryWireThatHasOne(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString(pdfBytes)
+	clients := map[string]struct {
+		codec      wire.Codec
+		path, body string
+	}{
+		"anthropic": {anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages",
+			`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","title":"Spec","source":{"type":"base64","media_type":"application/pdf","data":"` + b64 + `"}},{"type":"text","text":"summarise"}]}]}`},
+		"openai": {openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"file","file":{"filename":"Spec","file_data":"data:application/pdf;base64,` + b64 + `"}},{"type":"text","text":"summarise"}]}]}`},
+		"responses": {openairesp.New(openairesp.Options{}), "/v1/responses",
+			`{"model":"m","input":[{"role":"user","content":[{"type":"input_file","filename":"Spec","file_data":"data:application/pdf;base64,` + b64 + `"},{"type":"input_text","text":"summarise"}]}]}`},
+		"google": {geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+			`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/pdf","data":"` + b64 + `"}},{"text":"summarise"}]}]}`},
+	}
+	backends := map[string]struct {
+		build  func(url string) (llm.Provider, error)
+		answer string
+		want   []string
+	}{
+		"anthropic": {func(url string) (llm.Provider, error) {
+			return anthropic.New(anthropic.Options{ID: "up", BaseURL: url, APIKey: "k"})
+		}, claudeAnswer, []string{`"type":"document"`, `"media_type":"application/pdf"`}},
+		"google": {func(url string) (llm.Provider, error) {
+			return google.New(google.Options{ID: "up", BaseURL: url, APIKey: "k"})
+		}, geminiAnswer, []string{`"inlineData"`, `"mimeType":"application/pdf"`}},
+		"openai": {func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", FileTypes: []string{"application/pdf"}})
+		}, gptAnswer, []string{`"type":"file"`, `"file_data":"data:application/pdf;base64,`}},
+	}
+	for cname, client := range clients {
+		for bname, backend := range backends {
+			up, sent := recorder(t, backend.answer)
+			p, err := backend.build(up.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := proxyTo(t, p, client.codec, client.path, client.body)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s to %s: status = %d: %s", cname, bname, rec.Code, rec.Body)
+			}
+			for _, want := range append(backend.want, b64) {
+				if !strings.Contains(*sent, want) {
+					t.Errorf("%s to %s: the backend was not sent %s:\n%s", cname, bname, want, *sent)
+				}
+			}
+		}
+	}
+}
+
+// What the client's own wire says about a document beyond its bytes reaches a
+// backend on that wire: here, that it may be cited.
+func TestADocumentKeepsWhatItsOwnWireSaysOfIt(t *testing.T) {
+	up, sent := recorder(t, claudeAnswer)
+	p, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, p, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages",
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","title":"Spec","context":"the 2026 draft","citations":{"enabled":true},"source":{"type":"text","media_type":"text/plain","data":"The grass is green."}},{"type":"text","text":"what colour?"}]}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	for _, want := range []string{`"citations":{"enabled":true}`, `"context":"the 2026 draft"`, `"title":"Spec"`, `"source":{"data":"The grass is green.","media_type":"text/plain","type":"text"}`} {
+		if !strings.Contains(*sent, want) {
+			t.Errorf("the backend was not sent %s:\n%s", want, *sent)
+		}
+	}
+}
+
+func TestAFileNoLinkReadsIsRefusedBeforeItIsSent(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, p, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/pdf","data":"`+base64.StdEncoding.EncodeToString(pdfBytes)+`"}},{"text":"summarise"}]}]}`)
+	if rec.Code == http.StatusOK || *sent != "" {
+		t.Fatalf("status = %d, sent = %q: a backend that reads no file was handed one", rec.Code, *sent)
+	}
+	if !strings.Contains(rec.Body.String(), llm.DropFile) && !strings.Contains(rec.Header().Get(httpx.DiagnosticsHeader), llm.DropFile) {
+		t.Fatalf("body = %s: the refusal does not say a file was why", rec.Body)
+	}
+}
+
+// Gemini can answer with a recording. A client on its wire is handed it; one
+// on a wire with no field for it is told it did not get it.
+func TestAFileInAnAnswerReachesOnlyAWireThatCarriesIt(t *testing.T) {
+	answer := `{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"audio/L16;codec=pcm;rate=24000","data":"AAAA"}}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`
+	for _, c := range []struct {
+		codec      wire.Codec
+		path, body string
+		carried    bool
+	}{
+		{geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", `{"contents":[{"role":"user","parts":[{"text":"say hi"}]}]}`, true},
+		{anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"say hi"}]}`, false},
+		{openaichat.New(openaichat.Options{}), "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"say hi"}]}`, false},
+	} {
+		up, _ := recorder(t, answer)
+		p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		rec := proxyTo(t, p, c.codec, c.path, c.body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d: %s", c.codec.Name(), rec.Code, rec.Body)
+		}
+		got := strings.Contains(rec.Body.String(), `"audio/l16`) || strings.Contains(rec.Body.String(), `"audio/L16`)
+		reported := strings.Contains(rec.Header().Get(httpx.DiagnosticsHeader), llm.DropFile)
+		if got != c.carried || !c.carried && !reported {
+			t.Fatalf("%s: carried = %v, reported = %v:\n%s", c.codec.Name(), got, reported, rec.Body)
+		}
+	}
+}
+
+func TestWhatAnotherWireSaysOfADocumentIsReportedWhereItCannotGo(t *testing.T) {
+	up, sent := recorder(t, geminiAnswer)
+	p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, err := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","citations":{"enabled":true},"source":{"type":"text","media_type":"text/plain","data":"The grass is green."}},{"type":"text","text":"what colour?"}]}]}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, "VGhlIGdyYXNzIGlzIGdyZWVuLg==") {
+		t.Fatalf("status = %d, sent = %s", rec.Code, *sent)
+	}
+	rows := mem.Records()
+	if len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropExtraField) {
+		t.Fatalf("rows = %+v: a document's own settings went unreported where they could not go", rows)
+	}
+}

@@ -84,7 +84,8 @@ func TestDecodeToolResultAndImage(t *testing.T) {
 	body := `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":[
 		{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"done"}],"is_error":true},
 		{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGk="}},
-		{"type":"document","source":{"type":"url","url":"x"}}
+		{"type":"document","source":{"type":"url","url":"https://leelsey.com/a.pdf"},"title":"A","citations":{"enabled":true}},
+		{"type":"document","source":{"type":"file","file_id":"file_1"}}
 	]}]}`
 	r, _, diags := decode(t, body)
 	parts := r.Messages[0].Content
@@ -95,8 +96,12 @@ func TestDecodeToolResultAndImage(t *testing.T) {
 	if img := parts[1].(*llm.Image); string(img.Data) != "hi" || img.MIME != "image/png" {
 		t.Fatalf("image = %+v", img)
 	}
-	if raw := parts[2].(*llm.Raw); raw.Type != "document" {
-		t.Fatalf("document = %+v", raw)
+	if doc := parts[2].(*llm.File); doc.URL != "https://leelsey.com/a.pdf" || doc.MIME != "application/pdf" || doc.Name != "A" ||
+		doc.ExtraFrom != Name || string(doc.Extra["citations"]) != `{"enabled":true}` {
+		t.Fatalf("document = %+v", doc)
+	}
+	if raw := parts[3].(*llm.Raw); raw.Type != "document" {
+		t.Fatalf("a document only the Files API can name = %+v", raw)
 	}
 	if len(diags) == 0 {
 		t.Fatal("carrying an unknown block must be recorded")

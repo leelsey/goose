@@ -436,7 +436,13 @@ The point of it is that nothing goes missing between the two ends.
   wire is marked with the family that minted it, as base64 on the Gemini wire whose field is bytes,
   and is read back the same way; a wire with no field for a signature reports that it did not
   travel. A generated image is one of the parts, streamed preview by preview on the wire that has an
-  item for it. Anything goose does not model round-trips verbatim instead of being dropped at parse —
+  item for it. So is a file that is not an image — a PDF, a text document, a recording, a video —
+  which crosses to another vendor's wire as that wire's own document or file, with its title and
+  what its own wire said of it, and goes only to a backend that reads its type: Claude reads a PDF
+  or plain text, Bedrock the document formats Converse names, Gemini PDFs, text, audio and video,
+  OpenAI and OpenRouter a PDF, and a `compatible` backend what its `options.file_types` names. A
+  file one vendor stores for its callers is a name only that vendor can resolve, and travels whole
+  on its own wire. Anything goose does not model round-trips verbatim instead of being dropped at parse —
   a request field, a content block, and the fields a backend puts on its own answer, which reach a
   client speaking that same wire. So does what a backend writes beside a text — Anthropic's
   citations, the annotations OpenAI cites a search's sources with — streamed or not, and a client

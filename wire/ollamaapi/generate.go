@@ -166,6 +166,8 @@ func (g *Generate) render(parts []llm.Part) (text, thinking string, diags llm.Di
 			tools++
 		case *llm.Image:
 			diags = append(diags, drop(NameGenerate, llm.DropImage, "an assistant image has no field on this wire"))
+		case *llm.File:
+			diags = append(diags, drop(NameGenerate, llm.DropFile, "an assistant file has no field on this wire"))
 		case *llm.ToolResult:
 			diags = append(diags, drop(NameGenerate, llm.DropToolResult, "a tool result has no field on this wire"))
 		case *llm.Raw:
@@ -312,6 +314,8 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 				tools++
 			case *llm.Image:
 				diags = append(diags, drop(NameGenerate, llm.DropImage, "an assistant image has no field on this wire"))
+			case *llm.File:
+				diags = append(diags, drop(NameGenerate, llm.DropFile, "an assistant file has no field on this wire"))
 			case *llm.ToolResult:
 				diags = append(diags, drop(NameGenerate, llm.DropToolResult, "a tool result has no field on this wire"))
 			case *llm.Raw:

@@ -458,6 +458,9 @@ func TestAnAudioResultKeepsItsKind(t *testing.T) {
 		json.RawMessage(`{"type":"audio","data":"AAEC","mimeType":"audio/wav"}`),
 		json.RawMessage(`{"type":"image","data":"AAEC","mimeType":"image/png"}`),
 	})
+	if f, ok := parts[0].(*llm.File); !ok || f.MIME != "audio/wav" {
+		t.Fatalf("audio = %#v: a recording is a file, not an image of another type", parts[0])
+	}
 	out := encodeContent(parts)
 	if len(out) != 2 {
 		t.Fatalf("blocks = %d", len(out))

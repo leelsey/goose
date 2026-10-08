@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -183,6 +184,19 @@ func encodeBlocks(parts []llm.Part, client bool) ([]json.RawMessage, llm.Diagnos
 				continue
 			}
 			out = append(out, mustJSON(map[string]any{"type": "image", "source": source}))
+		case *llm.File:
+			block, why := documentBlock(v)
+			if client || block == nil {
+				if client {
+					why = "an assistant file has no block on this wire"
+				}
+				diags = append(diags, llm.Diagnostic{
+					Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageEncode,
+					Severity: llm.SeverityLoss, Format: Name, Field: v.MediaType(), Detail: why,
+				})
+				continue
+			}
+			out = append(out, mustJSON(block))
 		case *llm.Raw:
 			if v.Vendor == Name && json.Valid(v.JSON) {
 				out = append(out, v.JSON)
@@ -302,4 +316,37 @@ func textBlock(v *llm.Text) map[string]any {
 	}
 	block["type"], block["text"] = "text", v.Text
 	return block
+}
+
+// DocumentTypes are the media types a document block takes.
+var DocumentTypes = []string{"application/pdf", "text/plain"}
+
+// documentBlock writes a file as a document, or says why it cannot be one.
+func documentBlock(v *llm.File) (map[string]any, string) {
+	var source map[string]any
+	switch mime := v.MediaType(); {
+	case mime == "application/pdf" && len(v.Data) > 0:
+		source = map[string]any{"type": "base64", "media_type": mime, "data": base64.StdEncoding.EncodeToString(v.Data)}
+	case mime == "application/pdf" && v.URL != "":
+		source = map[string]any{"type": "url", "url": v.URL}
+	case mime == "text/plain" && len(v.Data) > 0 && utf8.Valid(v.Data):
+		source = map[string]any{"type": "text", "media_type": mime, "data": string(v.Data)}
+	case mime == "text/plain" && len(v.Data) > 0:
+		return nil, "a text document has to be text, and this one is not"
+	case mime == "application/pdf" || mime == "text/plain":
+		return nil, "the file carried neither bytes nor an address, so there was nothing to send"
+	default:
+		return nil, "a document on this wire is a PDF or plain text, and this file is neither"
+	}
+	block := map[string]any{}
+	if v.ExtraFrom == Name {
+		for k, raw := range v.Extra {
+			block[k] = raw
+		}
+	}
+	block["type"], block["source"] = "document", source
+	if v.Name != "" {
+		block["title"] = v.Name
+	}
+	return block, ""
 }

@@ -138,13 +138,17 @@ base_url = "http://127.0.0.1:11434"
 
 # Any server speaking the chat-completions shape. Declare its extensions. A
 # gateway that wants its key on a header other than Authorization: Bearer takes
-# options.auth_header, and options.auth_prefix in place of "Bearer" on it.
+# options.auth_header, and options.auth_prefix in place of "Bearer" on it. It
+# is sent no file other than an image unless options.file_types, a
+# comma-separated list of media types, names it: a request carrying another is
+# handed to the route's next link instead.
 # [[provider]]
 # id = "gateway"
 # kind = "compatible"
 # base_url = "https://gateway.example/v1"
 # api_key_env = "GATEWAY_KEY"
 # dialect = "stream_usage,extensions"
+# options = { file_types = "application/pdf" }
 
 # A local agent CLI on its own subscription login. base_url is the binary path
 # when it is not on PATH. A relative options.dir or options.temp_dir is beside

@@ -415,6 +415,23 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 				img.MIME, img.Data, img.URL = mime, data, ""
 			}
 			parts = append(parts, img)
+		case "input_file":
+			var data, url, name string
+			_ = field(item, "file_data", &data)
+			_ = field(item, "file_url", &url)
+			_ = field(item, "filename", &name)
+			if mime, b, ok := dataURL(data); ok {
+				parts = append(parts, &llm.File{MIME: mime, Data: b, Name: name})
+				continue
+			}
+			// This wire takes a file by its address only as a PDF; one uploaded
+			// ahead is a name only the backend that holds it can resolve.
+			if url != "" && data == "" {
+				parts = append(parts, &llm.File{MIME: "application/pdf", URL: url, Name: name})
+				continue
+			}
+			raw, d := verbatim(item, kind)
+			parts, diags = append(parts, raw), append(diags, d)
 		default:
 			raw, d := verbatim(item, kind)
 			parts, diags = append(parts, raw), append(diags, d)

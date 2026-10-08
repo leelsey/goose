@@ -27,7 +27,8 @@ destroyed; system prompts silently discarded for three of four CLI providers.
 None of these are fixed by care. They are fixed by making the lossy shape unrepresentable:
 
 - **Content is an ordered list of typed parts.** `Message.Content []Part` is a closed sum with pointer
-  receivers. Text, thinking with its own signature, redacted thinking, tool use, tool result, image and
+  receivers. Text, thinking with its own signature, redacted thinking, tool use, tool result, image,
+  file and
   refusal keep their source order inside a turn, and several thinking blocks keep several signatures.
   Flattening this to `Thinking string` + `Signature string` + a separate `ToolCalls` slice loses
   interleaving and corrupts multi-block thinking on replay.

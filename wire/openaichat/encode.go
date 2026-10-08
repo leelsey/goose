@@ -235,6 +235,8 @@ func (c *Codec) message(m llm.Message, resp *llm.Response) (*outMessage, llm.Dia
 			out.ToolCalls = append(out.ToolCalls, tc)
 		case *llm.Image:
 			diags = append(diags, drop(llm.DropImage, "an image has no place in a chat completion message"))
+		case *llm.File:
+			diags = append(diags, drop(llm.DropFile, "a file has no place in a chat completion message"))
 		case *llm.ToolResult:
 			diags = append(diags, drop(llm.DropToolResult, "a tool result cannot ride on an assistant message"))
 		case *llm.Raw:
@@ -512,6 +514,8 @@ func (c *Codec) delta(parts []llm.Part, calls callOrder, choice int) (*outMessag
 			any = true
 		case *llm.Image:
 			diags = append(diags, drop(llm.DropImage, "an image cannot be streamed on this wire"))
+		case *llm.File:
+			diags = append(diags, drop(llm.DropFile, "a file cannot be streamed on this wire"))
 		case *llm.ToolResult:
 			diags = append(diags, drop(llm.DropToolResult, "a tool result cannot be streamed on this wire"))
 		case *llm.Raw:

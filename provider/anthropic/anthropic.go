@@ -98,6 +98,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolErrors:         true,
 		ImageIn:            true,
 		ImageTypes:         slices.Clone(imageTypes),
+		FileTypes:          slices.Clone(anthropicmsg.DocumentTypes),
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,

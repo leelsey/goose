@@ -424,6 +424,23 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 				img.MIME, img.Data, img.URL = mime, data, ""
 			}
 			parts = append(parts, img)
+		case "file":
+			var f struct {
+				Data string `json:"file_data"`
+				Name string `json:"filename"`
+			}
+			if raw, ok := item["file"]; ok {
+				if err := json.Unmarshal(raw, &f); err != nil {
+					return nil, diags, llm.Errorf(llm.KindInvalidRequest, "file: %v", err)
+				}
+			}
+			// A file uploaded ahead is a name only the backend that holds it
+			// can resolve, and travels as it was written.
+			if mime, data, ok := dataURL(f.Data); ok {
+				parts = append(parts, &llm.File{MIME: mime, Data: data, Name: f.Name})
+				continue
+			}
+			fallthrough
 		default:
 			b, _ := json.Marshal(item)
 			parts = append(parts, &llm.Raw{Vendor: Name, Type: kind, JSON: b})

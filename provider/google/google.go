@@ -86,6 +86,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolChoice:         true,
 		ToolResults:        true,
 		ImageIn:            true,
+		FileTypes:          []string{"application/pdf", "text/*", "audio/*", "video/*"},
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyGoogle,

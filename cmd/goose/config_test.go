@@ -820,6 +820,13 @@ id = "o"
 kind = "openrouter"
 options = { allow_fallbacks = "no" }
 `},
+		{"a file type that is not a media type", `
+[[provider]]
+id = "g"
+kind = "compatible"
+base_url = "https://gateway.example/v1"
+options = { file_types = "application/pdf,pdf" }
+`},
 		{"a setting the kind never looks at", `
 [[provider]]
 id = "o"
@@ -1536,5 +1543,19 @@ func TestAToolServerThatWillNotStartIsNamedOnce(t *testing.T) {
 	}
 	if n := strings.Count(err.Error(), "files"); n != 1 {
 		t.Fatalf("error = %v: the server is named %d times", err, n)
+	}
+}
+
+func TestACompatibleBackendReadsTheFileTypesItIsGiven(t *testing.T) {
+	p, err := newProvider(Provider{
+		ID: "g", Kind: "compatible", BaseURL: "https://gateway.example/v1",
+		Options: map[string]string{"file_types": "Application/PDF, audio/*"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := p.Capabilities()
+	if !caps.TakesFile("application/pdf") || !caps.TakesFile("audio/wav") || caps.TakesFile("video/mp4") {
+		t.Fatalf("file types = %v", caps.FileTypes)
 	}
 }

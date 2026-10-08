@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,10 @@ type Options struct {
 	// ResponsesBody is Body for the Responses shape alone, for a field that
 	// belongs there and nowhere else.
 	ResponsesBody map[string]any
+	// FileTypes are the media types of the files other than images a backend
+	// that is not OpenAI's own reads, as llm.Capabilities spells them. OpenAI's
+	// own reads a PDF.
+	FileTypes []string
 }
 
 type Provider struct {
@@ -142,6 +147,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolResults:        true,
 		ImageIn:            true,
 		ImageTypes:         p.imageTypes(),
+		FileTypes:          p.fileTypes(),
 		Thinking:           p.opts.Dialect.Responses,
 		ThinkingSignatures: p.opts.Dialect.Responses,
 		Signer:             llm.FamilyOpenAI,
@@ -162,6 +168,13 @@ func (p *Provider) imageTypes() []string {
 		return nil
 	}
 	return []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+}
+
+func (p *Provider) fileTypes() []string {
+	if official(p.opts.BaseURL) {
+		return []string{"application/pdf"}
+	}
+	return slices.Clone(p.opts.FileTypes)
 }
 
 func (p *Provider) connectors() bool {
@@ -447,4 +460,24 @@ func (p *Provider) wires() []string {
 		return []string{"openai", "openai-responses"}
 	}
 	return []string{"openai"}
+}
+
+// fileName is what a file is called on a wire that wants a name for every one.
+func fileName(v *llm.File) string {
+	if v.Name != "" {
+		return v.Name
+	}
+	ext := "bin"
+	if _, sub, ok := strings.Cut(v.MediaType(), "/"); ok && sub != "" {
+		ext = sub
+	}
+	return "file." + ext
+}
+
+func fileByAddress(provider string) llm.Diagnostic {
+	return llm.Diagnostic{
+		Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageRequest,
+		Severity: llm.SeverityLoss, Provider: provider,
+		Detail: "chat completions take a file as its bytes, and this one came as an address",
+	}
 }

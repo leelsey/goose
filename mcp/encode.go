@@ -73,12 +73,18 @@ func encodeParts(parts []llm.Part, depth int, room *budget) []json.RawMessage {
 		case *llm.Refusal:
 			add(mustJSON(map[string]any{"type": "text", "text": v.Text}))
 		case *llm.Image:
-			kind := "image"
-			if strings.HasPrefix(v.MIME, "audio/") {
-				kind = "audio"
+			add(mustJSON(map[string]any{
+				"type": "image", "mimeType": v.MIME,
+				"data": base64.StdEncoding.EncodeToString(v.Data),
+			}))
+		case *llm.File:
+			// This wire has a block for a recording and none for any other file.
+			if text := describe(p); !strings.HasPrefix(v.MediaType(), "audio/") || len(v.Data) == 0 {
+				add(mustJSON(map[string]any{"type": "text", "text": text}))
+				continue
 			}
 			add(mustJSON(map[string]any{
-				"type": kind, "mimeType": v.MIME,
+				"type": "audio", "mimeType": v.MediaType(),
 				"data": base64.StdEncoding.EncodeToString(v.Data),
 			}))
 		case *llm.ToolResult:
@@ -165,6 +171,8 @@ func describe(p llm.Part) string {
 		if v.Text != "" {
 			return v.Text
 		}
+	case *llm.File:
+		return strings.TrimSpace("file " + v.Name + " (" + v.MediaType() + ")")
 	case *llm.ToolUse:
 		if len(v.Args) > 0 {
 			return v.Name + " " + string(v.Args)

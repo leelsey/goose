@@ -226,6 +226,8 @@ func (s *streamer) notePart(p llm.Part) {
 		}
 	case *llm.Image:
 		s.note(llm.DropImage, "an assistant image has no block on this wire")
+	case *llm.File:
+		s.note(llm.DropFile, "an assistant file has no block on this wire")
 	case *llm.ToolResult:
 		s.note(llm.DropToolResult, "a tool result cannot be streamed from an assistant turn")
 	case *llm.Raw:

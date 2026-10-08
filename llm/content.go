@@ -19,6 +19,7 @@ const (
 	KindToolUse    PartKind = "tool_use"
 	KindToolResult PartKind = "tool_result"
 	KindImage      PartKind = "image"
+	KindFile       PartKind = "file"
 	KindRefusal    PartKind = "refusal"
 	KindRaw        PartKind = "raw"
 )
@@ -103,6 +104,26 @@ type Image struct {
 	Signer    Family
 }
 
+// File is a document, a recording, a video or anything else a turn carries
+// that is not an image: its bytes or where to fetch it, and the media type that
+// says which. A file only one vendor can name, such as one it stores for its
+// own callers, stays a Raw part on that vendor's wire.
+type File struct {
+	MIME string
+	Data []byte
+	URL  string
+	// Name is the file's name or title, on a wire that has a field for one.
+	Name string
+	// Signature is Gemini's, as on an Image.
+	Signature string
+	Signer    Family
+	// Extra is what the vendor ExtraFrom wrote beside the file that goose does
+	// not model, such as whether a document may be cited, for that vendor's
+	// wire to write back.
+	Extra     map[string]json.RawMessage
+	ExtraFrom string
+}
+
 type Refusal struct {
 	Text string
 }
@@ -118,6 +139,7 @@ func (*Thinking) Kind() PartKind   { return KindThinking }
 func (*ToolUse) Kind() PartKind    { return KindToolUse }
 func (*ToolResult) Kind() PartKind { return KindToolResult }
 func (*Image) Kind() PartKind      { return KindImage }
+func (*File) Kind() PartKind       { return KindFile }
 func (*Refusal) Kind() PartKind    { return KindRefusal }
 func (*Raw) Kind() PartKind        { return KindRaw }
 
@@ -126,6 +148,7 @@ func (*Thinking) part()   {}
 func (*ToolUse) part()    {}
 func (*ToolResult) part() {}
 func (*Image) part()      {}
+func (*File) part()       {}
 func (*Refusal) part()    {}
 func (*Raw) part()        {}
 
@@ -134,18 +157,33 @@ func (*Raw) part()        {}
 // caller's wire had no field for one, the bytes say what they are if they say
 // anything; empty is a type nobody can tell.
 func (i *Image) MediaType() string {
-	mime := i.MIME
-	if mime == "" && len(i.Data) > 0 {
-		mime = http.DetectContentType(i.Data)
-	}
-	mime, _, _ = strings.Cut(mime, ";")
-	switch mime = strings.ToLower(strings.TrimSpace(mime)); mime {
+	switch mime := mediaType(i.MIME, i.Data); mime {
 	case "image/jpg", "image/pjpeg":
 		return "image/jpeg"
-	case "application/octet-stream":
+	default:
+		return mime
+	}
+}
+
+// MediaType is the file's media type as a backend reads one, as an image's is.
+func (f *File) MediaType() string { return mediaType(f.MIME, f.Data) }
+
+func mediaType(mime string, data []byte) string {
+	if mime == "" && len(data) > 0 {
+		mime = http.DetectContentType(data)
+	}
+	mime, _, _ = strings.Cut(mime, ";")
+	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "application/octet-stream" {
 		return ""
 	}
 	return mime
+}
+
+// IsImage says a media type is an image's, which travels as an Image rather
+// than a File.
+func IsImage(mime string) bool {
+	mime, _, _ = strings.Cut(mime, ";")
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), "image/")
 }
 
 func TextOf(parts []Part) string {
@@ -216,6 +254,11 @@ func clonePart(p Part) Part {
 			c.Index = &i
 		}
 		return &c
+	case *File:
+		c := *v
+		c.Data = append([]byte(nil), v.Data...)
+		c.Extra = cloneExtra(v.Extra)
+		return &c
 	case *Refusal:
 		c := *v
 		return &c
@@ -243,6 +286,8 @@ func dropCode(k PartKind) string {
 	switch k {
 	case KindImage:
 		return DropImage
+	case KindFile:
+		return DropFile
 	case KindThinking:
 		return DropThinking
 	case KindToolUse:

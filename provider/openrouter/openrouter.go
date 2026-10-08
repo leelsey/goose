@@ -71,6 +71,9 @@ func New(o Options) (*Provider, error) {
 		MaxRetries: o.MaxRetries, Timeout: o.Timeout, Header: h,
 		AllowClientKey: o.AllowClientKey, Body: body,
 		Dialect: openai.Dialect{StreamUsage: true, Extensions: true, PerModelCeiling: true},
+		// OpenRouter reads a PDF for any model, parsing it itself for one that
+		// cannot.
+		FileTypes: []string{"application/pdf"},
 	})
 	if err != nil {
 		return nil, err

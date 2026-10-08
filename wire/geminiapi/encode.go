@@ -121,6 +121,20 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 				continue
 			}
 			out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": v.MIME, "fileUri": v.URL}}, sig))
+		case *llm.File:
+			mime := v.MediaType()
+			switch {
+			case mime == "":
+				diags = append(diags, drop(llm.DropFile, "a file whose type nobody can tell has no part on this wire, which names the type of every one"))
+			case len(v.Data) > 0:
+				out = append(out, signed(map[string]any{"inlineData": map[string]any{
+					"mimeType": mime, "data": base64.StdEncoding.EncodeToString(v.Data),
+				}}, sig))
+			case v.URL != "":
+				out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, sig))
+			default:
+				diags = append(diags, drop(llm.DropFile, "the file carried neither bytes nor a reference, so there was nothing to send"))
+			}
 		case *llm.Raw:
 			if v.Vendor == Name && json.Valid(v.JSON) {
 				out = append(out, v.JSON)

@@ -246,6 +246,8 @@ func (s *streamer) notePart(p llm.Part) {
 		}
 	case *llm.ToolResult:
 		s.diags = append(s.diags, drop(llm.DropToolResult, "a tool result cannot ride on an assistant turn here"))
+	case *llm.File:
+		s.diags = append(s.diags, drop(llm.DropFile, "an assistant file has no item on this wire"))
 	case *llm.Raw:
 		if _, ok := rawItem(v); !ok {
 			s.diags = append(s.diags, drop(llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))

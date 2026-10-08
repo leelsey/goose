@@ -6,8 +6,11 @@ package bedrock
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -105,6 +108,19 @@ func (p *Provider) Bind(env llm.Env) error {
 // imageTypes are the formats an image block takes, as media types.
 var imageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
 
+// documentFormats are the formats a document block takes, by media type.
+var documentFormats = map[string]string{
+	"application/pdf":    "pdf",
+	"text/csv":           "csv",
+	"application/msword": "doc",
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+	"application/vnd.ms-excel": "xls",
+	"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+	"text/html":     "html",
+	"text/plain":    "txt",
+	"text/markdown": "md",
+}
+
 func (p *Provider) Capabilities() llm.Capabilities {
 	return llm.Capabilities{
 		Streaming:          true,
@@ -117,6 +133,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolErrors:         true,
 		ImageIn:            true,
 		ImageTypes:         slices.Clone(imageTypes),
+		FileTypes:          slices.Sorted(maps.Keys(documentFormats)),
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,
@@ -577,6 +594,23 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics) ([]map[string]any, 
 				"format": format,
 				"source": map[string]any{"bytes": base64.StdEncoding.EncodeToString(v.Data)},
 			}})
+		case *llm.File:
+			format, ok := documentFormats[v.MediaType()]
+			if !ok || len(v.Data) == 0 {
+				detail := "this backend takes a document's bytes, not an address"
+				if !ok {
+					detail = "a document here is one of the formats Converse names, and this file is none of them"
+				}
+				local = append(local, llm.Diagnostic{
+					Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StageRequest,
+					Severity: llm.SeverityLoss, Field: v.MediaType(), Detail: detail,
+				})
+				continue
+			}
+			out = append(out, map[string]any{"document": map[string]any{
+				"format": format, "name": documentName(v.Name, v.Data),
+				"source": map[string]any{"bytes": base64.StdEncoding.EncodeToString(v.Data)},
+			}})
 		case *llm.Raw:
 			local = append(local, llm.Diagnostic{
 				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageRequest,
@@ -737,4 +771,27 @@ func decodeBlocks(blocks []json.RawMessage) ([]llm.Part, llm.Diagnostics) {
 		}
 	}
 	return out, diags
+}
+
+// documentName is a name Converse takes for a document: letters, digits,
+// single spaces, hyphens, parentheses and square brackets. Two documents in
+// one request may not share one, so each ends in a mark of its own bytes.
+func documentName(name string, data []byte) string {
+	var b strings.Builder
+	space := false
+	for _, r := range name {
+		if b.Len() >= 160 {
+			break
+		}
+		switch {
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-()[]", r):
+			b.WriteRune(r)
+			space = false
+		case !space && b.Len() > 0:
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	sum := sha256.Sum256(data)
+	return strings.TrimSpace(strings.TrimSpace(b.String()) + " " + hex.EncodeToString(sum[:4]))
 }

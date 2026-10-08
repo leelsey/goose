@@ -48,6 +48,13 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 			Detail: "this backend cannot read " + img + ", and answering without it answers a different question",
 		})
 	}
+	if file, found := unreadableFile(req, caps); found {
+		fail(llm.Diagnostic{
+			Code: llm.DropFile, Class: llm.ClassContent, Stage: llm.StagePlan,
+			Severity: llm.SeverityFatal, Provider: a.Provider, Model: a.Model,
+			Detail: "this backend cannot read " + file + ", and answering without it answers a different question",
+		})
+	}
 
 	if !caps.ToolResults && hasToolResult(req) {
 		fail(llm.Diagnostic{
@@ -190,11 +197,11 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 		})
 		req.Extra = nil
 	}
-	if fields, n := stripTextExtras(req, caps); n > 0 {
+	if fields, n := stripCarried(req, caps); n > 0 {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
 			Severity: llm.SeverityLoss, Provider: a.Provider, Count: n, Field: fields,
-			Detail: "what a vendor wrote beside a text, such as its citations, belongs to that vendor's wire, which is not the one this backend speaks",
+			Detail: "what a vendor wrote beside a text or a file, such as citations, belongs to that vendor's wire, which is not the one this backend speaks",
 		})
 	}
 	if req.Thinking != nil && !caps.Thinking {
@@ -373,7 +380,7 @@ func carriedChoice(req *llm.Request) llm.ToolMode {
 }
 
 func hasImage(req *llm.Request) bool {
-	return firstImage(req, func(*llm.Image) bool { return true }) != nil
+	return firstPart(req, func(p llm.Part) bool { return p.Kind() == llm.KindImage }) != nil
 }
 
 // unreadableImage is the media type of the first image the request carries
@@ -383,30 +390,49 @@ func unreadableImage(req *llm.Request, types []string) string {
 	if len(types) == 0 {
 		return ""
 	}
-	img := firstImage(req, func(img *llm.Image) bool {
+	img, _ := firstPart(req, func(p llm.Part) bool {
+		img, ok := p.(*llm.Image)
+		if !ok {
+			return false
+		}
 		mt := img.MediaType()
 		return mt != "" && !slices.Contains(types, mt)
-	})
+	}).(*llm.Image)
 	if img == nil {
 		return ""
 	}
 	return img.MediaType()
 }
 
-// firstImage is the first image in the request that match accepts, looking in
+// unreadableFile is the media type of the first file the request carries that
+// the backend does not read, or empty when it reads every one. A file whose
+// type nobody can tell is one it cannot be shown to read.
+func unreadableFile(req *llm.Request, caps llm.Capabilities) (string, bool) {
+	f, _ := firstPart(req, func(p llm.Part) bool {
+		f, ok := p.(*llm.File)
+		return ok && !caps.TakesFile(f.MediaType())
+	}).(*llm.File)
+	if f == nil {
+		return "", false
+	}
+	if mt := f.MediaType(); mt != "" {
+		return mt, true
+	}
+	return "a file of a type nobody can tell", true
+}
+
+// firstPart is the first part in the request that match accepts, looking in
 // the system prompt and in a tool's result as well as in each turn.
-func firstImage(req *llm.Request, match func(*llm.Image) bool) *llm.Image {
-	in := func(parts []llm.Part) *llm.Image {
+func firstPart(req *llm.Request, match func(llm.Part) bool) llm.Part {
+	in := func(parts []llm.Part) llm.Part {
 		for _, p := range parts {
-			switch v := p.(type) {
-			case *llm.Image:
-				if match(v) {
-					return v
-				}
-			case *llm.ToolResult:
-				for _, q := range v.Content {
-					if img, ok := q.(*llm.Image); ok && match(img) {
-						return img
+			if match(p) {
+				return p
+			}
+			if tr, ok := p.(*llm.ToolResult); ok {
+				for _, q := range tr.Content {
+					if match(q) {
+						return q
 					}
 				}
 			}
@@ -414,8 +440,8 @@ func firstImage(req *llm.Request, match func(*llm.Image) bool) *llm.Image {
 		return nil
 	}
 	for _, m := range req.Messages {
-		if img := in(m.Content); img != nil {
-			return img
+		if p := in(m.Content); p != nil {
+			return p
 		}
 	}
 	return in(req.System)
@@ -575,6 +601,8 @@ func stripSignatures(req *llm.Request, caps llm.Capabilities) int {
 				v.Signature, v.Signer = "", ""
 			case *llm.Image:
 				v.Signature, v.Signer = "", ""
+			case *llm.File:
+				v.Signature, v.Signer = "", ""
 			}
 			kept = append(kept, p)
 		}
@@ -649,6 +677,8 @@ func partBytes(parts []llm.Part) int64 {
 			n += int64(len(v.ID)+len(v.Name)) + partBytes(v.Content)
 		case *llm.Image:
 			n += int64(len(v.MIME)) + int64(len(v.Data)+len(v.URL))*4/3
+		case *llm.File:
+			n += int64(len(v.MIME)+len(v.Name)) + int64(len(v.Data)+len(v.URL))*4/3
 		case *llm.Refusal:
 			n += int64(len(v.Text))
 		case *llm.Raw:
@@ -704,31 +734,36 @@ func extraDetail(from string, caps llm.Capabilities) string {
 	return "these fields belong to the " + from + " wire, which is not the one this backend speaks"
 }
 
-// stripTextExtras takes what a vendor wrote beside a text off every text the
-// backend would not take it on, and says which fields went and from how many.
-func stripTextExtras(req *llm.Request, caps llm.Capabilities) (string, int) {
+// stripCarried takes what a vendor wrote beside a text or a file off every
+// one the backend would not take it on, and says which fields went and from
+// how many.
+func stripCarried(req *llm.Request, caps llm.Capabilities) (string, int) {
 	gone := map[string]json.RawMessage{}
 	n := 0
-	text := func(t *llm.Text) {
-		if len(t.Extra) == 0 || caps.Takes(t.ExtraFrom) {
+	drop := func(extra *map[string]json.RawMessage, from *string) {
+		if len(*extra) == 0 || caps.Takes(*from) {
 			return
 		}
-		for k, raw := range t.Extra {
+		for k, raw := range *extra {
 			gone[k] = raw
 		}
-		t.Extra, t.ExtraFrom = nil, ""
+		*extra, *from = nil, ""
 		n++
+	}
+	one := func(p llm.Part) {
+		switch v := p.(type) {
+		case *llm.Text:
+			drop(&v.Extra, &v.ExtraFrom)
+		case *llm.File:
+			drop(&v.Extra, &v.ExtraFrom)
+		}
 	}
 	strip := func(parts []llm.Part) {
 		for _, p := range parts {
-			switch v := p.(type) {
-			case *llm.Text:
-				text(v)
-			case *llm.ToolResult:
-				for _, q := range v.Content {
-					if t, ok := q.(*llm.Text); ok {
-						text(t)
-					}
+			one(p)
+			if tr, ok := p.(*llm.ToolResult); ok {
+				for _, q := range tr.Content {
+					one(q)
 				}
 			}
 		}

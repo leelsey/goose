@@ -793,6 +793,10 @@ func decodeContent(blocks []json.RawMessage) []llm.Part {
 				out = append(out, &llm.Raw{Vendor: "mcp", Type: block.Type, JSON: raw})
 				continue
 			}
+			if block.Type == "audio" {
+				out = append(out, &llm.File{MIME: block.MIMEType, Data: data})
+				continue
+			}
 			out = append(out, &llm.Image{MIME: block.MIMEType, Data: data})
 		case "resource":
 			if block.Resource != nil && block.Resource.Text != "" {

@@ -348,9 +348,17 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			if err != nil {
 				return nil, diags, llm.Errorf(llm.KindInvalidRequest, "inlineData: %v", err)
 			}
-			out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
+			if media(p.InlineData.MimeType) {
+				out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
+			} else {
+				out = append(out, &llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
+			}
 		case p.FileData != nil:
-			out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
+			if media(p.FileData.MimeType) {
+				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
+			} else {
+				out = append(out, &llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
+			}
 		case p.Thought:
 			out = append(out, &llm.Thinking{Text: p.Text, Signature: sig, Signer: signer})
 		case p.Text != "" || sig != "" && textLike(item):
@@ -369,3 +377,8 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 	return wirecore.Field(m, key, dst)
 }
+
+// media says inline data is an image, which every wire has a part for; any
+// other type is a file. Data that names no type is taken as the image it
+// usually is.
+func media(mime string) bool { return mime == "" || llm.IsImage(mime) }

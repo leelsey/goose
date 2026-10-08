@@ -8,6 +8,14 @@ it was touched; a handful of reported problems turned out not to be problems and
 were left alone.
 
 ### Fixed
+- A document reached only a backend on the wire it was written for. A PDF or
+  text document from an Anthropic, OpenAI or Responses client was carried as a
+  block no other vendor's backend could take, and a PDF, a recording or a video
+  a Gemini client sent inline read as an image of that type. A file is now one
+  of the parts: it crosses to another vendor's wire as that wire's document or
+  file, and goes only to a backend that reads its type. One that reads none
+  of it is passed over before anything is sent, so the next link answers. An
+  audio result from a tool server is a file rather than an image.
 - What a backend writes beside a text was dropped without a word, on its own
   wire as on any other: Anthropic's citations, from a document or a search, and
   the annotations OpenAI cites a search's sources with, in Responses and chat
@@ -1102,6 +1110,10 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `llm.File` is a document, a recording or a video, with `llm.KindFile`,
+  `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.
+  `openai.Options.FileTypes` and a `compatible` backend's `options.file_types`
+  say which files a backend other than OpenAI's own reads.
 - `llm.Renders.Extra` names the wires whose fields beside a text or a file a
   destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,

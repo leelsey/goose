@@ -281,6 +281,16 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 				}
 				content = append(content, map[string]any{"type": "image_url", "image_url": img})
 				listed = true
+			case *llm.File:
+				if len(v.Data) == 0 {
+					diags = append(diags, fileByAddress(provider))
+					continue
+				}
+				content = append(content, map[string]any{"type": "file", "file": map[string]any{
+					"filename":  fileName(v),
+					"file_data": "data:" + v.MediaType() + ";base64," + base64.StdEncoding.EncodeToString(v.Data),
+				}})
+				listed = true
 			case *llm.ToolUse:
 				args := string(v.Args)
 				if args == "" {

@@ -592,3 +592,30 @@ func TestAnImageIsSentInTheFormatConverseNames(t *testing.T) {
 		t.Errorf("image types = %v: Converse reads four", types)
 	}
 }
+
+func TestADocumentIsSentAsConverseNamesIt(t *testing.T) {
+	p, bodies, _ := serve(t, cached())
+	r := hello()
+	r.Messages[0].Content = append(r.Messages[0].Content,
+		&llm.File{MIME: "application/pdf", Data: []byte("%PDF-1.4"), Name: "Q3 report: final.v2 (draft)!"},
+		&llm.File{MIME: "text/markdown", Data: []byte("# notes")},
+		&llm.File{MIME: "application/pdf", URL: "https://leelsey.com/a.pdf"},
+	)
+	resp, err := p.Complete(context.Background(), attempt(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := (*bodies)[0]
+	for _, want := range []string{`"format":"pdf"`, `"name":"Q3 report final v2 (draft) `, `"format":"md"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body = %s: want %s", body, want)
+		}
+	}
+	if strings.Contains(body, "leelsey.com") || !resp.Diagnostics.Has(llm.DropFile) {
+		t.Errorf("diagnostics = %v: a document given by address cannot be sent here, and that is said", resp.Diagnostics.Codes())
+	}
+	caps := p.Capabilities()
+	if !caps.TakesFile("text/csv") || caps.TakesFile("audio/wav") {
+		t.Errorf("file types = %v", caps.FileTypes)
+	}
+}

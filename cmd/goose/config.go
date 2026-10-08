@@ -572,7 +572,7 @@ func optionsFor(kind string) []string {
 	case "openai":
 		return []string{"organisation", "project"}
 	case "compatible":
-		return []string{"auth_header", "auth_prefix"}
+		return []string{"auth_header", "auth_prefix", "file_types"}
 	case "azure":
 		return []string{"api_version", "deployment", "resource"}
 	case "cloudflare":
@@ -642,6 +642,11 @@ func checkOptions(id string, p Provider) error {
 		}
 		if n, err := strconv.Atoi(v); err != nil || n < 0 {
 			return fmt.Errorf("provider %q: option %s is %q; it must be a whole number", id, name, v)
+		}
+	}
+	for _, t := range mediaTypes(p.Options["file_types"]) {
+		if kind, sub, ok := strings.Cut(t, "/"); !ok || kind == "" || sub == "" || strings.ContainsAny(t, " ;\t") {
+			return fmt.Errorf("provider %q: option file_types names %q, which is not a media type", id, t)
 		}
 	}
 	if v := p.Options["allow_fallbacks"]; v != "" && v != "true" && v != "false" {

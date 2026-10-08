@@ -67,6 +67,7 @@ const (
 	DropToolResult     = "drop.tool_result"
 	DropToolError      = "drop.tool_error"
 	DropImage          = "drop.image"
+	DropFile           = "drop.file"
 	DropCandidate      = "drop.candidate"
 	DropUnknownBlock   = "drop.unknown_block"
 	DropRefusal        = "drop.refusal"
@@ -107,7 +108,7 @@ const (
 
 func Codes() []string {
 	return []string{
-		DropThinking, DropSignature, DropToolCall, DropToolResult, DropImage,
+		DropThinking, DropSignature, DropToolCall, DropToolResult, DropImage, DropFile,
 		DropCandidate, DropUnknownBlock, DropRefusal, DropSystemPrompt, DropExtraField,
 		DropCacheHint, DropToolDefinition, DropMCPServer, DropMessage, DropToolError,
 		CapNoStreamUsage, CapNoSessions, CapSessionElsewhere, CapCeilingRespelt,

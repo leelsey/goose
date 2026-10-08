@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -252,6 +253,10 @@ type Capabilities struct {
 	// ImageTypes lists the media types of the images this backend reads, as
 	// Image.MediaType spells them; empty reads whatever it is sent.
 	ImageTypes []string
+	// FileTypes lists the media types of the files other than images this
+	// backend reads, a type ending in /* naming every subtype of it; empty
+	// reads none.
+	FileTypes []string
 
 	Thinking           bool
 	ThinkingSignatures bool
@@ -284,6 +289,7 @@ type Renders struct {
 	Thinking   bool
 	ToolCalls  bool
 	Images     bool
+	Files      bool
 	Candidates int
 	// Raw names the vendors whose blocks, carried verbatim as Raw, the
 	// destination writes out whole. Any other vendor's it drops.
@@ -294,7 +300,7 @@ type Renders struct {
 }
 
 func (r Renders) Declared() bool {
-	return r.Thinking || r.ToolCalls || r.Images || r.Candidates > 0
+	return r.Thinking || r.ToolCalls || r.Images || r.Files || r.Candidates > 0
 }
 
 // Unrendered is a loss for each part of an answer that the destination has no
@@ -354,6 +360,20 @@ func (r Renders) unrendered(parts []Part) Diagnostics {
 					Detail:   "this format has no field for an image in an answer, so it would not be delivered",
 				})
 			}
+		case *File:
+			if !r.Files {
+				out = append(out, Diagnostic{
+					Code: DropFile, Class: ClassContent, Stage: StageEncode,
+					Severity: SeverityLoss, Field: v.MediaType(),
+					Detail: "this format has no field for a file in an answer, so it would not be delivered",
+				})
+			} else if len(v.Extra) > 0 && !slices.Contains(r.Extra, v.ExtraFrom) {
+				out = append(out, Diagnostic{
+					Code: DropExtraField, Class: ClassContent, Stage: StageEncode,
+					Severity: SeverityLoss, Field: ExtraFields(v.Extra),
+					Detail: "what " + v.ExtraFrom + " wrote beside this file has no field on this wire",
+				})
+			}
 		case *ToolUse:
 			if !r.ToolCalls {
 				out = append(out, Diagnostic{
@@ -365,6 +385,19 @@ func (r Renders) unrendered(parts []Part) Diagnostics {
 		}
 	}
 	return out
+}
+
+// TakesFile says the backend reads a file of this media type.
+func (c Capabilities) TakesFile(mime string) bool {
+	if mime == "" {
+		return false
+	}
+	for _, t := range c.FileTypes {
+		if t == mime || strings.HasSuffix(t, "/*") && strings.HasPrefix(mime, strings.TrimSuffix(t, "*")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c Capabilities) Takes(wire string) bool {

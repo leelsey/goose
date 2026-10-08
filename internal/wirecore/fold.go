@@ -232,6 +232,12 @@ func (f *Folder) merge(c *choice, p llm.Part) {
 	case *llm.Image:
 		f.mergeImage(c, v)
 
+	case *llm.File:
+		// A file arrives whole, so there is nothing to gather it with.
+		if f.grow(c, len(v.Data), "file") {
+			c.parts = append(c.parts, v)
+		}
+
 	case *llm.ToolResult:
 		c.parts = append(c.parts, v)
 

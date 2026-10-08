@@ -32,6 +32,8 @@ func Signed(p llm.Part) (string, llm.Family) {
 		return v.Signature, v.Signer
 	case *llm.Image:
 		return v.Signature, v.Signer
+	case *llm.File:
+		return v.Signature, v.Signer
 	}
 	return "", ""
 }

@@ -229,6 +229,8 @@ func (c *Chat) message(parts []llm.Part, format string) (*outMessage, llm.Diagno
 			out.ToolCalls = append(out.ToolCalls, tc)
 		case *llm.Image:
 			diags = append(diags, drop(format, llm.DropImage, "an assistant image has no field on this wire"))
+		case *llm.File:
+			diags = append(diags, drop(format, llm.DropFile, "an assistant file has no field on this wire"))
 		case *llm.ToolResult:
 			diags = append(diags, drop(format, llm.DropToolResult, "a tool result cannot ride on an assistant message"))
 		case *llm.Raw:
@@ -383,6 +385,8 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 				pendingTools = merger.Tools()
 			case *llm.Image:
 				diags = append(diags, drop(NameChat, llm.DropImage, "an assistant image has no field on this wire"))
+			case *llm.File:
+				diags = append(diags, drop(NameChat, llm.DropFile, "an assistant file has no field on this wire"))
 			case *llm.ToolResult:
 				diags = append(diags, drop(NameChat, llm.DropToolResult, "a tool result cannot ride on an assistant message"))
 			case *llm.Raw:

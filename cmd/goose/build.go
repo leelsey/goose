@@ -202,6 +202,7 @@ func newProvider(p Provider) (llm.Provider, error) {
 			Dialect: dialect, MaxRetries: p.MaxRetries, Timeout: timeout,
 			AllowClientKey: p.ClientKey, Header: headerOf(p.Headers),
 			AuthHeader: p.Options["auth_header"], AuthPrefix: p.Options["auth_prefix"],
+			FileTypes: mediaTypes(p.Options["file_types"]),
 		})
 	case "azure":
 		if p.Options["resource"] == "" && p.BaseURL == "" {
@@ -318,6 +319,15 @@ func splitList(s string) []string {
 		if v := strings.TrimSpace(p); v != "" {
 			out = append(out, v)
 		}
+	}
+	return out
+}
+
+// mediaTypes reads a list of media types, which are not case sensitive.
+func mediaTypes(s string) []string {
+	out := splitList(s)
+	for i, t := range out {
+		out[i] = strings.ToLower(t)
 	}
 	return out
 }

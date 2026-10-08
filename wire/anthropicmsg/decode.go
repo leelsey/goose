@@ -369,8 +369,12 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 				})
 			}
 			parts = append(parts, &llm.ToolResult{ID: id, Content: inner, IsError: isError})
-		case "image":
-			img, err := decodeImage(item)
+		case "image", "document":
+			decode := decodeImage
+			if kind == "document" {
+				decode = decodeDocument
+			}
+			img, err := decode(item)
 			if err != nil {
 				return nil, nil, diags, err
 			}
@@ -424,6 +428,48 @@ func decodeImage(item map[string]json.RawMessage) (llm.Part, error) {
 		img.Data = b
 	}
 	return img, nil
+}
+
+// decodeDocument reads a document given as bytes, as text or by its address.
+// One the Files API holds, or one written as blocks of its own, only this wire
+// can say, and it travels whole.
+func decodeDocument(item map[string]json.RawMessage) (llm.Part, error) {
+	var src struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+		URL       string `json:"url"`
+	}
+	if raw, ok := item["source"]; ok {
+		if err := json.Unmarshal(raw, &src); err != nil {
+			return nil, llm.Errorf(llm.KindInvalidRequest, "document source: %v", err)
+		}
+	}
+	f := &llm.File{MIME: src.MediaType}
+	switch src.Type {
+	case "base64":
+		b, err := base64.StdEncoding.DecodeString(src.Data)
+		if err != nil {
+			return nil, llm.Errorf(llm.KindInvalidRequest, "document data: %v", err)
+		}
+		f.Data = b
+	case "text":
+		f.Data = []byte(src.Data)
+		if f.MIME == "" {
+			f.MIME = "text/plain"
+		}
+	case "url":
+		// This wire takes a document by its address only as a PDF.
+		f.URL, f.MIME = src.URL, "application/pdf"
+	default:
+		b, _ := json.Marshal(item)
+		return &llm.Raw{Vendor: Name, Type: "document", JSON: b}, nil
+	}
+	_ = field(item, "title", &f.Name)
+	if extra := wirecore.Carried(item, "type", "source", "title", "cache_control"); len(extra) > 0 {
+		f.Extra, f.ExtraFrom = extra, Name
+	}
+	return f, nil
 }
 
 func setMeta(m map[string]string, k, v string) map[string]string {

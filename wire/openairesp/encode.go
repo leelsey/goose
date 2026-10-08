@@ -277,6 +277,8 @@ func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.
 			out = append(out, imageItem(v, id, "completed"))
 		case *llm.ToolResult:
 			diags = append(diags, drop(llm.DropToolResult, "a tool result cannot ride on an assistant turn here"))
+		case *llm.File:
+			diags = append(diags, drop(llm.DropFile, "an assistant file has no item on this wire"))
 		case *llm.Raw:
 			if it, ok := rawItem(v); ok {
 				closeAll()
