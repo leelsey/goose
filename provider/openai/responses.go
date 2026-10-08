@@ -603,6 +603,8 @@ type responsesParser struct {
 	// summarised is the reasoning item whose summary has streamed, so its
 	// closing item adds nothing unless it brings a signature.
 	summarised string
+	// spoken says a message item before this one has already streamed text.
+	spoken bool
 }
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
@@ -637,9 +639,22 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	}
 	r.textSent, r.refusalSent = len(text), len(refusal)
 	if len(parts) == 0 {
+		r.spoken = r.spoken || text != ""
 		return nil
 	}
-	return &llm.Frame{Delta: parts}
+	f := &llm.Frame{Delta: parts}
+	// A stream carries one message's text after another's as one text, and
+	// an annotation points into its own message's: read against the two, it
+	// points at the wrong words.
+	if _, cites := extra["annotations"]; cites && r.spoken {
+		f.Diagnostics = llm.Diagnostics{{
+			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageResponse,
+			Severity: llm.SeverityLoss, Provider: r.provider, Field: "annotations",
+			Detail: "a message's annotations point into its own text, and streamed after another message's they are read against both",
+		}}
+	}
+	r.spoken = r.spoken || text != ""
+	return f
 }
 
 // closeCall delivers what the item closing a function call holds that its

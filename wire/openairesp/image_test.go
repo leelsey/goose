@@ -240,3 +240,55 @@ func TestAFailedGenerationIsNotCompleted(t *testing.T) {
 		t.Errorf("the failure was not named:\n%s", body)
 	}
 }
+
+// What did not fit is a loss whatever the answer stopped on, and a strict
+// caller is refused it rather than told after the stream has closed.
+func TestAnAnswerThatOutgrowsTheBudgetIsALossWhateverItStoppedOn(t *testing.T) {
+	long := strings.Repeat("x", 64)
+	for _, strict := range []bool{false, true} {
+		s := llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, []*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Text: long}}},
+			{Delta: []llm.Part{&llm.Text{Text: long}}},
+			{Stop: llm.StopLength},
+		})
+		s.Enforce(llm.LossPolicy{Strict: strict}, llm.Renders{})
+		if err := s.Prime(); err != nil {
+			t.Fatal(err)
+		}
+		var w wire.BufferWriter
+		diags, err := New(Options{MaxBuffer: 80}).EncodeStream(context.Background(), s, wire.Options{}, &w)
+		if !diags.Has(llm.WireBufferFull) {
+			t.Fatalf("strict=%v: diagnostics = %v: a stream stopped for length lost what did not fit without a word", strict, diags.Codes())
+		}
+		if refused := err != nil || strings.Contains(w.Body.String(), `"type":"error"`) || strings.Contains(w.Body.String(), "response.failed"); refused != strict {
+			t.Fatalf("strict=%v: refused = %v (err = %v):\n%s", strict, refused, err, w.Body.String())
+		}
+	}
+}
+
+// Fields beside a text gather as the text does, and are charged as it is.
+func TestFieldsBesideAStreamedTextGatherAndAreCharged(t *testing.T) {
+	frames := func(probs string) []*llm.Frame {
+		return []*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Text: "Alpha", Extra: map[string]json.RawMessage{"logprobs": json.RawMessage(`[{"token":"Alpha"}]`)}, ExtraFrom: Name}}},
+			{Delta: []llm.Part{&llm.Text{Text: "Bravo", Extra: map[string]json.RawMessage{"logprobs": json.RawMessage(probs)}, ExtraFrom: Name}}},
+			{Stop: llm.StopEnd},
+		}
+	}
+	s := llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, frames(`[{"token":"Bravo"}]`))
+	_ = s.Prime()
+	var w wire.BufferWriter
+	if _, err := New(Options{}).EncodeStream(context.Background(), s, wire.Options{}, &w); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(w.Body.String(), `"logprobs":[{"token":"Alpha"},{"token":"Bravo"}]`) {
+		t.Fatalf("the first text's logprobs were replaced by the second's:\n%s", w.Body.String())
+	}
+	s = llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, frames(`[`+strings.Repeat(`{"token":"x"},`, 40)+`{"token":"y"}]`))
+	_ = s.Prime()
+	w = wire.BufferWriter{}
+	diags, _ := New(Options{MaxBuffer: 64}).EncodeStream(context.Background(), s, wire.Options{}, &w)
+	if !diags.Has(llm.WireBufferFull) {
+		t.Fatalf("diagnostics = %v: fields past the budget were held without being charged", diags.Codes())
+	}
+}

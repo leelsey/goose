@@ -280,3 +280,60 @@ func TestStrictTakesTheFieldsItsOwnWireWritesBack(t *testing.T) {
 		}
 	}
 }
+
+// A backend's fields beside an empty text, such as a chat backend's reasoning
+// beside the call it decided on, are said to be lost where they cannot go.
+func TestFieldsBesideAnEmptyTextAreNamedWhereTheyCannotGo(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	}, anthropicmsg.New(anthropicmsg.Options{}))
+	answer(`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"","reasoning":"I should call the weather tool.",
+		"tool_calls":[{"id":"t1","type":"function","function":{"name":"weather","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
+	resp, err := srv.Client().Post(srv.URL+"/v1/messages", "application/json",
+		strings.NewReader(`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"weather?"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if !strings.Contains(resp.Header.Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("diagnostics = %q: the reasoning went without a word", resp.Header.Get(httpx.DiagnosticsHeader))
+	}
+}
+
+// One stream writes two messages' text as one, so the second's annotations
+// would point into the first's words; that is said rather than served as right.
+func TestAnnotationsOfALaterStreamedMessageAreNamed(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	item := func(id, text string) []string {
+		return []string{
+			"event: response.output_item.added\ndata: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"` + id + `","role":"assistant","status":"in_progress","content":[]}}` + "\n\n",
+			"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"` + id + `","output_index":0,"content_index":0,"delta":"` + text + `"}` + "\n\n",
+			"event: response.output_item.done\ndata: " + `{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"` + id + `","role":"assistant","status":"completed","content":[{"type":"output_text","text":"` + text + `","annotations":[` + annotation + `]}]}}` + "\n\n",
+		}
+	}
+	events := []string{"event: response.created\ndata: " + `{"type":"response.created","response":{"id":"resp_1","model":"m","status":"in_progress"}}` + "\n\n"}
+	events = append(events, item("msg_1", "Alpha")...)
+	events = append(events, item("msg_2", "Bravo")...)
+	events = append(events, "event: response.completed\ndata: "+`{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}`+"\n\n")
+	emit(events)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	c, _ := goose.New(goose.WithProvider(p))
+	s, err := c.Stream(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}},
+		goose.WithFormat(openairesp.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	found := 0
+	for _, d := range s.Diagnostics() {
+		if d.Code == llm.DropExtraField && d.Field == "annotations" {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("diagnostics = %+v: only the second message's annotations are misplaced, and they are said to be", s.Diagnostics())
+	}
+}

@@ -125,12 +125,17 @@ func encodeBlocks(parts []llm.Part, client bool) ([]json.RawMessage, llm.Diagnos
 			// This wire refuses an empty text block, and one arrives from
 			// Gemini carrying nothing but a signature this wire has no field for.
 			if v.Text == "" {
-				if len(v.Extra) > 0 && v.ExtraFrom == Name {
+				switch {
+				case len(v.Extra) > 0 && v.ExtraFrom == Name:
 					diags = append(diags, llm.Diagnostic{
 						Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageEncode,
 						Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(v.Extra),
 						Detail: "this wire refuses a text block with no text, so what was written beside it went with it",
 					})
+				case client:
+					if d, lost := wirecore.ExtraLost([]llm.Part{v}, Name); lost {
+						diags = append(diags, d)
+					}
 				}
 				continue
 			}

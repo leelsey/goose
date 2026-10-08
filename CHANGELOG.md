@@ -16,11 +16,15 @@ were left alone.
   file, and goes only to a backend that reads its type. One that reads none
   of it is passed over before anything is sent, so the next link answers. An
   audio result from a tool server is a file rather than an image.
+- A Responses stream that outgrew what one stream may hold said so only when it
+  ended on a clean stop, and only after the caller's policy had been asked
+  about it, so a strict caller was served the short answer. It is now a loss
+  whatever the stream stopped on, weighed before the stream is closed.
 - What a backend writes beside a text was dropped without a word, on its own
   wire as on any other: Anthropic's citations, from a document or a search, and
   the annotations OpenAI cites a search's sources with, in Responses and chat
-  completions alike, streamed or not. A streamed citation, and any delta goose
-  did not read, went the same way. They now reach a client on the same wire as
+  completions alike, streamed or not, and from the Claude CLI too. A streamed
+  citation, and any delta goose did not read, went the same way. They now reach a client on the same wire as
   the backend wrote them, a backend on that wire when a client replays them,
   and anything else is told by `drop.extra_field` what it did not get. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of

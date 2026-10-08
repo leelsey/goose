@@ -135,6 +135,15 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 		st.diags = append(st.diags, unknownStop(stop))
 	}
 
+	// What did not fit is a loss whatever the answer ended on, and one the
+	// policy is asked about before the stream is closed as though it had not.
+	if st.overflow {
+		st.diags = append(st.diags, llm.Diagnostic{
+			Code: llm.WireBufferFull, Class: llm.ClassContent, Stage: llm.StageEncode,
+			Severity: llm.SeverityLoss, Format: Name,
+			Detail: "the answer outgrew what one stream may hold, so the response object is short of what was streamed",
+		})
+	}
 	if streamErr == nil {
 		streamErr = s.Err()
 	}
@@ -151,11 +160,6 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	state, incomplete, _ := status(stop, streamErr != nil, true)
 	if st.overflow && state == "completed" {
 		state, incomplete = "incomplete", "max_output_tokens"
-		st.diags = append(st.diags, llm.Diagnostic{
-			Code: llm.WireBufferFull, Class: llm.ClassContent, Stage: llm.StageEncode,
-			Severity: llm.SeverityLoss, Format: Name,
-			Detail: "the answer outgrew what one stream may hold, so the response object is short of what was streamed",
-		})
 	}
 	var info *incompleteInfo
 	if incomplete != "" {
@@ -312,10 +316,10 @@ func (s *streamer) writePart(p llm.Part) {
 				s.annotations = append(s.annotations, a)
 			}
 			for k, raw := range part.extra {
-				if s.textExtra == nil {
-					s.textExtra = map[string]json.RawMessage{}
+				if !s.charge(len(raw)) {
+					break
 				}
-				s.textExtra[k] = raw
+				s.textExtra = wirecore.GatherExtra(s.textExtra, map[string]json.RawMessage{k: raw})
 			}
 		}
 	case *llm.Refusal:

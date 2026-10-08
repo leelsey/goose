@@ -5,7 +5,9 @@ package agentcli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/leelsey/goose/llm"
@@ -72,5 +74,28 @@ func blocksAnswered(t *testing.T, parts []llm.Part) {
 	calls := llm.ToolUses(parts)
 	if len(calls) != 1 || calls[0].ID != "toolu_1" || string(calls[0].Args) != `{"file_path":"/x"}` {
 		t.Fatalf("calls = %+v", calls)
+	}
+}
+
+// The deltas carry a cited text's words; the line restating it carries its
+// citations, which reach the caller once, whether streamed or not.
+func TestACitedTextKeepsItsCitations(t *testing.T) {
+	p := provider(t, Claude, "fake-claude-cited.sh", nil)
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	var cited json.RawMessage
+	for _, part := range resp.Choices[0].Message.Content {
+		if v, ok := part.(*llm.Text); ok {
+			text += v.Text
+			if v.Extra["citations"] != nil {
+				cited = v.Extra["citations"]
+			}
+		}
+	}
+	if text != "Green." || !strings.Contains(string(cited), "The grass is green.") || strings.Count(string(cited), "cited_text") != 1 {
+		t.Fatalf("text = %q, citations = %s", text, cited)
 	}
 }

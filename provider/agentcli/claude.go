@@ -169,7 +169,13 @@ func unstreamed(parts []llm.Part) []llm.Part {
 	var out []llm.Part
 	for _, p := range parts {
 		switch v := p.(type) {
-		case *llm.Text, *llm.ToolUse:
+		case *llm.Text:
+			// The deltas carried its text and not what was written beside it,
+			// such as its citations.
+			if len(v.Extra) > 0 {
+				out = append(out, &llm.Text{Extra: v.Extra, ExtraFrom: v.ExtraFrom})
+			}
+		case *llm.ToolUse:
 		case *llm.Thinking:
 			if len(v.Redacted) > 0 {
 				out = append(out, p)
