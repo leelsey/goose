@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/leelsey/goose/httpx"
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/mcp"
 	"github.com/leelsey/goose/provider/ollama"
 	"github.com/leelsey/goose/wire"
 	"github.com/leelsey/goose/wire/openaichat"
@@ -121,6 +123,69 @@ base_url = "` + base + `"
 		t.Fatalf("answer = %s: the file was read again and not served", got)
 	}
 
+	raiseTerm(t)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("goose did not stop")
+	}
+}
+
+// A hang-up that arrives while the tool servers are still connecting is
+// answered once the proxy serves, rather than ending it.
+func TestAHangUpWhileStartingIsAnsweredOnceServing(t *testing.T) {
+	needsSignal(t)
+	remote := mcp.NewManager()
+	if err := remote.Serve("slow", mcp.Tool{Definition: llm.Tool{Name: "noop"}, Call: func(context.Context, json.RawMessage) (*mcp.Result, error) {
+		return &mcp.Result{}, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	reached, gate := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(reached) })
+		<-gate
+		remote.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() { remote.Close() })
+
+	port := freePort(t)
+	path := writeConfig(t, `
+formats = ["openai"]
+[server]
+host = "127.0.0.1"
+port = `+strconv.Itoa(port)+`
+[[provider]]
+id = "local"
+kind = "ollama"
+base_url = "`+ollamaNamed(t, "x")+`"
+[[mcp]]
+name = "slow"
+url = "`+slow.URL+`"
+`)
+	dir := t.TempDir()
+	out, _ := os.Create(filepath.Join(dir, "out"))
+	errf, _ := os.Create(filepath.Join(dir, "err"))
+	defer out.Close()
+	defer errf.Close()
+	done := make(chan error, 1)
+	go func() { done <- run([]string{"-c", path}, out, errf) }()
+	<-reached
+	raiseHup(t)
+	close(gate)
+	waitFor(t, "http://127.0.0.1:"+strconv.Itoa(port)+"/health")
+	deadline := time.Now().Add(10 * time.Second)
+	for b, _ := os.ReadFile(filepath.Join(dir, "err")); !strings.Contains(string(b), "configuration reloaded"); b, _ = os.ReadFile(filepath.Join(dir, "err")) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the hang-up was never answered:\n%s", b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	raiseTerm(t)
 	select {
 	case err := <-done:

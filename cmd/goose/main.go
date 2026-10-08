@@ -145,6 +145,14 @@ func run(args []string, stdout, stderr *os.File) error {
 		}
 	}
 
+	// A hang-up is how the proxy is told to read its file again, from the
+	// moment it starts: one that arrives while the tool servers are still
+	// connecting is answered once it serves, not by the default of exiting.
+	hup := make(chan os.Signal, 1)
+	if !f.stdio && !f.check {
+		signal.Notify(hup, syscall.SIGHUP)
+		defer signal.Stop(hup)
+	}
 	gen, err := assemble(cfg, f, logger, sinks, metrics)
 	if err != nil {
 		return err
@@ -204,9 +212,6 @@ func run(args []string, stdout, stderr *os.File) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
 
 	errs := make(chan error, 1)
 	go func() {
