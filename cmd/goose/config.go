@@ -644,7 +644,7 @@ func optionsFor(kind string) []string {
 	case "compatible":
 		return []string{"auth_header", "auth_prefix", "file_types"}
 	case "azure":
-		return []string{"api_version", "deployment", "resource"}
+		return []string{"api_version", "deployment", "file_types", "resource"}
 	case "cloudflare":
 		return []string{"account_id"}
 	case "openrouter":

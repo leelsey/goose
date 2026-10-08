@@ -661,3 +661,20 @@ func TestAnImageURLCarriesTheTypeItWasSentAs(t *testing.T) {
 		}
 	}
 }
+
+func TestAFileWithNothingInItIsNamedOnResponses(t *testing.T) {
+	p, bodies, _ := serve(t, Options{Dialect: OpenAIDialect()}, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"r","object":"response","model":"m","status":"completed","output":[]}`))
+	})
+	a := attempt("m", &llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{
+		&llm.Text{Text: "read"}, &llm.File{MIME: "application/pdf", Name: "Spec.pdf"},
+	}}}})
+	a.Format = "openai-responses"
+	resp, err := p.Complete(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains((*bodies)[0], "input_file") || !resp.Diagnostics.Has(llm.DropFile) {
+		t.Fatalf("diagnostics = %v, body = %s: an empty file went without a word", resp.Diagnostics.Codes(), (*bodies)[0])
+	}
+}

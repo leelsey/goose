@@ -27,6 +27,9 @@ type Options struct {
 	MaxRetries int
 	Timeout    time.Duration
 	Header     http.Header
+	// FileTypes are the media types of the files other than images the
+	// deployment reads, as llm.Capabilities spells them; empty reads none.
+	FileTypes []string
 }
 
 func New(o Options) (*openai.Provider, error) {
@@ -49,7 +52,7 @@ func New(o Options) (*openai.Provider, error) {
 	opts := openai.Options{
 		ID: o.ID, APIKey: o.APIKey, Model: firstNonEmpty(o.Model, o.Deployment),
 		MaxRetries: o.MaxRetries, Timeout: o.Timeout, Header: o.Header,
-		AuthHeader: "api-key",
+		AuthHeader: "api-key", FileTypes: o.FileTypes,
 		Dialect: openai.Dialect{
 			StreamUsage: true, Extensions: false, PerModelCeiling: true, Responses: true,
 		},

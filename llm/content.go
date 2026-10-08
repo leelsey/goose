@@ -169,11 +169,13 @@ func (i *Image) MediaType() string {
 func (f *File) MediaType() string { return mediaType(f.MIME, f.Data) }
 
 func mediaType(mime string, data []byte) string {
-	if mime == "" && len(data) > 0 {
-		mime = http.DetectContentType(data)
-	}
 	mime, _, _ = strings.Cut(mime, ";")
-	if mime = strings.ToLower(strings.TrimSpace(mime)); mime == "application/octet-stream" {
+	mime = strings.ToLower(strings.TrimSpace(mime))
+	// A type that says only "bytes" says no more than none, and the bytes may.
+	if (mime == "" || mime == "application/octet-stream") && len(data) > 0 {
+		mime, _, _ = strings.Cut(http.DetectContentType(data), ";")
+	}
+	if mime == "application/octet-stream" {
 		return ""
 	}
 	return mime

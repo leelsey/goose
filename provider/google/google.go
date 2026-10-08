@@ -75,18 +75,20 @@ func (p *Provider) Bind(env llm.Env) error {
 
 func (p *Provider) Capabilities() llm.Capabilities {
 	return llm.Capabilities{
-		KeyScheme:          p.opts.KeyScheme,
-		ClientKey:          p.opts.AllowClientKey && p.opts.APIKey == "" && p.opts.Sign == nil,
-		Extensions:         []string{geminiapi.Name},
-		Streaming:          true,
-		Usage:              llm.UsageShape{StreamUsage: true},
-		SystemPrompt:       true,
-		Tools:              true,
-		ParallelTools:      true,
-		ToolChoice:         true,
-		ToolResults:        true,
-		ImageIn:            true,
-		FileTypes:          []string{"application/pdf", "text/*", "audio/*", "video/*"},
+		KeyScheme:     p.opts.KeyScheme,
+		ClientKey:     p.opts.AllowClientKey && p.opts.APIKey == "" && p.opts.Sign == nil,
+		Extensions:    []string{geminiapi.Name},
+		Streaming:     true,
+		Usage:         llm.UsageShape{StreamUsage: true},
+		SystemPrompt:  true,
+		Tools:         true,
+		ParallelTools: true,
+		ToolChoice:    true,
+		ToolResults:   true,
+		ImageIn:       true,
+		// Gemini reads documents, code, audio and video as they are, and is
+		// left to say which types it does not.
+		FileTypes:          []string{"*/*"},
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyGoogle,

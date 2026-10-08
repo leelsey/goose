@@ -297,9 +297,13 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 		if raw, ok := item["cache_control"]; ok && string(raw) != "null" {
 			var cc cacheControl
 			if err := json.Unmarshal(raw, &cc); err == nil {
-				if i == len(items)-1 {
+				switch {
+				case i == len(items)-1:
 					hint = cc.hint()
-				} else {
+				case kind == "document":
+					// A document keeps its own breakpoint, which is where a
+					// large one is cached from.
+				default:
 					diags = append(diags, llm.Diagnostic{
 						Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StageDecode,
 						Severity: llm.SeverityInfo, Format: Name, Count: i,
@@ -470,7 +474,7 @@ func decodeDocument(item map[string]json.RawMessage) (llm.Part, error) {
 		return &llm.Raw{Vendor: Name, Type: "document", JSON: b}, nil
 	}
 	_ = field(item, "title", &f.Name)
-	if extra := wirecore.Carried(item, "type", "source", "title", "cache_control"); len(extra) > 0 {
+	if extra := wirecore.Carried(item, "type", "source", "title"); len(extra) > 0 {
 		f.Extra, f.ExtraFrom = extra, Name
 	}
 	return f, nil

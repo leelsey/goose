@@ -83,8 +83,12 @@ func encodeParts(parts []llm.Part, depth int, room *budget) []json.RawMessage {
 				add(mustJSON(map[string]any{"type": "text", "text": text}))
 				continue
 			}
+			mime := v.MIME
+			if mime == "" {
+				mime = v.MediaType()
+			}
 			add(mustJSON(map[string]any{
-				"type": "audio", "mimeType": v.MediaType(),
+				"type": "audio", "mimeType": mime,
 				"data": base64.StdEncoding.EncodeToString(v.Data),
 			}))
 		case *llm.ToolResult:

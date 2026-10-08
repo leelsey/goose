@@ -129,6 +129,9 @@ type sentBody struct {
 			ToolResult *struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"toolResult"`
+			Document *struct {
+				Name string `json:"name"`
+			} `json:"document"`
 		} `json:"content"`
 	} `json:"messages"`
 	ToolConfig *struct {
@@ -617,5 +620,26 @@ func TestADocumentIsSentAsConverseNamesIt(t *testing.T) {
 	caps := p.Capabilities()
 	if !caps.TakesFile("text/csv") || caps.TakesFile("audio/wav") {
 		t.Errorf("file types = %v", caps.FileTypes)
+	}
+}
+
+func TestTheSameDocumentTwiceHasTwoNames(t *testing.T) {
+	p, bodies, _ := serve(t, cached())
+	r := hello()
+	doc := []byte("%PDF-1.4")
+	r.Messages[0].Content = append(r.Messages[0].Content, &llm.File{MIME: "application/pdf", Data: doc}, &llm.File{MIME: "application/pdf", Data: doc})
+	if _, err := p.Complete(context.Background(), attempt(r)); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range sent(t, (*bodies)[0]).Messages {
+		for _, b := range m.Content {
+			if b.Document != nil {
+				names = append(names, b.Document.Name)
+			}
+		}
+	}
+	if len(names) != 2 || names[0] == names[1] {
+		t.Fatalf("names = %q: two documents in one request may not share a name", names)
 	}
 }

@@ -260,8 +260,8 @@ type Capabilities struct {
 	// Image.MediaType spells them; empty reads whatever it is sent.
 	ImageTypes []string
 	// FileTypes lists the media types of the files other than images this
-	// backend reads, a type ending in /* naming every subtype of it; empty
-	// reads none.
+	// backend reads, a type ending in /* naming every subtype of it and */*
+	// every type; empty reads none.
 	FileTypes []string
 
 	Thinking           bool
@@ -399,7 +399,7 @@ func (c Capabilities) TakesFile(mime string) bool {
 		return false
 	}
 	for _, t := range c.FileTypes {
-		if t == mime || strings.HasSuffix(t, "/*") && strings.HasPrefix(mime, strings.TrimSuffix(t, "*")) {
+		if t == mime || t == "*/*" || strings.HasSuffix(t, "/*") && strings.HasPrefix(mime, strings.TrimSuffix(t, "*")) {
 			return true
 		}
 	}

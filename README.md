@@ -454,10 +454,12 @@ The point of it is that nothing goes missing between the two ends.
   and is read back the same way; a wire with no field for a signature reports that it did not
   travel. A generated image is one of the parts, streamed preview by preview on the wire that has an
   item for it. So is a file that is not an image — a PDF, a text document, a recording, a video —
-  which crosses to another vendor's wire as that wire's own document or file, with its title and
-  what its own wire said of it, and goes only to a backend that reads its type: Claude reads a PDF
-  or plain text, Bedrock the document formats Converse names, Gemini PDFs, text, audio and video,
-  OpenAI and OpenRouter a PDF, and a `compatible` backend what its `options.file_types` names. A
+  which crosses to another vendor's wire as that wire's own document or file, with its title where
+  that wire has a field for one, and what its own wire said of it where it is that wire, and goes
+  only to a backend that reads its type: Claude reads a PDF or plain text, Bedrock the document
+  formats Converse names, Gemini whatever it is sent, OpenAI and OpenRouter a PDF, and a
+  `compatible` or `azure` backend what its `options.file_types` names. What does not travel is
+  named. A
   file one vendor stores for its callers is a name only that vendor can resolve, and travels whole
   on its own wire. Anything goose does not model round-trips verbatim instead of being dropped at parse —
   a request field, a content block, and the fields a backend puts on its own answer, which reach a
@@ -509,9 +511,9 @@ The point of it is that nothing goes missing between the two ends.
   lacks, are not an upstream's words, so they keep their code and message.
 - **A request nothing can serve is refused before it is sent.** Capabilities are consulted, not just
   declared: a second candidate a backend will never return, an image it cannot read or of a type it
-  does not take — a PDF a Gemini client sends inline, say, on a Claude link — a history whose
-  tool results it has nowhere to put, or a request larger than it accepts fails at the routing step
-  and hands on to the next link of the chain. So do a tool choice that insists on a call, on a
+  does not take — a HEIC photo, say, on a Claude link — a file of a type it does not read, a
+  history whose tool results it has nowhere to put, or a request larger than it accepts fails at the
+  routing step and hands on to the next link of the chain. So do a tool choice that insists on a call, on a
   backend that keeps none of the tools or cannot be told to make one, and a loss the caller's policy
   refuses, which is known before the request is sent: once it is planned, while the proxy decodes
   it, or while the adapter builds it. A request that offers tools — definitions, tool servers the

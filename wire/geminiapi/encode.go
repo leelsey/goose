@@ -122,7 +122,15 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 			}
 			out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": v.MIME, "fileUri": v.URL}}, sig))
 		case *llm.File:
-			mime := v.MediaType()
+			// The type goes as it was written: its parameters, such as an
+			// audio clip's rate, are what the other end plays it by.
+			mime := v.MIME
+			if mime == "" {
+				mime = v.MediaType()
+			}
+			if v.Name != "" {
+				diags = append(diags, fileNameLost())
+			}
 			switch {
 			case mime == "":
 				diags = append(diags, drop(llm.DropFile, "a file whose type nobody can tell has no part on this wire, which names the type of every one"))
@@ -560,4 +568,12 @@ func list(parts []json.RawMessage) []json.RawMessage {
 		return []json.RawMessage{}
 	}
 	return parts
+}
+
+// fileNameLost says a file's name or title did not travel: a part on this
+// wire carries only the file.
+func fileNameLost() llm.Diagnostic {
+	d := drop(llm.DropExtraField, "a file's name or title has no field on this wire, so the file went without it")
+	d.Severity, d.Field = llm.SeverityInfo, "name"
+	return d
 }

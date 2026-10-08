@@ -197,11 +197,19 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 		})
 		req.Extra = nil
 	}
-	if fields, n := stripCarried(req, caps); n > 0 {
+	fields, n, breakpoints := stripCarried(req, caps)
+	if n > 0 {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
 			Severity: llm.SeverityLoss, Provider: a.Provider, Count: n, Field: fields,
 			Detail: "what a vendor wrote beside a text or a file, such as citations, belongs to that vendor's wire, which is not the one this backend speaks",
+		})
+	}
+	if breakpoints > 0 {
+		a.Note(llm.Diagnostic{
+			Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StagePlan,
+			Severity: llm.SeverityInfo, Provider: a.Provider, Count: breakpoints,
+			Detail: "a breakpoint a document carried on another vendor's wire has no place here",
 		})
 	}
 	if req.Thinking != nil && !caps.Thinking {
@@ -736,19 +744,26 @@ func extraDetail(from string, caps llm.Capabilities) string {
 
 // stripCarried takes what a vendor wrote beside a text or a file off every
 // one the backend would not take it on, and says which fields went and from
-// how many.
-func stripCarried(req *llm.Request, caps llm.Capabilities) (string, int) {
+// how many. A cache breakpoint is a hint about cost rather than content, so it
+// is counted apart, as a breakpoint the backend has no room for always is.
+func stripCarried(req *llm.Request, caps llm.Capabilities) (fields string, n, breakpoints int) {
 	gone := map[string]json.RawMessage{}
-	n := 0
 	drop := func(extra *map[string]json.RawMessage, from *string) {
 		if len(*extra) == 0 || caps.Takes(*from) {
 			return
 		}
+		content := false
 		for k, raw := range *extra {
-			gone[k] = raw
+			if k == "cache_control" {
+				breakpoints++
+				continue
+			}
+			gone[k], content = raw, true
+		}
+		if content {
+			n++
 		}
 		*extra, *from = nil, ""
-		n++
 	}
 	one := func(p llm.Part) {
 		switch v := p.(type) {
@@ -772,5 +787,5 @@ func stripCarried(req *llm.Request, caps llm.Capabilities) (string, int) {
 	for _, m := range req.Messages {
 		strip(m.Content)
 	}
-	return llm.ExtraFields(gone), n
+	return llm.ExtraFields(gone), n, breakpoints
 }

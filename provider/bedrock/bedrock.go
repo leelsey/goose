@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -205,10 +206,11 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 		tools = req.Tools
 	}
 	cache := p.caching(a, tools, &diags)
+	names := map[string]int{}
 
 	system, msgs := req.SystemAndMessages()
 	if len(system) > 0 {
-		blocks, d := contentBlocks(system, &diags)
+		blocks, d := contentBlocks(system, &diags, names)
 		diags = append(diags, d...)
 		if req.SystemCache != nil && cache.take() {
 			blocks = append(blocks, cachePoint())
@@ -236,7 +238,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 				Detail: "this backend has no field to name a participant, so the name was not sent",
 			})
 		}
-		blocks, d := contentBlocks(m.Content, &diags)
+		blocks, d := contentBlocks(m.Content, &diags, names)
 		diags = append(diags, d...)
 		if len(blocks) == 0 {
 			diags = append(diags, llm.DroppedMessage(m.Role, p.ID(),
@@ -519,7 +521,10 @@ func toolChoice(tc *llm.ToolChoice) map[string]any {
 	}
 }
 
-func contentBlocks(parts []llm.Part, diags *llm.Diagnostics) ([]map[string]any, llm.Diagnostics) {
+// contentBlocks writes parts as Converse blocks. names holds the document names
+// the request has used so far, since two documents in one request may not
+// share one.
+func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]int) ([]map[string]any, llm.Diagnostics) {
 	var out []map[string]any
 	var local llm.Diagnostics
 	for _, p := range parts {
@@ -563,7 +568,7 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics) ([]map[string]any, 
 				"toolUseId": v.ID, "name": v.Name, "input": input,
 			}})
 		case *llm.ToolResult:
-			inner, d := contentBlocks(v.Content, diags)
+			inner, d := contentBlocks(v.Content, diags, names)
 			local = append(local, d...)
 			// Converse refuses a tool result with nothing in it, as null or as an
 			// empty list, and a tool that printed nothing is routine. The result
@@ -608,7 +613,7 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics) ([]map[string]any, 
 				continue
 			}
 			out = append(out, map[string]any{"document": map[string]any{
-				"format": format, "name": documentName(v.Name, v.Data),
+				"format": format, "name": documentName(v.Name, v.Data, names),
 				"source": map[string]any{"bytes": base64.StdEncoding.EncodeToString(v.Data)},
 			}})
 		case *llm.Raw:
@@ -774,9 +779,10 @@ func decodeBlocks(blocks []json.RawMessage) ([]llm.Part, llm.Diagnostics) {
 }
 
 // documentName is a name Converse takes for a document: letters, digits,
-// single spaces, hyphens, parentheses and square brackets. Two documents in
-// one request may not share one, so each ends in a mark of its own bytes.
-func documentName(name string, data []byte) string {
+// single spaces, hyphens, parentheses and square brackets. It ends in a mark of
+// the document's bytes, and a number past that where the same document is sent
+// again, so no two in one request share a name.
+func documentName(name string, data []byte, names map[string]int) string {
 	var b strings.Builder
 	space := false
 	for _, r := range name {
@@ -793,5 +799,10 @@ func documentName(name string, data []byte) string {
 		}
 	}
 	sum := sha256.Sum256(data)
-	return strings.TrimSpace(strings.TrimSpace(b.String()) + " " + hex.EncodeToString(sum[:4]))
+	out := strings.TrimSpace(strings.TrimSpace(b.String()) + " " + hex.EncodeToString(sum[:4]))
+	names[out]++
+	if n := names[out]; n > 1 {
+		out += " " + strconv.Itoa(n)
+	}
+	return out
 }

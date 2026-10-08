@@ -5,6 +5,7 @@ package roundtrip
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -162,7 +163,7 @@ func TestAFileInAnAnswerReachesOnlyAWireThatCarriesIt(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status = %d: %s", c.codec.Name(), rec.Code, rec.Body)
 		}
-		got := strings.Contains(rec.Body.String(), `"audio/l16`) || strings.Contains(rec.Body.String(), `"audio/L16`)
+		got := strings.Contains(rec.Body.String(), `"audio/L16;codec=pcm;rate=24000"`)
 		reported := strings.Contains(rec.Header().Get(httpx.DiagnosticsHeader), llm.DropFile)
 		if got != c.carried || !c.carried && !reported {
 			t.Fatalf("%s: carried = %v, reported = %v:\n%s", c.codec.Name(), got, reported, rec.Body)
@@ -191,5 +192,80 @@ func TestWhatAnotherWireSaysOfADocumentIsReportedWhereItCannotGo(t *testing.T) {
 	rows := mem.Records()
 	if len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropExtraField) {
 		t.Fatalf("rows = %+v: a document's own settings went unreported where they could not go", rows)
+	}
+}
+
+// A type Gemini reads that no other vendor names, such as source code, goes
+// to Gemini as it came.
+func TestGeminiReadsAnyFileItIsSent(t *testing.T) {
+	up, sent := recorder(t, geminiAnswer)
+	p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, p, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/x-python","data":"cHJpbnQoMSk="}},{"text":"explain"}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"mimeType":"application/x-python"`) {
+		t.Fatalf("status = %d, sent = %s", rec.Code, *sent)
+	}
+}
+
+// A document's breakpoint is where a large one is cached from, so it stays on
+// the document on its own wire, and elsewhere is said to have gone without
+// counting as content lost.
+func TestADocumentKeepsItsBreakpoint(t *testing.T) {
+	body := `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","cache_control":{"type":"ephemeral"},"source":{"type":"base64","media_type":"application/pdf","data":"` +
+		base64.StdEncoding.EncodeToString(pdfBytes) + `"}},{"type":"text","text":"summarise"}]}]}`
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	if rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var doc struct {
+		Messages []struct {
+			Content []map[string]json.RawMessage `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(*sent), &doc); err != nil || string(doc.Messages[0].Content[0]["cache_control"]) != `{"type":"ephemeral"}` {
+		t.Fatalf("sent %s: the breakpoint left the document", *sent)
+	}
+
+	gup, _ := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: gup.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithUsage(mem), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s: a breakpoint is not content, and strict does not refuse its loss", rec.Code, rec.Body)
+	}
+	if rows := mem.Records(); len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropCacheHint) {
+		t.Fatalf("rows = %+v: the breakpoint that could not go was not named", rows)
+	}
+}
+
+func TestAFilesTitleThatCannotTravelIsNamed(t *testing.T) {
+	up, _ := recorder(t, geminiAnswer)
+	p, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","title":"Contract B (superseded)","source":{"type":"text","media_type":"text/plain","data":"x"}},{"type":"text","text":"which?"}]}]}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if rows := mem.Records(); len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropExtraField) {
+		t.Fatalf("rows = %+v: the title went without a word", rows)
+	}
+}
+
+func TestAnImageDeclaredAsBytesIsSentAsWhatItIs(t *testing.T) {
+	jpeg := base64.StdEncoding.EncodeToString([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"))
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:application/octet-stream;base64,`+jpeg+`"}},{"type":"text","text":"what?"}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"media_type":"image/jpeg"`) {
+		t.Fatalf("status = %d, sent %s: the bytes said what they were", rec.Code, *sent)
 	}
 }

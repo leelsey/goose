@@ -215,7 +215,7 @@ func newProvider(p Provider) (llm.Provider, error) {
 			ID: id, Resource: p.Options["resource"], BaseURL: p.BaseURL,
 			Deployment: p.Options["deployment"], Model: p.Model, APIKey: p.APIKey,
 			APIVersion: p.Options["api_version"], MaxRetries: p.MaxRetries, Timeout: timeout,
-			Header: headerOf(p.Headers),
+			Header: headerOf(p.Headers), FileTypes: mediaTypes(p.Options["file_types"]),
 		})
 	case "cloudflare":
 		if p.Options["account_id"] == "" && p.BaseURL == "" {

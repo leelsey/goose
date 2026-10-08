@@ -25,14 +25,14 @@ were left alone.
   and anything else is told by `drop.extra_field` what it did not get. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
   it; it now keeps it on the text it signs.
-- An image of a type a backend does not take was sent to it anyway: a PDF, an
-  audio clip or a video a Gemini client sends inline, which reads as an image,
-  went to Claude, Bedrock or OpenAI as one, was refused with a 400, and the 400
-  ended the chain before the link that could read it. Anthropic, Bedrock and
-  OpenAI's own endpoint now say which image types they read, a request carrying
-  any other is refused for that link before anything is sent, and the chain
-  walks on. `image/jpg` is sent as the `image/jpeg` these backends take, and
-  Bedrock is no longer handed a whole media type as an image format.
+- An image of a type a backend does not take was sent to it anyway, was
+  refused with a 400, and the 400 ended the chain before the link that could
+  read it. Anthropic, Bedrock and OpenAI's own endpoint now say which image types
+  they read, a request carrying any other is refused for that link before
+  anything is sent, and the chain walks on. `image/jpg` is sent as the
+  `image/jpeg` these backends take, an image whose type says only that it is
+  bytes is sent as what its bytes say, and Bedrock is no longer handed a whole
+  media type as an image format.
 - A route chain stopped at the first link that failed for a reason the next one
   might not have shared: a revoked key, a model that backend does not serve, a
   region that refused. It now walks on for those and stops only where walking on
@@ -1216,6 +1216,11 @@ were left alone.
 
 ### Changed
 
+- A file other than an image reaches only a backend that reads its type. A
+  chat client's PDF used to be passed as written to a `compatible` or `azure`
+  backend on the same wire; such a backend now names the types it reads in
+  `options.file_types`, and one that names none is passed over for the next
+  link. OpenAI's own endpoint and OpenRouter read a PDF without being told.
 - The CI actions are pinned to the commits their tags named, and `make vuln`
   and CI run the same pinned `govulncheck`.
 - A tool call that ran and failed is answered `-32603` rather than `-32602`,

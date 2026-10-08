@@ -99,12 +99,13 @@ base_url = "http://127.0.0.1:11434"
 # prefix = "/v1beta"               # path between base_url and the endpoint; this is Google's own
 
 # Azure AI Foundry. Omit api_version for the rolling v1 surface; a dated value
-# selects the deployment-scoped one.
+# selects the deployment-scoped one. Like a compatible backend, it is sent no
+# file other than an image unless options.file_types names its type.
 # [[provider]]
 # id = "azure"
 # kind = "azure"
 # api_key_env = "AZURE_OPENAI_API_KEY"
-# options = { resource = "my-resource", deployment = "gpt-4o", api_version = "2024-10-21" }
+# options = { resource = "my-resource", deployment = "gpt-4o", api_version = "2024-10-21", file_types = "application/pdf" }
 
 # Cloudflare Workers AI.
 # [[provider]]
