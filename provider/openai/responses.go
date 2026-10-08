@@ -635,7 +635,8 @@ func (r *responsesParser) textFor(item string) {
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	r.textFor(it.ID)
-	var text, refusal string
+	// Built a part at a time, since an item may close with a great many.
+	var texts, refusals strings.Builder
 	var extra map[string]json.RawMessage
 	// An annotation points into its own part's text. Streamed, that text is
 	// written after whatever the run already holds, so an annotation on a
@@ -646,17 +647,18 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 		switch c.Type {
 		case "output_text", "text":
 			cites := slices.ContainsFunc(slices.Collect(maps.Keys(c.extra)), func(k string) bool { return strings.EqualFold(k, "annotations") })
-			if cites && start+len(text) > 0 {
+			if cites && start+texts.Len() > 0 {
 				misplaced = true
 			}
-			text += c.Text
+			texts.WriteString(c.Text)
 			if len(c.extra) > 0 {
 				extra = wirecore.GatherExtra(extra, c.extra)
 			}
 		case "refusal":
-			refusal += c.Refusal
+			refusals.WriteString(c.Refusal)
 		}
 	}
+	text, refusal := texts.String(), refusals.String()
 	var parts []llm.Part
 	// What the text carried beside it, its annotations among them, is whole
 	// only once the item closes, so it travels on the closing frame.

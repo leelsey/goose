@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -728,5 +729,19 @@ func TestAMessageSpelledTwiceKeepsWhatTheSecondLeavesOut(t *testing.T) {
 	}
 	if c.Text != "hello" {
 		t.Fatalf("part = %+v: the first spelling's text went", c)
+	}
+}
+
+// An item that closes with a great many parts costs what its parts do.
+func TestAnItemOfManyPartsClosesInTimeItsPartsTake(t *testing.T) {
+	var item responsesItem
+	item.ID, item.Type = "msg_1", "message"
+	for range 40000 {
+		item.Content = append(item.Content, responsesContent{Type: "output_text", Text: "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklm"})
+	}
+	start := time.Now()
+	f := (&responsesParser{}).tail(item)
+	if took := time.Since(start); took > time.Second || f == nil {
+		t.Fatalf("took %v: each part copied the text so far", took)
 	}
 }
