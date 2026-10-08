@@ -321,3 +321,28 @@ func TestResponsesMessagesStayTurnsOfTheirOwn(t *testing.T) {
 		t.Fatalf("sent %s (%v): the reasoning was a turn apart from what it led to", *sent, err)
 	}
 }
+
+// A message between a turn's calls and their outputs is part of the turn that
+// made them, so a chat backend is sent the calls together, each answered by the
+// tool messages straight after.
+func TestResponsesMessageBetweenCallsStaysInTheirTurn(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"user","content":"weather?"},`+
+			`{"role":"assistant","content":"Checking Paris."},{"type":"function_call","call_id":"c1","name":"w","arguments":"{}"},`+
+			`{"role":"assistant","content":"Checking Rome."},{"type":"function_call","call_id":"c2","name":"w","arguments":"{}"},`+
+			`{"role":"assistant","content":"Checking Oslo."},`+
+			`{"type":"function_call_output","call_id":"c1","output":"sun"},{"type":"function_call_output","call_id":"c2","output":"rain"}]}`)
+	var chat struct {
+		Messages []struct {
+			Role      string `json:"role"`
+			ToolCalls []any  `json:"tool_calls"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(*sent), &chat); err != nil || len(chat.Messages) != 4 ||
+		chat.Messages[1].Role != "assistant" || len(chat.Messages[1].ToolCalls) != 2 ||
+		chat.Messages[2].Role != "tool" || chat.Messages[3].Role != "tool" {
+		t.Fatalf("sent %s (%v): a call was left without its output straight after", *sent, err)
+	}
+}
