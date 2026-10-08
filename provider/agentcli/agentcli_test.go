@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1091,6 +1092,17 @@ func TestSystemTurnsAreSetApartInTheSystemPrompt(t *testing.T) {
 	}}, "cli")
 	if system != "be brief\n\nx" {
 		t.Fatalf("system = %q: the turns ran together", system)
+	}
+}
+
+// A conversation flattened to text has no place for a participant's name,
+// which is named as not sent rather than dropped without a word.
+func TestAParticipantsNameIsNamedAsNotSent(t *testing.T) {
+	_, prompt, diags := flatten(&llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleUser, Name: "bob", Content: []llm.Part{&llm.Text{Text: "hi"}}},
+	}}, "cli")
+	if strings.Contains(prompt, "bob") || !slices.ContainsFunc(diags, func(d llm.Diagnostic) bool { return d.Code == llm.DropExtraField && d.Field == "name" }) {
+		t.Fatalf("prompt %q, diagnostics %+v: the name went without a word", prompt, diags)
 	}
 }
 

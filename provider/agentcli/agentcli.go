@@ -328,6 +328,13 @@ func flatten(req *llm.Request, provider string) (system, prompt string, diags ll
 
 	var b strings.Builder
 	for _, m := range msgs {
+		if m.Name != "" {
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageRequest,
+				Severity: llm.SeverityInfo, Provider: provider, Field: "name",
+				Detail: "this backend has no field to name a participant, so the name was not sent",
+			})
+		}
 		text := llm.TextOf(m.Content)
 		if refusal := llm.RefusalOf(m.Content); refusal != "" {
 			text = strings.TrimSpace(text + "\n" + refusal)

@@ -100,6 +100,9 @@ were left alone.
   and the tools it called dropped without a word, so a turn that said it
   stopped for a tool handed over no call. Both are now read as the Claude
   CLI's are.
+- An agent CLI, which is handed the conversation as text, dropped the name a
+  turn gave its participant without a word. It is named as not sent, as every
+  other backend with no field for one names it.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed
