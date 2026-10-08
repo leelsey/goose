@@ -135,16 +135,35 @@ type Diagnostics []Diagnostic
 
 func (d *Diagnostics) Note(x Diagnostic) { *d = append(*d, x) }
 
-// Add adds what d does not already hold, each once: a loss a stream repeats on
-// every chunk is otherwise a copy for every token, in memory and on the row
-// the call books.
+// Add adds diagnostics to d, a repeat of one of the latest it holds adding
+// its Count to that one rather than standing beside it: a loss a stream repeats
+// on every chunk is otherwise a copy for every token, in memory and on the row
+// the call books. Only the latest are looked at, so adding costs the same
+// however long d grows.
 func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	for _, x := range more {
-		if !slices.Contains(d, x) {
-			d = append(d, x)
+		if i := d.recent(x); i >= 0 {
+			d[i].Count += x.Count
+			continue
 		}
+		d = append(d, x)
 	}
 	return d
+}
+
+// recentDiagnostics is how far back Add looks for the one a diagnostic repeats.
+const recentDiagnostics = 32
+
+func (d Diagnostics) recent(x Diagnostic) int {
+	x.Count = 0
+	for i := len(d) - 1; i >= 0 && i >= len(d)-recentDiagnostics; i-- {
+		y := d[i]
+		y.Count = 0
+		if y == x {
+			return i
+		}
+	}
+	return -1
 }
 
 func (d Diagnostics) Worst() Severity {

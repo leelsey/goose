@@ -3,7 +3,11 @@
 
 package llm
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+	"time"
+)
 
 func TestAnImagesMediaTypeIsSpelledAsABackendReadsIt(t *testing.T) {
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
@@ -47,5 +51,29 @@ func TestAFileTypeIsReadByItsFamilyOrByAnyType(t *testing.T) {
 		if got := (Capabilities{FileTypes: c.types}).TakesFile(c.mime); got != c.reads {
 			t.Errorf("%v reads %q = %v", c.types, c.mime, got)
 		}
+	}
+}
+
+func TestARepeatedDiagnosticAddsItsCountToTheOneItRepeats(t *testing.T) {
+	var d Diagnostics
+	for range 5 {
+		d = d.Add(Diagnostic{Code: DropSignature, Count: 1})
+	}
+	d = d.Add(Diagnostic{Code: DropUnknownBlock})
+	d = d.Add(Diagnostic{Code: DropUnknownBlock})
+	if len(d) != 2 || d[0].Count != 5 || d[1].Count != 0 {
+		t.Fatalf("diagnostics = %+v: five losses of one kind are one diagnostic counting five", d)
+	}
+}
+
+// However many distinct diagnostics a stream gathers, adding one costs the same.
+func TestAddingADiagnosticCostsTheSameHoweverManyThereAre(t *testing.T) {
+	var d Diagnostics
+	start := time.Now()
+	for i := range 100000 {
+		d = d.Add(Diagnostic{Code: DropUnknownBlock, Field: strconv.Itoa(i)})
+	}
+	if took := time.Since(start); took > 2*time.Second || len(d) != 100000 {
+		t.Fatalf("took %v for %d: each add read every one before it", took, len(d))
 	}
 }
