@@ -584,3 +584,22 @@ func TestAPassthroughKeepsTheRequestIDItsOwn(t *testing.T) {
 		t.Fatalf("upstream id = %q", got)
 	}
 }
+
+// Anthropic names its own id request-id, and support asks for it all the same.
+func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("request-id", "req_011CS")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(up.Close)
+	p, err := anthropic.New(anthropic.Options{ID: "a", BaseURL: up.URL, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server(t, p, Options{Passthrough: "a", Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	resp := post(t, srv, "/v1/messages/batches", `{}`, nil)
+	defer resp.Body.Close()
+	if got := resp.Header.Get(UpstreamRequestIDHeader); got != "req_011CS" {
+		t.Fatalf("upstream id = %q", got)
+	}
+}
