@@ -363,7 +363,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			if err != nil {
 				return nil, diags, llm.Errorf(llm.KindInvalidRequest, "inlineData: %v", err)
 			}
-			if media(p.InlineData.MimeType) {
+			if media(p.InlineData.MimeType, b) {
 				out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
 			} else {
 				out = append(out, &llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
@@ -376,7 +376,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 				Detail: "a file Google holds is a name only Google resolves, so it is carried verbatim",
 			})
 		case p.FileData != nil:
-			if media(p.FileData.MimeType) {
+			if media(p.FileData.MimeType, nil) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
 			} else {
 				out = append(out, &llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
@@ -410,7 +410,13 @@ func held(uri string) bool {
 	return strings.EqualFold(u.Scheme, "gs") || strings.EqualFold(u.Hostname(), "generativelanguage.googleapis.com")
 }
 
-// media says inline data is an image, which every wire has a part for; any
-// other type is a file. Data that names no type is taken as the image it
+// media says a part is an image, which every wire has a part for; any other
+// type is a file. Bytes whose type says only that they are bytes are what they
+// show, and a part that names no type and shows none is taken as the image it
 // usually is.
-func media(mime string) bool { return mime == "" || llm.IsImage(mime) }
+func media(mime string, data []byte) bool {
+	if t := (&llm.File{MIME: mime, Data: data}).MediaType(); t != "" {
+		return llm.IsImage(t)
+	}
+	return mime == ""
+}

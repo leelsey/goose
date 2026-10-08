@@ -331,3 +331,27 @@ func TestADocumentsBreakpointIsCountedOnce(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q: one breakpoint is one loss", rec.Code, d)
 	}
 }
+
+// Bytes sent as a file whose type says only that they are bytes are what they
+// show, so an image among them goes as an image to a backend that reads no
+// other file.
+func TestBytesThatAreAnImageGoAsOne(t *testing.T) {
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	for name, c := range map[string]struct {
+		codec      wire.Codec
+		path, body string
+	}{
+		"gemini": {geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+			`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/octet-stream","data":"` + png + `"}},{"text":"what?"}]}]}`},
+		"chat": {openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+			`{"model":"m","messages":[{"role":"user","content":[{"type":"file","file":{"file_data":"data:application/octet-stream;base64,` + png + `"}},{"type":"text","text":"what?"}]}]}`},
+		"responses": {openairesp.New(openairesp.Options{}), "/v1/responses",
+			`{"model":"m","input":[{"role":"user","content":[{"type":"input_file","file_data":"data:application/octet-stream;base64,` + png + `"},{"type":"input_text","text":"what?"}]}]}`},
+	} {
+		up, sent := recorder(t, claudeAnswer)
+		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		if rec := proxyTo(t, cp, c.codec, c.path, c.body); rec.Code != http.StatusOK || !strings.Contains(*sent, `"type":"image"`) || !strings.Contains(*sent, `"media_type":"image/png"`) {
+			t.Errorf("%s: status = %d, sent %s: the bytes said what they were", name, rec.Code, *sent)
+		}
+	}
+}

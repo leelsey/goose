@@ -437,6 +437,10 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 			// A file uploaded ahead is a name only the backend that holds it
 			// can resolve, and travels as it was written.
 			if mime, data, ok := dataURL(f.Data); ok {
+				if wirecore.ImageBytes(mime, data) {
+					parts = append(parts, &llm.Image{MIME: mime, Data: data})
+					continue
+				}
 				parts = append(parts, &llm.File{MIME: mime, Data: data, Name: f.Name})
 				continue
 			}
