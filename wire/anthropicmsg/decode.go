@@ -308,8 +308,12 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 		case "text":
 			var s string
 			_ = field(item, "text", &s)
-			if s != "" {
-				parts = append(parts, &llm.Text{Text: s})
+			t := &llm.Text{Text: s}
+			if extra := wirecore.Carried(item, "type", "text", "cache_control"); len(extra) > 0 {
+				t.Extra, t.ExtraFrom = extra, Name
+			}
+			if s != "" || len(t.Extra) > 0 {
+				parts = append(parts, t)
 			}
 		case "thinking":
 			var t struct {

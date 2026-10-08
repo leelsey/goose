@@ -211,14 +211,7 @@ func (f *Folder) grow(c *choice, n int, what string) bool {
 func (f *Folder) merge(c *choice, p llm.Part) {
 	switch v := p.(type) {
 	case *llm.Text:
-		if v.Text == "" || !f.grow(c, len(v.Text), "text") {
-			return
-		}
-		if last, ok := lastOf[*llm.Text](c.parts); ok {
-			c.appendTo(last, v.Text)
-			return
-		}
-		c.parts = append(c.parts, &llm.Text{Text: v.Text})
+		f.mergeText(c, v)
 
 	case *llm.Thinking:
 		f.mergeThinking(c, v)
@@ -434,6 +427,36 @@ func Fold(s *llm.Stream, opts FoldOptions) (*llm.Response, error) {
 	}
 	resp.Usage = s.Usage()
 	return resp, err
+}
+
+// mergeText gathers a text's deltas into one part, with what each carries
+// beside its text: a signature, which arrives on the last delta of the text it
+// signs and so closes it, and the fields a vendor wrote beside it, whose lists
+// grow by what each delta adds.
+func (f *Folder) mergeText(c *choice, v *llm.Text) {
+	extra := 0
+	for _, raw := range v.Extra {
+		extra += len(raw)
+	}
+	if v.Text == "" && v.Signature == "" && extra == 0 || !f.grow(c, len(v.Text)+extra, "text") {
+		return
+	}
+	last, ok := lastOf[*llm.Text](c.parts)
+	if !ok || last.Signature != "" ||
+		len(v.Extra) > 0 && len(last.Extra) > 0 && v.ExtraFrom != last.ExtraFrom {
+		last = &llm.Text{}
+		c.parts = append(c.parts, last)
+	}
+	if v.Text != "" {
+		c.appendTo(last, v.Text)
+	}
+	if v.Signature != "" {
+		last.Signature, last.Signer = v.Signature, v.Signer
+	}
+	if len(v.Extra) > 0 {
+		last.ExtraFrom = v.ExtraFrom
+		last.Extra = GatherExtra(last.Extra, v.Extra)
+	}
 }
 
 func lastOf[T llm.Part](parts []llm.Part) (T, bool) {

@@ -334,14 +334,10 @@ func (u *responsesUsage) neutral() llm.Usage {
 }
 
 type responsesItem struct {
-	Type    string `json:"type"`
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Content []struct {
-		Type    string `json:"type"`
-		Text    string `json:"text"`
-		Refusal string `json:"refusal"`
-	} `json:"content"`
+	Type    string             `json:"type"`
+	ID      string             `json:"id"`
+	Role    string             `json:"role"`
+	Content []responsesContent `json:"content"`
 	Summary []struct {
 		Text string `json:"text"`
 	} `json:"summary"`
@@ -354,6 +350,29 @@ type responsesItem struct {
 	RevisedPrompt    string `json:"revised_prompt"`
 
 	raw json.RawMessage
+}
+
+type responsesContent struct {
+	Type    string `json:"type"`
+	Text    string `json:"text"`
+	Refusal string `json:"refusal"`
+	// extra is what the backend wrote beside a text, such as the annotations
+	// that cite its sources.
+	extra map[string]json.RawMessage
+}
+
+func (c *responsesContent) UnmarshalJSON(b []byte) error {
+	type alias responsesContent
+	var a alias
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*c = responsesContent(a)
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(b, &obj) == nil && (c.Type == "output_text" || c.Type == "text") {
+		c.extra = wirecore.Carried(obj, "type", "text")
+	}
+	return nil
 }
 
 func (it *responsesItem) UnmarshalJSON(b []byte) error {
@@ -425,8 +444,12 @@ func itemParts(items []responsesItem, toolIndex *int) []llm.Part {
 			for _, c := range it.Content {
 				switch c.Type {
 				case "output_text", "text":
-					if c.Text != "" {
-						out = append(out, &llm.Text{Text: c.Text})
+					if c.Text != "" || len(c.extra) > 0 {
+						t := &llm.Text{Text: c.Text}
+						if len(c.extra) > 0 {
+							t.Extra, t.ExtraFrom = c.extra, openairesp.Name
+						}
+						out = append(out, t)
 					}
 				case "refusal":
 					if c.Refusal != "" {
@@ -568,17 +591,30 @@ type responsesParser struct {
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	var text, refusal string
+	var extra map[string]json.RawMessage
 	for _, c := range it.Content {
 		switch c.Type {
 		case "output_text", "text":
 			text += c.Text
+			if len(c.extra) > 0 {
+				extra = wirecore.GatherExtra(extra, c.extra)
+			}
 		case "refusal":
 			refusal += c.Refusal
 		}
 	}
 	var parts []llm.Part
-	if len(text) > r.textSent {
-		parts = append(parts, &llm.Text{Text: text[r.textSent:]})
+	// What the text carried beside it, its annotations among them, is whole
+	// only once the item closes, so it travels on the closing frame.
+	if len(text) > r.textSent || len(extra) > 0 {
+		t := &llm.Text{}
+		if len(text) > r.textSent {
+			t.Text = text[r.textSent:]
+		}
+		if len(extra) > 0 {
+			t.Extra, t.ExtraFrom = extra, openairesp.Name
+		}
+		parts = append(parts, t)
 	}
 	if len(refusal) > r.refusalSent {
 		parts = append(parts, &llm.Refusal{Text: refusal[r.refusalSent:]})

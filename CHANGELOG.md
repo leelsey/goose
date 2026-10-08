@@ -8,6 +8,15 @@ it was touched; a handful of reported problems turned out not to be problems and
 were left alone.
 
 ### Fixed
+- What a backend writes beside a text was dropped without a word, on its own
+  wire as on any other: Anthropic's citations, from a document or a search, and
+  the annotations OpenAI cites a search's sources with, in Responses and chat
+  completions alike, streamed or not. A streamed citation, and any delta goose
+  did not read, went the same way. They now reach a client on the same wire as
+  the backend wrote them, a backend on that wire when a client replays them,
+  and anything else is told by `drop.extra_field` what it did not get. A text
+  folded from an agent CLI's stream kept its Gemini signature on no part of
+  it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway: a PDF, an
   audio clip or a video a Gemini client sends inline, which reads as an image,
   went to Claude, Bedrock or OpenAI as one, was refused with a 400, and the 400
@@ -1093,6 +1102,8 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
+  such as citations or annotations, for that vendor's wire to write back.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and

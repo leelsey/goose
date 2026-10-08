@@ -80,10 +80,12 @@ func imageItem(v *llm.Image, id string, status string) item {
 }
 
 type contentPart struct {
-	Type        string   `json:"type"`
-	Text        string   `json:"text,omitempty"`
-	Refusal     string   `json:"refusal,omitempty"`
-	Annotations []string `json:"annotations,omitempty"`
+	Type        string            `json:"type"`
+	Text        string            `json:"text,omitempty"`
+	Refusal     string            `json:"refusal,omitempty"`
+	Annotations []json.RawMessage `json:"annotations,omitempty"`
+	// extra is what this wire wrote beside a text that goose does not model.
+	extra map[string]json.RawMessage
 }
 
 // MarshalJSON writes what this part's own type requires. One struct serves two
@@ -95,13 +97,17 @@ func (c contentPart) MarshalJSON() ([]byte, error) {
 	switch c.Type {
 	case "output_text":
 		if out.Annotations == nil {
-			out.Annotations = []string{}
+			out.Annotations = []json.RawMessage{}
 		}
-		return json.Marshal(struct {
+		raw, err := json.Marshal(struct {
 			plain
-			Text        string   `json:"text"`
-			Annotations []string `json:"annotations"`
+			Text        string            `json:"text"`
+			Annotations []json.RawMessage `json:"annotations"`
 		}{plain: out, Text: c.Text, Annotations: out.Annotations})
+		if err != nil {
+			return nil, err
+		}
+		return wire.WithExtra(raw, c.extra)
 	case "refusal":
 		return json.Marshal(struct {
 			plain
@@ -181,6 +187,9 @@ type errorInfo struct {
 
 func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.Diagnostics) {
 	var diags llm.Diagnostics
+	if d, lost := wirecore.ExtraLost(parts, Name); lost {
+		diags = append(diags, d)
+	}
 	var out []item
 	var msg *item
 	var reason *item
@@ -232,7 +241,7 @@ func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.
 		case *llm.Text:
 			// A part carrying nothing but a signature has nothing for a message
 			// to hold, and the stream leaves it out too.
-			if v.Text == "" {
+			if v.Text == "" && !ownExtra(v) {
 				continue
 			}
 			if reason != nil {
@@ -242,7 +251,7 @@ func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.
 			if msg == nil {
 				msg = &item{Type: "message", ID: idFor("msg"), Role: "assistant", Status: "completed"}
 			}
-			msg.Content = append(msg.Content, contentPart{Type: "output_text", Text: v.Text, Annotations: []string{}})
+			msg.Content = append(msg.Content, outputText(v))
 		case *llm.Refusal:
 			if reason != nil {
 				out = append(out, *reason)
@@ -405,4 +414,27 @@ func created(t time.Time) int64 {
 		return time.Now().Unix()
 	}
 	return t.Unix()
+}
+
+func ownExtra(v *llm.Text) bool { return v.ExtraFrom == Name && len(v.Extra) > 0 }
+
+// outputText writes a text with what this wire wrote beside it: the annotations
+// a message's text carries, and any other field goose does not model.
+func outputText(v *llm.Text) contentPart {
+	part := contentPart{Type: "output_text", Text: v.Text, Annotations: []json.RawMessage{}}
+	if !ownExtra(v) {
+		return part
+	}
+	for k, raw := range v.Extra {
+		var list []json.RawMessage
+		if k == "annotations" && json.Unmarshal(raw, &list) == nil {
+			part.Annotations = list
+			continue
+		}
+		if part.extra == nil {
+			part.extra = map[string]json.RawMessage{}
+		}
+		part.extra[k] = raw
+	}
+	return part
 }

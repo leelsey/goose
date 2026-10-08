@@ -82,6 +82,9 @@ func EncodeParts(list []llm.Part) ([]json.RawMessage, llm.Diagnostics) {
 // who is handed another family's signature marked as that family's.
 func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnostics) {
 	var diags llm.Diagnostics
+	if d, lost := wirecore.ExtraLost(list, Name); lost && client {
+		diags = append(diags, d)
+	}
 	out := []json.RawMessage{}
 	for _, p := range list {
 		sig := signatureFor(p, client)

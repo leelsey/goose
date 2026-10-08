@@ -124,9 +124,19 @@ func encodeBlocks(parts []llm.Part, client bool) ([]json.RawMessage, llm.Diagnos
 			// This wire refuses an empty text block, and one arrives from
 			// Gemini carrying nothing but a signature this wire has no field for.
 			if v.Text == "" {
+				if len(v.Extra) > 0 && v.ExtraFrom == Name {
+					diags = append(diags, llm.Diagnostic{
+						Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageEncode,
+						Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(v.Extra),
+						Detail: "this wire refuses a text block with no text, so what was written beside it went with it",
+					})
+				}
 				continue
 			}
-			out = append(out, mustJSON(map[string]any{"type": "text", "text": v.Text}))
+			out = append(out, mustJSON(textBlock(v)))
+			if d, lost := wirecore.ExtraLost([]llm.Part{v}, Name); lost && client {
+				diags = append(diags, d)
+			}
 		case *llm.Refusal:
 			// This wire has no refusal block, and a refusal read as an answer
 			// is an answer the client will act on.
@@ -279,4 +289,17 @@ func mustJSON(v any) json.RawMessage {
 		return json.RawMessage(`{"type":"text","text":""}`)
 	}
 	return b
+}
+
+// textBlock writes a text back with what this wire put beside it, such as its
+// citations. Only this wire's own are written: another's mean nothing here.
+func textBlock(v *llm.Text) map[string]any {
+	block := map[string]any{}
+	if v.ExtraFrom == Name {
+		for k, raw := range v.Extra {
+			block[k] = raw
+		}
+	}
+	block["type"], block["text"] = "text", v.Text
+	return block
 }

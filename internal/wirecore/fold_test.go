@@ -450,3 +450,36 @@ func TestWhatTheFolderFindsItselfIsKeptInOnePlace(t *testing.T) {
 		t.Fatalf("on the answer %d times with nowhere else to say it", n)
 	}
 }
+
+func TestATextKeepsWhatItCarriesWhenFolded(t *testing.T) {
+	cite := func(n string) map[string]json.RawMessage {
+		return map[string]json.RawMessage{"citations": json.RawMessage(`[{"cited_text":"` + n + `"}]`)}
+	}
+	s := llm.StaticStream(llm.StreamMeta{Provider: "p"}, []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Extra: cite("one"), ExtraFrom: "anthropic"}}},
+		{Delta: []llm.Part{&llm.Text{Text: "The grass"}}},
+		{Delta: []llm.Part{&llm.Text{Text: " is green.", Extra: cite("two"), ExtraFrom: "anthropic"}}},
+		{Delta: []llm.Part{&llm.Text{Signature: "sig-1", Signer: llm.FamilyGoogle}}},
+		{Delta: []llm.Part{&llm.Text{Text: "Next."}}},
+		{Delta: []llm.Part{&llm.Text{Signature: "sig-2", Signer: llm.FamilyGoogle}}},
+		{Stop: llm.StopEnd},
+	})
+	resp, err := Fold(s, FoldOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := resp.Choices[0].Message.Content
+	if len(parts) != 2 {
+		t.Fatalf("parts = %d: a second signature signs a second text", len(parts))
+	}
+	first, second := parts[0].(*llm.Text), parts[1].(*llm.Text)
+	if first.Text != "The grass is green." || first.Signature != "sig-1" || first.Signer != llm.FamilyGoogle {
+		t.Fatalf("first = %+v", first)
+	}
+	if got := string(first.Extra["citations"]); got != `[{"cited_text":"one"},{"cited_text":"two"}]` || first.ExtraFrom != "anthropic" {
+		t.Fatalf("citations = %s from %q: each delta's list is added to the last", got, first.ExtraFrom)
+	}
+	if second.Text != "Next." || second.Signature != "sig-2" || second.Extra != nil {
+		t.Fatalf("second = %+v", second)
+	}
+}

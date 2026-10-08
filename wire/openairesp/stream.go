@@ -35,7 +35,11 @@ type streamer struct {
 	// A part is announced when something arrives for it, and its index is the
 	// order it was announced in. A message that carries only a refusal has no
 	// text part at all, which is what the unstreamed shape says too.
-	textIndex    int
+	textIndex int
+	// annotations and textExtra are what this wire wrote beside the text,
+	// gathered to close the text's part with.
+	annotations  []json.RawMessage
+	textExtra    map[string]json.RawMessage
 	refusalIndex int
 	parts        int
 	summaryOpen  bool
@@ -232,6 +236,9 @@ func (s *streamer) notePart(p llm.Part) {
 	if sig, _ := wirecore.Signed(p); sig != "" && p.Kind() != llm.KindThinking {
 		s.diags = append(s.diags, unsignedParts(1))
 	}
+	if d, lost := wirecore.ExtraLost([]llm.Part{p}, Name); lost {
+		s.diags = append(s.diags, d)
+	}
 	switch v := p.(type) {
 	case *llm.Thinking:
 		if len(v.Redacted) > 0 {
@@ -279,15 +286,36 @@ func (s *streamer) writePart(p llm.Part) {
 			s.signature = wirecore.SealSignature(llm.FamilyOpenAI, v.Signer, v.Signature)
 		}
 	case *llm.Text:
-		if v.Text == "" {
+		if v.Text == "" && !ownExtra(v) {
 			return
 		}
 		s.openMessage()
-		at := s.announce(&s.textIndex, contentPart{Type: "output_text", Annotations: []string{}})
-		s.hold(&s.buf, v.Text)
-		s.event("response.output_text.delta", map[string]any{
-			"item_id": s.itemID, "output_index": s.outputIndex, "content_index": at, "delta": v.Text,
-		})
+		at := s.announce(&s.textIndex, contentPart{Type: "output_text", Annotations: []json.RawMessage{}})
+		if v.Text != "" {
+			s.hold(&s.buf, v.Text)
+			s.event("response.output_text.delta", map[string]any{
+				"item_id": s.itemID, "output_index": s.outputIndex, "content_index": at, "delta": v.Text,
+			})
+		}
+		if ownExtra(v) {
+			part := outputText(v)
+			for _, a := range part.Annotations {
+				if !s.charge(len(a)) {
+					break
+				}
+				s.event("response.output_text.annotation.added", map[string]any{
+					"item_id": s.itemID, "output_index": s.outputIndex, "content_index": at,
+					"annotation_index": len(s.annotations), "annotation": a,
+				})
+				s.annotations = append(s.annotations, a)
+			}
+			for k, raw := range part.extra {
+				if s.textExtra == nil {
+					s.textExtra = map[string]json.RawMessage{}
+				}
+				s.textExtra[k] = raw
+			}
+		}
 	case *llm.Refusal:
 		if v.Text == "" {
 			return
@@ -459,7 +487,7 @@ func (s *streamer) closeItem() {
 		// read the closing object agree about what the message holds.
 		parts := make([]contentPart, s.parts)
 		if s.textIndex >= 0 {
-			parts[s.textIndex] = contentPart{Type: "output_text", Text: text, Annotations: []string{}}
+			parts[s.textIndex] = contentPart{Type: "output_text", Text: text, Annotations: s.annotations, extra: s.textExtra}
 		}
 		if s.refusalIndex >= 0 {
 			parts[s.refusalIndex] = contentPart{Type: "refusal", Refusal: refusal}
@@ -490,6 +518,7 @@ func (s *streamer) closeItem() {
 	s.refusalBuf.Reset()
 	s.named, s.signature = "", ""
 	s.textIndex, s.refusalIndex, s.parts = -1, -1, 0
+	s.annotations, s.textExtra = nil, nil
 }
 
 // toolBlock is a function call built and diagnosed, ready to write to the

@@ -206,6 +206,9 @@ func addUsage(obj map[string]any, u wireUsage) {
 
 func (c *Chat) message(parts []llm.Part, format string) (*outMessage, llm.Diagnostics) {
 	var diags llm.Diagnostics
+	if d, lost := wirecore.ExtraLost(parts, format); lost {
+		diags = append(diags, d)
+	}
 	out := &outMessage{Role: "assistant"}
 	var refusal string
 	for _, p := range parts {
@@ -345,6 +348,9 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 		// caught before what it lost is written, not after.
 		if n := signed(fr.Delta); n > 0 {
 			diags = append(diags, unsignedParts(NameChat, n))
+		}
+		if d, lost := wirecore.ExtraLost(fr.Delta, NameChat); lost {
+			diags = append(diags, d)
 		}
 		for _, p := range fr.Delta {
 			switch v := p.(type) {

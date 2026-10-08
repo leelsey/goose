@@ -190,6 +190,13 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 		})
 		req.Extra = nil
 	}
+	if fields, n := stripTextExtras(req, caps); n > 0 {
+		a.Note(llm.Diagnostic{
+			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
+			Severity: llm.SeverityLoss, Provider: a.Provider, Count: n, Field: fields,
+			Detail: "what a vendor wrote beside a text, such as its citations, belongs to that vendor's wire, which is not the one this backend speaks",
+		})
+	}
 	if req.Thinking != nil && !caps.Thinking {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropThinking, Class: llm.ClassCapability, Stage: llm.StagePlan,
@@ -695,4 +702,40 @@ func extraDetail(from string, caps llm.Capabilities) string {
 		return "these fields name no wire, so there is no backend they are known to be good for"
 	}
 	return "these fields belong to the " + from + " wire, which is not the one this backend speaks"
+}
+
+// stripTextExtras takes what a vendor wrote beside a text off every text the
+// backend would not take it on, and says which fields went and from how many.
+func stripTextExtras(req *llm.Request, caps llm.Capabilities) (string, int) {
+	gone := map[string]json.RawMessage{}
+	n := 0
+	text := func(t *llm.Text) {
+		if len(t.Extra) == 0 || caps.Takes(t.ExtraFrom) {
+			return
+		}
+		for k, raw := range t.Extra {
+			gone[k] = raw
+		}
+		t.Extra, t.ExtraFrom = nil, ""
+		n++
+	}
+	strip := func(parts []llm.Part) {
+		for _, p := range parts {
+			switch v := p.(type) {
+			case *llm.Text:
+				text(v)
+			case *llm.ToolResult:
+				for _, q := range v.Content {
+					if t, ok := q.(*llm.Text); ok {
+						text(t)
+					}
+				}
+			}
+		}
+	}
+	strip(req.System)
+	for _, m := range req.Messages {
+		strip(m.Content)
+	}
+	return llm.ExtraFields(gone), n
 }

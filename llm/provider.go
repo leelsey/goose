@@ -327,6 +327,14 @@ func (r Renders) unrendered(parts []Part) Diagnostics {
 					Detail: "content block from " + v.Vendor + " has no shape on this wire",
 				})
 			}
+		case *Text:
+			if len(v.Extra) > 0 && !slices.Contains(r.Raw, v.ExtraFrom) {
+				out = append(out, Diagnostic{
+					Code: DropExtraField, Class: ClassContent, Stage: StageEncode,
+					Severity: SeverityLoss, Field: ExtraFields(v.Extra),
+					Detail: "what " + v.ExtraFrom + " wrote beside this text has no field on this wire",
+				})
+			}
 		case *Thinking:
 			if !r.Thinking && v.Text != "" {
 				out = append(out, Diagnostic{

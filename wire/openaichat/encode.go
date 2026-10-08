@@ -91,6 +91,9 @@ type outMessage struct {
 	ReasoningField string
 	ToolCalls      []outToolCall
 	Delta          bool
+	// Extra is what this wire wrote on the message beside its text, such as
+	// annotations, written back where nothing goose models already sits.
+	Extra map[string]json.RawMessage
 }
 
 func (m outMessage) MarshalJSON() ([]byte, error) {
@@ -112,6 +115,11 @@ func (m outMessage) MarshalJSON() ([]byte, error) {
 	}
 	if len(m.ToolCalls) > 0 {
 		obj["tool_calls"] = m.ToolCalls
+	}
+	for k, raw := range m.Extra {
+		if _, taken := obj[k]; !taken {
+			obj[k] = raw
+		}
 	}
 	return json.Marshal(obj)
 }
@@ -198,6 +206,9 @@ func (c *Codec) message(m llm.Message, resp *llm.Response) (*outMessage, llm.Dia
 	}
 	var text, thinking string
 	unsigned := 0
+	if d, lost := wirecore.ExtraLost(m.Content, Name); lost {
+		diags = append(diags, d)
+	}
 	for _, p := range m.Content {
 		if sig, _ := wirecore.Signed(p); sig != "" && p.Kind() != llm.KindToolUse {
 			unsigned++
@@ -205,6 +216,9 @@ func (c *Codec) message(m llm.Message, resp *llm.Response) (*outMessage, llm.Dia
 		switch v := p.(type) {
 		case *llm.Text:
 			text += v.Text
+			if v.ExtraFrom == Name && len(v.Extra) > 0 {
+				out.Extra = wirecore.GatherExtra(out.Extra, v.Extra)
+			}
 		case *llm.Refusal:
 			r := v.Text
 			out.Refusal = &r
@@ -465,6 +479,9 @@ func (c *Codec) delta(parts []llm.Part, calls callOrder, choice int) (*outMessag
 		return nil, nil
 	}
 	var diags llm.Diagnostics
+	if d, lost := wirecore.ExtraLost(parts, Name); lost {
+		diags = append(diags, d)
+	}
 	out := &outMessage{Delta: true, ReasoningField: c.opts.ReasoningField}
 	var text, thinking string
 	any := false
@@ -473,6 +490,9 @@ func (c *Codec) delta(parts []llm.Part, calls callOrder, choice int) (*outMessag
 		case *llm.Text:
 			text += v.Text
 			any = true
+			if v.ExtraFrom == Name && len(v.Extra) > 0 {
+				out.Extra = wirecore.GatherExtra(out.Extra, v.Extra)
+			}
 		case *llm.Refusal:
 			r := v.Text
 			out.Refusal = &r

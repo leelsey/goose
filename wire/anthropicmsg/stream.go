@@ -211,6 +211,13 @@ func (s *streamer) notePart(p llm.Part) {
 		if v.Text != "" {
 			s.textAfterTool()
 		}
+		if d, lost := wirecore.ExtraLost([]llm.Part{v}, Name); lost {
+			s.diags = append(s.diags, d)
+		}
+		if late := unstreamable(v, s.open == "text"); len(late) > 0 {
+			s.note(llm.DropExtraField, "only citations can follow a text block once it has opened, so the rest of what was written beside it was not")
+			s.diags[len(s.diags)-1].Field = llm.ExtraFields(late)
+		}
 	case *llm.Refusal:
 		// A refusal streams as many deltas, and it is one refusal.
 		if v.Text != "" && !s.refused {
@@ -232,11 +239,31 @@ func (s *streamer) notePart(p llm.Part) {
 func (s *streamer) writePart(p llm.Part) {
 	switch v := p.(type) {
 	case *llm.Text:
-		if v.Text == "" {
+		own := v.ExtraFrom == Name && len(v.Extra) > 0
+		if v.Text == "" && !own {
 			return
 		}
-		s.openBlock("text", map[string]any{"type": "text", "text": ""})
-		s.delta(map[string]any{"type": "text_delta", "text": v.Text})
+		start := map[string]any{}
+		if own {
+			for k, raw := range v.Extra {
+				if k != "citations" {
+					start[k] = raw
+				}
+			}
+		}
+		start["type"], start["text"] = "text", ""
+		s.openBlock("text", start)
+		if own {
+			var cited []json.RawMessage
+			if json.Unmarshal(v.Extra["citations"], &cited) == nil {
+				for _, c := range cited {
+					s.delta(map[string]any{"type": "citations_delta", "citation": c})
+				}
+			}
+		}
+		if v.Text != "" {
+			s.delta(map[string]any{"type": "text_delta", "text": v.Text})
+		}
 
 	case *llm.Refusal:
 		if v.Text == "" {
@@ -374,4 +401,25 @@ func (s *streamer) note(code, detail string) {
 		Code: code, Class: llm.ClassContent, Stage: llm.StageEncode,
 		Severity: llm.SeverityLoss, Format: Name, Detail: detail,
 	})
+}
+
+// unstreamable is what this wire wrote beside a text that a stream cannot
+// carry: once its block has opened only citations can follow it, as deltas,
+// and citations that are not a list are not citations this wire can write.
+func unstreamable(v *llm.Text, open bool) map[string]json.RawMessage {
+	if v.ExtraFrom != Name {
+		return nil
+	}
+	var late map[string]json.RawMessage
+	for k, raw := range v.Extra {
+		var list []json.RawMessage
+		if k == "citations" && json.Unmarshal(raw, &list) == nil || k != "citations" && !open {
+			continue
+		}
+		if late == nil {
+			late = map[string]json.RawMessage{}
+		}
+		late[k] = raw
+	}
+	return late
 }

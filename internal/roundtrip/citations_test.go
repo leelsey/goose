@@ -1,0 +1,247 @@
+// SPDX-FileCopyrightText: 2026 Leelsey
+// SPDX-License-Identifier: MIT
+
+package roundtrip
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/leelsey/goose"
+	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/provider/openai"
+	"github.com/leelsey/goose/usage"
+	"github.com/leelsey/goose/wire"
+	"github.com/leelsey/goose/wire/anthropicmsg"
+	"github.com/leelsey/goose/wire/openaichat"
+	"github.com/leelsey/goose/wire/openairesp"
+)
+
+const citation = `{"type":"char_location","cited_text":"The grass is green.","document_index":0,"document_title":"Doc","start_char_index":0,"end_char_index":20}`
+
+const cited = `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[
+	{"type":"text","text":"The grass is green.","citations":[` + citation + `]},
+	{"type":"text","text":" Uncited."}],
+	"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":2}}`
+
+func TestCitationsSurviveTheirOwnWire(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return anthropic.New(anthropic.Options{ID: "up", BaseURL: url, APIKey: "k"})
+	}, anthropicmsg.New(anthropicmsg.Options{}))
+	answer(cited)
+	status, _, raw := ask(t, srv, "/v1/messages", `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, raw)
+	}
+	if !strings.Contains(raw, `"citations":[`+citation+`]`) {
+		t.Fatalf("the citations went missing:\n%s", raw)
+	}
+	if strings.Count(raw, `"type":"text"`) != 2 {
+		t.Fatalf("each block keeps its own citations, so the blocks stay apart:\n%s", raw)
+	}
+}
+
+func TestCitationsAnotherWireCannotCarryAreReported(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return anthropic.New(anthropic.Options{ID: "up", BaseURL: url, APIKey: "k"})
+	}, openaichat.New(openaichat.Options{}))
+	answer(cited)
+	resp, err := srv.Client().Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "The grass is green.") {
+		t.Fatalf("status = %d: %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(resp.Header.Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("diagnostics = %q: the citations were lost and nothing said so", resp.Header.Get(httpx.DiagnosticsHeader))
+	}
+}
+
+func TestStreamedCitationsSurviveTheirOwnWire(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		"event: message_start\ndata: " + `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}` + "\n\n",
+		"event: content_block_start\ndata: " + `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
+		"event: content_block_delta\ndata: " + `{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":` + citation + `}}` + "\n\n",
+		"event: content_block_delta\ndata: " + `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The grass is green."}}` + "\n\n",
+		"event: content_block_stop\ndata: " + `{"type":"content_block_stop","index":0}` + "\n\n",
+		"event: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}` + "\n\n",
+		"event: message_stop\ndata: " + `{"type":"message_stop"}` + "\n\n",
+	})
+	p, err := anthropic.New(anthropic.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := front(t, p, anthropicmsg.New(anthropicmsg.Options{}))
+	resp, err := srv.Client().Post(srv.URL+"/v1/messages", "application/json",
+		strings.NewReader(`{"model":"m","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), `"type":"citations_delta"`) || !strings.Contains(string(body), `"cited_text":"The grass is green."`) {
+		t.Fatalf("the streamed citation went missing:\n%s", body)
+	}
+	if i, j := strings.Index(string(body), "citations_delta"), strings.Index(string(body), "message_stop"); i < 0 || j < i {
+		t.Fatalf("the citation was not written inside the message:\n%s", body)
+	}
+}
+
+func TestAStreamDeltaGooseCannotReadIsReported(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		"event: message_start\ndata: " + `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":3,"output_tokens":0}}}` + "\n\n",
+		"event: content_block_start\ndata: " + `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
+		"event: content_block_delta\ndata: " + `{"type":"content_block_delta","index":0,"delta":{"type":"hologram_delta","hologram":"x"}}` + "\n\n",
+		"event: content_block_delta\ndata: " + `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}` + "\n\n",
+		"event: content_block_stop\ndata: " + `{"type":"content_block_stop","index":0}` + "\n\n",
+		"event: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}` + "\n\n",
+		"event: message_stop\ndata: " + `{"type":"message_stop"}` + "\n\n",
+	})
+	p, err := anthropic.New(anthropic.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := goose.New(goose.WithProvider(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Stream(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	if !s.Diagnostics().Has(llm.DropUnknownBlock) {
+		t.Fatalf("diagnostics = %v: a delta nobody read went unreported", s.Diagnostics().Codes())
+	}
+}
+
+// A client replays a cited answer as history. Its own wire's backend is handed
+// the citations back; another backend cannot take them, and says so.
+func TestCitationsInHistoryReachOnlyTheirOwnWire(t *testing.T) {
+	history := `{"model":"m","max_tokens":16,"messages":[
+		{"role":"user","content":"what colour is grass?"},
+		{"role":"assistant","content":[{"type":"text","text":"The grass is green.","citations":[` + citation + `]}]},
+		{"role":"user","content":"and the sky?"}]}`
+
+	var seen string
+	claudeUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		seen = string(b)
+		_, _ = w.Write([]byte(`{"id":"msg_2","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"blue"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`))
+	}))
+	t.Cleanup(claudeUp.Close)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: claudeUp.URL, APIKey: "k"})
+	srv := front(t, cp, anthropicmsg.New(anthropicmsg.Options{}))
+	if status, _, raw := ask(t, srv, "/v1/messages", history); status != http.StatusOK {
+		t.Fatalf("status = %d: %s", status, raw)
+	}
+	if !strings.Contains(seen, `"cited_text":"The grass is green."`) {
+		t.Fatalf("the backend was not handed the citations back:\n%s", seen)
+	}
+
+	gptUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_, _ = w.Write([]byte(`{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"blue"},"finish_reason":"stop"}]}`))
+	}))
+	t.Cleanup(gptUp.Close)
+	gp, _ := openai.New(openai.Options{ID: "gpt", BaseURL: gptUp.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, err := goose.New(goose.WithProvider(gp), goose.WithUsage(mem))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(history)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	rows := mem.Records()
+	if len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropExtraField) {
+		t.Fatalf("rows = %+v: the citations another backend could not take went unreported", rows)
+	}
+}
+
+const annotation = `{"type":"url_citation","start_index":0,"end_index":13,"url":"https://leelsey.com","title":"Leelsey"}`
+
+func TestAnnotationsSurviveTheirOwnWire(t *testing.T) {
+	for _, c := range []struct {
+		name, reply, path, request string
+		codec                      wire.Codec
+	}{
+		{"responses", `{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"See the site.","annotations":[` + annotation + `]}]}],"usage":{"input_tokens":3,"output_tokens":2}}`,
+			"/v1/responses", `{"model":"m","input":"hi"}`, openairesp.New(openairesp.Options{})},
+		{"chat", `{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"See the site.","annotations":[` + annotation + `]},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`,
+			"/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, openaichat.New(openaichat.Options{})},
+	} {
+		srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		}, c.codec)
+		answer(c.reply)
+		status, _, raw := ask(t, srv, c.path, c.request)
+		if status != http.StatusOK || !strings.Contains(raw, `"annotations":[`+annotation+`]`) {
+			t.Fatalf("%s: status = %d, the annotations went missing:\n%s", c.name, status, raw)
+		}
+	}
+}
+
+func TestAnnotationsAnotherWireCannotCarryAreReported(t *testing.T) {
+	srv, answer := vendorProxy(t, func(url string) (llm.Provider, error) {
+		return openai.New(openai.Options{ID: "up", BaseURL: url, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	}, anthropicmsg.New(anthropicmsg.Options{}))
+	answer(`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"See the site.","annotations":[` + annotation + `]},"finish_reason":"stop"}]}`)
+	resp, err := srv.Client().Post(srv.URL+"/v1/messages", "application/json",
+		strings.NewReader(`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if !strings.Contains(resp.Header.Get(httpx.DiagnosticsHeader), llm.DropExtraField) {
+		t.Fatalf("diagnostics = %q: the annotations were lost and nothing said so", resp.Header.Get(httpx.DiagnosticsHeader))
+	}
+}
+
+func TestStreamedAnnotationsSurviveTheirOwnWire(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		"event: response.created\ndata: " + `{"type":"response.created","response":{"id":"resp_1","model":"m","status":"in_progress"}}` + "\n\n",
+		"event: response.output_item.added\ndata: " + `{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"in_progress","content":[]}}` + "\n\n",
+		"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"See the site."}` + "\n\n",
+		"event: response.output_item.done\ndata: " + `{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"See the site.","annotations":[` + annotation + `]}]}}` + "\n\n",
+		"event: response.completed\ndata: " + `{"type":"response.completed","response":{"id":"resp_1","model":"m","status":"completed","usage":{"input_tokens":3,"output_tokens":2}}}` + "\n\n",
+	})
+	p, err := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := front(t, p, openairesp.New(openairesp.Options{}))
+	resp, err := srv.Client().Post(srv.URL+"/v1/responses", "application/json", strings.NewReader(`{"model":"m","input":"hi","stream":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "response.output_text.annotation.added") || !strings.Contains(string(body), `"url":"https://leelsey.com"`) {
+		t.Fatalf("the streamed annotation went missing:\n%s", body)
+	}
+	if strings.Count(string(body), "See the site.") < 1 {
+		t.Fatalf("the text went missing:\n%s", body)
+	}
+}

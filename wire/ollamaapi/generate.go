@@ -146,6 +146,9 @@ func (b generateBody) MarshalJSON() ([]byte, error) {
 }
 
 func (g *Generate) render(parts []llm.Part) (text, thinking string, diags llm.Diagnostics) {
+	if d, lost := wirecore.ExtraLost(parts, NameGenerate); lost {
+		diags = append(diags, d)
+	}
 	var refusal string
 	tools := 0
 	for _, p := range parts {
@@ -277,6 +280,9 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 		// caught before what it lost is written, not after.
 		if n := signed(fr.Delta); n > 0 {
 			diags = append(diags, unsignedParts(NameGenerate, n))
+		}
+		if d, lost := wirecore.ExtraLost(fr.Delta, NameGenerate); lost {
+			diags = append(diags, d)
 		}
 		for _, p := range fr.Delta {
 			switch v := p.(type) {

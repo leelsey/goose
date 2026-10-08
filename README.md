@@ -438,7 +438,9 @@ The point of it is that nothing goes missing between the two ends.
   travel. A generated image is one of the parts, streamed preview by preview on the wire that has an
   item for it. Anything goose does not model round-trips verbatim instead of being dropped at parse —
   a request field, a content block, and the fields a backend puts on its own answer, which reach a
-  client speaking that same wire. A request field on the Anthropic wire reaches an Anthropic backend
+  client speaking that same wire. So does what a backend writes beside a text — Anthropic's
+  citations, the annotations OpenAI cites a search's sources with — streamed or not, and a client
+  or backend on another wire is told what it did not get. A request field on the Anthropic wire reaches an Anthropic backend
   with the caller's `anthropic-beta` flags, which open most of them. Where those flags are not sent,
   the field is not sent either, because the backend refuses a field sent without its flag, and that
   is reported as a loss: on Vertex, or on a provider with `client_betas = false`.

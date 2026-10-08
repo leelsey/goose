@@ -5,7 +5,9 @@ package llm
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -48,6 +50,12 @@ type Text struct {
 	// Signer is the family that minted Signature. Empty says nobody recorded
 	// it, and such a signature is left for the backend to judge.
 	Signer Family
+	// Extra is what the vendor ExtraFrom names wrote beside the text that goose
+	// does not model, such as Anthropic's citations, kept as written so a
+	// client or backend on that vendor's wire is handed it whole. In a stream,
+	// a field whose value is a list gathers the lists its deltas carry.
+	Extra     map[string]json.RawMessage
+	ExtraFrom string
 }
 
 type Thinking struct {
@@ -182,6 +190,7 @@ func clonePart(p Part) Part {
 	switch v := p.(type) {
 	case *Text:
 		c := *v
+		c.Extra = cloneExtra(v.Extra)
 		return &c
 	case *Thinking:
 		c := *v
@@ -261,3 +270,39 @@ func Flattened(parts []Part, provider, detail string) Diagnostics {
 	}
 	return out
 }
+
+func cloneExtra(m map[string]json.RawMessage) map[string]json.RawMessage {
+	if m == nil {
+		return nil
+	}
+	c := make(map[string]json.RawMessage, len(m))
+	for k, v := range m {
+		c[k] = append(json.RawMessage(nil), v...)
+	}
+	return c
+}
+
+// ExtraFields names the fields carried beside a text, in order, as a
+// diagnostic's Field does. A long list is cut short and says how much it left
+// out, since the names are a backend's to choose.
+func ExtraFields(m map[string]json.RawMessage) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	for i, k := range keys {
+		if b.Len()+len(k)+1 > maxExtraNames {
+			fmt.Fprintf(&b, "… and %d more", len(keys)-i)
+			break
+		}
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(k)
+	}
+	return b.String()
+}
+
+const maxExtraNames = 120

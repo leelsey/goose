@@ -630,3 +630,23 @@ func TestAnImageCarriesTheMediaTypeThisWireTakes(t *testing.T) {
 		}
 	}
 }
+
+func TestATextBlockKeepsWhatItCarriesBesideItsText(t *testing.T) {
+	parts, _, _, err := DecodeBlocks(json.RawMessage(`[{"type":"text","text":"green","citations":[{"cited_text":"grass"}],"cache_control":{"type":"ephemeral"},"nothing":null}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, ok := parts[0].(*llm.Text)
+	if !ok || text.ExtraFrom != Name || len(text.Extra) != 1 || string(text.Extra["citations"]) != `[{"cited_text":"grass"}]` {
+		t.Fatalf("parts = %+v: only what the block carries beside its text, and nothing written as null", parts)
+	}
+	blocks, diags := EncodeBlocks(parts)
+	if len(diags) != 0 || len(blocks) != 1 || !strings.Contains(string(blocks[0]), `"citations":[{"cited_text":"grass"}]`) {
+		t.Fatalf("blocks = %s, diagnostics = %v", blocks, diags.Codes())
+	}
+	foreign := &llm.Text{Text: "green", Extra: map[string]json.RawMessage{"annotations": json.RawMessage(`[]`)}, ExtraFrom: "openai"}
+	blocks, _ = EncodeBlocks([]llm.Part{foreign})
+	if strings.Contains(string(blocks[0]), "annotations") {
+		t.Fatalf("block = %s: another vendor's fields mean nothing on this wire", blocks[0])
+	}
+}

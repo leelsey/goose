@@ -204,8 +204,11 @@ func (p *parser) event(name string, data []byte) (*llm.Frame, error) {
 		case "redacted_thinking":
 			return &llm.Frame{Delta: []llm.Part{&llm.Thinking{Redacted: []byte(b.Data)}}}, nil
 		case "text":
-			if b.Text != "" {
-				return &llm.Frame{Delta: []llm.Part{&llm.Text{Text: b.Text}}}, nil
+			// What the block carries beside its text, such as the citations
+			// it opens with, is read as the unstreamed answer reads it.
+			parts, _, _, _ := anthropicmsg.DecodeBlocks(json.RawMessage("[" + string(m.Block) + "]"))
+			if len(parts) > 0 {
+				return &llm.Frame{Delta: parts}, nil
 			}
 		case "thinking":
 		default:
@@ -217,11 +220,12 @@ func (p *parser) event(name string, data []byte) (*llm.Frame, error) {
 		var m struct {
 			Index int `json:"index"`
 			Delta struct {
-				Type      string `json:"type"`
-				Text      string `json:"text"`
-				Thinking  string `json:"thinking"`
-				Signature string `json:"signature"`
-				Partial   string `json:"partial_json"`
+				Type      string          `json:"type"`
+				Text      string          `json:"text"`
+				Thinking  string          `json:"thinking"`
+				Signature string          `json:"signature"`
+				Partial   string          `json:"partial_json"`
+				Citation  json.RawMessage `json:"citation"`
 			} `json:"delta"`
 		}
 		if err := json.Unmarshal(data, &m); err != nil {
@@ -245,8 +249,20 @@ func (p *parser) event(name string, data []byte) (*llm.Frame, error) {
 				idx = st.idx
 			}
 			return &llm.Frame{Delta: []llm.Part{&llm.ToolUse{Index: &idx, Args: json.RawMessage(m.Delta.Partial)}}}, nil
+		case "citations_delta":
+			if len(m.Delta.Citation) == 0 || string(m.Delta.Citation) == "null" {
+				return nil, nil
+			}
+			list := append(append(json.RawMessage("["), m.Delta.Citation...), ']')
+			return &llm.Frame{Delta: []llm.Part{&llm.Text{
+				Extra: map[string]json.RawMessage{"citations": list}, ExtraFrom: anthropicmsg.Name,
+			}}}, nil
 		}
-		return nil, nil
+		return &llm.Frame{Diagnostics: llm.Diagnostics{{
+			Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageResponse,
+			Severity: llm.SeverityLoss, Provider: p.provider, Field: shortName(m.Delta.Type),
+			Detail: "a delta of a type goose does not read was not delivered",
+		}}}, nil
 
 	case "message_delta":
 		var m struct {
@@ -371,4 +387,13 @@ func kindForType(t string) llm.ErrorKind {
 	default:
 		return llm.KindUpstream
 	}
+}
+
+// shortName holds a name the backend chose to what a diagnostic can carry.
+func shortName(s string) string {
+	const most = 64
+	if len(s) <= most {
+		return s
+	}
+	return strings.ToValidUTF8(s[:most], "") + "…"
 }

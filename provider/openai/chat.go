@@ -369,6 +369,23 @@ type chatMessageOut struct {
 			Arguments string `json:"arguments"`
 		} `json:"function"`
 	} `json:"tool_calls"`
+	// extra is what the backend wrote on the message beside what goose
+	// models, such as the annotations that cite a search's sources.
+	extra map[string]json.RawMessage
+}
+
+func (m *chatMessageOut) UnmarshalJSON(b []byte) error {
+	type alias chatMessageOut
+	var a alias
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*m = chatMessageOut(a)
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(b, &obj) == nil {
+		m.extra = wirecore.Carried(obj, "role", "content", "refusal", "reasoning_content", "tool_calls")
+	}
+	return nil
 }
 
 func (m *chatMessageOut) streamParts(st *choiceTools) []llm.Part {
@@ -398,8 +415,15 @@ func (m *chatMessageOut) contentParts() []llm.Part {
 	if m.Reasoning != "" {
 		out = append(out, &llm.Thinking{Text: m.Reasoning})
 	}
-	if m.Content != nil && *m.Content != "" {
-		out = append(out, &llm.Text{Text: *m.Content})
+	if m.Content != nil && *m.Content != "" || len(m.extra) > 0 {
+		t := &llm.Text{}
+		if m.Content != nil {
+			t.Text = *m.Content
+		}
+		if len(m.extra) > 0 {
+			t.Extra, t.ExtraFrom = m.extra, openaichat.Name
+		}
+		out = append(out, t)
 	}
 	if m.Refusal != nil && *m.Refusal != "" {
 		out = append(out, &llm.Refusal{Text: *m.Refusal})
@@ -408,7 +432,7 @@ func (m *chatMessageOut) contentParts() []llm.Part {
 }
 
 func (m *chatMessageOut) empty() bool {
-	return m.Role == "" && m.Reasoning == "" && len(m.ToolCalls) == 0 &&
+	return m.Role == "" && m.Reasoning == "" && len(m.ToolCalls) == 0 && len(m.extra) == 0 &&
 		(m.Content == nil || *m.Content == "") && (m.Refusal == nil || *m.Refusal == "")
 }
 
