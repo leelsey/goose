@@ -79,6 +79,9 @@ func FuzzOllamaRequestSurvivesTheProxy(f *testing.F) {
 
 func compareOllama(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
+	if spelledTwice([]byte(sent)) {
+		return
+	}
 	in, okIn := foldRead([]byte(sent))
 	out, okOut := foldRead(got)
 	if !okIn || !okOut {

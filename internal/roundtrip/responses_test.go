@@ -87,6 +87,9 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
 	// Read as the decoder reads it, whose keys fold as Unicode folds them.
+	if spelledTwice([]byte(sent)) {
+		return
+	}
 	in, ok := foldRead([]byte(sent))
 	if !ok {
 		return

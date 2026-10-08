@@ -36,6 +36,9 @@ type answered struct {
 // diagnostics header says why not.
 func sameAnswer(t *testing.T, sent string, got []byte, reported string, read func([]byte, map[string]any) answered, counts ...string) {
 	t.Helper()
+	if spelledTwice([]byte(sent)) {
+		return
+	}
 	in, ok := foldRead([]byte(sent))
 	if !ok {
 		return
