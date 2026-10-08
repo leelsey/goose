@@ -256,6 +256,16 @@ func (evt copilotEvent) words() string {
 	return s
 }
 
+// unreadBlock names a block, or a delta to one, of a kind goose does not read
+// from a framed turn, such as redacted thinking or a server tool's.
+func unreadBlock(p *Provider, kind string) []*llm.Frame {
+	return []*llm.Frame{{Diagnostics: llm.Diagnostics{{
+		Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageResponse,
+		Severity: llm.SeverityLoss, Provider: p.ID(), Field: llm.Clip(kind),
+		Detail: "this binary framed a block goose does not read from it, so it did not travel",
+	}}}}
+}
+
 // copilotText is the text a line carries, wherever the binary put it.
 func copilotText(evt copilotEvent, st *state) []*llm.Frame {
 	text := firstNonEmpty(evt.Text, jsonText(evt.Delta), jsonText(evt.Content), jsonText(evt.ContentBlock))
@@ -303,10 +313,13 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		}
 		_ = json.Unmarshal(evt.ContentBlock, &block)
 		st.openTool = block.Type == "tool_use"
-		if st.openTool {
+		switch block.Type {
+		case "tool_use":
 			return st.toolFrame(block.ID, block.Name, nil), nil
+		case "", "text", "thinking":
+			return copilotText(evt, st), nil
 		}
-		return copilotText(evt, st), nil
+		return unreadBlock(p, block.Type), nil
 
 	case "content_block_delta":
 		var delta struct {
@@ -333,8 +346,10 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			}
 			idx := st.toolIdx - 1
 			return []*llm.Frame{{Delta: []llm.Part{&llm.ToolUse{Index: &idx, Args: json.RawMessage(delta.PartialJSON)}}}}, nil
+		case "", "text_delta":
+			return copilotText(evt, st), nil
 		}
-		return copilotText(evt, st), nil
+		return unreadBlock(p, delta.Type), nil
 
 	case "message", "message.delta", "assistant_message", "item.assistant_message", "text", "content",
 		"content.delta", "text.delta":

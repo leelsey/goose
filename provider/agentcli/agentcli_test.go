@@ -817,6 +817,38 @@ func TestAnAnthropicShapedCopilotTurnHandsOverItsCall(t *testing.T) {
 	}
 }
 
+// A block a framed turn carries that goose does not read is named, not dropped
+// without a word, and the blocks it does read are not.
+func TestAFramedBlockNotReadIsNamed(t *testing.T) {
+	p := provider(t, Copilot, "fake-copilot-anthropic.sh", nil)
+	named := func(line string) []string {
+		frames, err := copilotParse(p, []byte(line), &state{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields []string
+		for _, f := range frames {
+			for _, d := range f.Diagnostics {
+				if d.Code == llm.DropUnknownBlock {
+					fields = append(fields, d.Field)
+				}
+			}
+		}
+		return fields
+	}
+	for line, want := range map[string]string{
+		`{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"x"}}`:                 "redacted_thinking",
+		`{"type":"content_block_start","index":1,"content_block":{"type":"server_tool_use","id":"s","name":"web_search"}}`: "server_tool_use",
+		`{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"cited_text":"x"}}}`:        "citations_delta",
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`:                               "",
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`:                               "",
+	} {
+		if got := named(line); want == "" && len(got) > 0 || want != "" && !slices.Equal(got, []string{want}) {
+			t.Fatalf("%s: named %v, want %q", line, got, want)
+		}
+	}
+}
+
 // A turn's stop, where it does not say one, is made up from what it produced,
 // not from a call an earlier turn made.
 func TestAnAnthropicShapedCopilotTurnStopsOnWhatItMade(t *testing.T) {

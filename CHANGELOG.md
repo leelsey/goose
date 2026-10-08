@@ -101,7 +101,9 @@ were left alone.
   and the tools it called dropped without a word, so a turn that said it
   stopped for a tool handed over no call; a turn opened with the message the
   API writes failed the whole run, and what a turn read from the cache or
-  wrote to it went uncounted. All are now read as the Claude CLI's are.
+  wrote to it went uncounted. All are now read as the Claude CLI's are, and
+  a block of a kind goose does not read from that framing, such as redacted
+  thinking, is named rather than dropped without a word.
 - An agent CLI, which is handed the conversation as text, dropped the name a
   turn gave its participant without a word. It is named as not sent, as every
   other backend with no field for one names it.
