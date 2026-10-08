@@ -380,6 +380,36 @@ func TestADefaultTransportReplacedIsReadAsWhatItIs(t *testing.T) {
 	}
 }
 
+// A caller that leaves while a retry waits was sent what the attempt before
+// the wait was.
+func TestACallerGoneDuringTheWaitKeepsWhatWasSent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err := (&Caller{Provider: "p", HTTP: NewClient(0), MaxRetries: 3, Backoff: time.Minute}).Do(ctx, Request{URL: srv.URL, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || !e.Sent {
+		t.Fatalf("err = %+v: what was sent before the wait was booked as not sent", e)
+	}
+}
+
+// wrapping is a transport an embedder wrote around Go's own, which says
+// through it what Go's did with the request.
+type wrapping struct{ http.RoundTripper }
+
+// A transport that wraps Go's own says whether the request was written, so
+// one that failed once connected, before it was, is not taken to have sent it.
+func TestAWrappedTransportSaysWhatItsOwnDid(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	// A TLS handshake with a server that speaks none fails after connecting.
+	tls := strings.Replace(srv.URL, "http://", "https://", 1)
+	_, err := (&Caller{Provider: "p", HTTP: &http.Client{Transport: wrapping{NewClient(0).Transport}}}).Do(context.Background(), Request{URL: tls, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Sent {
+		t.Fatalf("err = %+v: a request Go's transport never wrote was booked as sent", e)
+	}
+}
+
 // A caller gone before the request was made sent nothing, whatever the
 // transport would have said of it.
 func TestARequestForACallerAlreadyGoneWasNotSent(t *testing.T) {

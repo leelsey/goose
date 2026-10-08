@@ -1199,9 +1199,10 @@ func TestNoStopIsMadeUpAfterAnyBinarySaidItFailed(t *testing.T) {
 		parse func(*Provider, []byte, *state) ([]*llm.Frame, error)
 		lines []string
 	}{
-		"codex item": {codexParse, []string{`{"type":"item.completed","item":{"id":"i","type":"error","message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`}},
-		"gemini":     {antigravityParse, []string{`{"type":"error","error":"no"}`, `{"type":"result","stats":{"prompt_tokens":1}}`}},
-		"copilot":    {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"completed","usage":{"input_tokens":1}}`}},
+		"codex item":     {codexParse, []string{`{"type":"item.completed","item":{"id":"i","type":"error","message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`}},
+		"gemini":         {antigravityParse, []string{`{"type":"error","error":"no"}`, `{"type":"result","stats":{"prompt_tokens":1}}`}},
+		"copilot":        {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"completed","usage":{"input_tokens":1}}`}},
+		"copilot stated": {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":1}}`}},
 	} {
 		st := &state{}
 		for _, line := range c.lines {
