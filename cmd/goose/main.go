@@ -475,6 +475,9 @@ func summary(out *os.File, mem *usage.Memory) {
 	// A total that left calls out is not the bill, and a figure printed bare
 	// reads as the whole of one.
 	var short []string
+	if unmeasured > 0 {
+		short = append(short, "some calls were not measured")
+	}
 	for _, a := range total.Anomalies {
 		switch a.Code {
 		case llm.AnomalyPriceMissing:

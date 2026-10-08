@@ -1713,3 +1713,21 @@ func TestTheSummarySaysWhenItsCostIsNotTheWholeBill(t *testing.T) {
 		}
 	}
 }
+
+// A call that was sent and not measured cost something nobody counted, so a
+// total without it is not the bill either.
+func TestTheSummarySaysAnUnmeasuredCallIsLeftOut(t *testing.T) {
+	mem := usage.NewMemory()
+	_ = mem.Record(context.Background(), usage.Record{Provider: "p", Sent: true, Usage: llm.Usage{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 1, Currency: "USD"}}})
+	_ = mem.Record(context.Background(), usage.Record{Provider: "p", Sent: true})
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary(f, mem)
+	_ = f.Close()
+	got, _ := os.ReadFile(f.Name())
+	if !strings.Contains(string(got), "cost 1.0000 USD, not the whole bill: some calls were not measured") {
+		t.Errorf("summary:\n%s", got)
+	}
+}
