@@ -319,6 +319,13 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 	if resp != nil {
 		resp.Provider = p.ID()
 		resp.Requested = a.Request.Model
+		// A run let through though it ended short is still not the bill.
+		if ferr == nil && !resp.Whole && resp.Usage.Reported {
+			resp.Usage = resp.Usage.WithAnomaly(llm.Anomaly{
+				Code:   llm.AnomalyOutputUnknown,
+				Detail: "the run ended before the binary said what it had written",
+			})
+		}
 	}
 	return resp, ferr
 }

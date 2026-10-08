@@ -764,8 +764,25 @@ func TestARunWithNoFinishIsHeldToThePolicyAsAStreamIs(t *testing.T) {
 	}
 	a := attempt(hello())
 	a.Policy = llm.LossPolicy{Allow: []string{llm.WireNoFinish}}
-	if _, err := p.Complete(context.Background(), a); err != nil {
+	resp, err := p.Complete(context.Background(), a)
+	if err != nil {
 		t.Fatalf("err = %v: what the caller allows on a stream was refused unstreamed", err)
+	}
+	// Let through, it is still not the whole bill, and it says so once.
+	if resp.Whole || !slices.ContainsFunc(resp.Usage.Anomalies, func(an llm.Anomaly) bool { return an.Code == llm.AnomalyOutputUnknown }) {
+		t.Fatalf("whole = %v, usage = %+v: a run cut short was booked as the whole bill", resp.Whole, resp.Usage)
+	}
+	for _, script := range []string{"fake-copilot-cut.sh", "fake-copilot-one-cut.sh"} {
+		noted := new(llm.Diagnostics)
+		a = attempt(hello())
+		a.Policy, a.Recorder = llm.LossPolicy{Allow: []string{llm.WireNoFinish}}, noted
+		resp, err = provider(t, Copilot, script, nil).Complete(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := len(noted.Find(llm.WireNoFinish)) + len(resp.Diagnostics.Find(llm.WireNoFinish)); said != 1 {
+			t.Fatalf("%s: said %d times that the run ended without a finish reason", script, said)
+		}
 	}
 }
 

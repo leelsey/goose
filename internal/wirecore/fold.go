@@ -35,6 +35,9 @@ type Folder struct {
 	// replaced are the fields beside a text whose value a later delta's
 	// replaced, named once the answer is read.
 	replaced map[string]json.RawMessage
+	// unfinishedSaid says the stream folded already said it ended without a
+	// finish reason, so the folder does not say so again.
+	unfinishedSaid bool
 }
 
 type FoldOptions struct {
@@ -384,7 +387,7 @@ func (f *Folder) Response(meta llm.StreamMeta, usage llm.Usage) *llm.Response {
 	if resp.Extra == nil {
 		resp.Extra = meta.Extra
 	}
-	if len(f.order) == 0 && f.stop == llm.StopNone && f.block == nil && f.err == nil {
+	if len(f.order) == 0 && f.stop == llm.StopNone && f.block == nil && f.err == nil && !f.unfinishedSaid {
 		f.note(llm.Diagnostic{
 			Code: llm.WireNoFinish, Class: llm.ClassTransport, Stage: llm.StageResponse,
 			Severity: llm.SeverityLoss, Provider: meta.Provider,
@@ -403,11 +406,13 @@ func (f *Folder) Response(meta llm.StreamMeta, usage llm.Usage) *llm.Response {
 		stop := c.stop
 		if stop == llm.StopNone {
 			stop = llm.StopUnknown
-			f.note(llm.Diagnostic{
-				Code: llm.WireNoFinish, Class: llm.ClassTransport, Stage: llm.StageResponse,
-				Severity: llm.SeverityLoss, Provider: meta.Provider,
-				Detail: "stream ended without a finish reason",
-			})
+			if !f.unfinishedSaid {
+				f.note(llm.Diagnostic{
+					Code: llm.WireNoFinish, Class: llm.ClassTransport, Stage: llm.StageResponse,
+					Severity: llm.SeverityLoss, Provider: meta.Provider,
+					Detail: "stream ended without a finish reason",
+				})
+			}
 		}
 		role := c.role
 		if role == "" {
@@ -431,6 +436,7 @@ func Fold(s *llm.Stream, opts FoldOptions) (*llm.Response, error) {
 	for fr := range s.Frames() {
 		f.Add(fr)
 	}
+	f.unfinishedSaid = s.Diagnostics().Has(llm.WireNoFinish)
 	resp := f.Response(s.Meta(), s.Usage())
 	resp.Whole = s.Whole()
 	// The stream keeps every frame's notes as well as its own, so the answer
