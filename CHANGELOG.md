@@ -42,7 +42,8 @@ were left alone.
   is now a turn of its own, as it is on the chat wire. That wire answers a
   turn's calls straight after it, so an assistant turn that follows one whose
   calls are not yet answered is sent to it as part of that turn, set apart by
-  a blank line, rather than refused. A name a system turn gave its
+  a blank line, rather than refused; a name of its own it gave, which that
+  turn's replaces, is named as not sent. A name a system turn gave its
   participant, which a system prompt has no field for, is named rather than
   dropped without a word.
 - A Gemini request written with the proto names Gemini's own documentation
