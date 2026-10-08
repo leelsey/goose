@@ -444,4 +444,19 @@ func TestAskHoldsWhatTheBackendNamedToSoMuch(t *testing.T) {
 	if n := len(result.Structured); n > 4096 {
 		t.Fatalf("result of %d bytes: the backend's names were carried whole", n)
 	}
+
+	// Asked watched, the answer is streamed, and what it names is held so too.
+	client = clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, `data: {"id":"1","object":"chat.completion.chunk","model":"`+long+`","service_tier":"`+long+`","choices":[{"index":0,"delta":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`+"\n\n")
+		io.WriteString(w, "data: [DONE]\n\n")
+	})
+	ctx := mcp.WithProgress(context.Background(), func(mcp.Progress) {})
+	result, err = gooseTools(client, &Config{}, nil)[0].Call(ctx, json.RawMessage(`{"prompt":"hi"}`))
+	if err != nil || result.IsError {
+		t.Fatalf("result = %+v, err = %v", result, err)
+	}
+	if n := len(result.Structured); n > 4096 {
+		t.Fatalf("streamed result of %d bytes: the backend's names were carried whole", n)
+	}
 }
