@@ -91,6 +91,9 @@ were left alone.
 - `goose mcp` told to stop while its client had stopped reading, its answer
   waiting to be written, waited on that write for good, and so did every stop
   after it. It now stops once its calls have had their time to settle.
+- `goose mcp` hung up on, as it is when the terminal its client runs in
+  closes, was killed on the spot, before it booked a call already billed or
+  stopped its tool servers. A hang-up now stops it as a stop does.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed

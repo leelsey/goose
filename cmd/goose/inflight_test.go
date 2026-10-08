@@ -144,7 +144,14 @@ base_url = '`+script+`'
 	}
 }
 
+// goose mcp told to stop, or hung up on as a closing terminal does, books
+// the call in flight and closes what it started before it ends.
 func TestGooseMCPBooksTheCallInFlightWhenItIsStopped(t *testing.T) {
+	t.Run("stop", func(t *testing.T) { booksOnStop(t, raiseTerm) })
+	t.Run("hang-up", func(t *testing.T) { booksOnStop(t, raiseHup) })
+}
+
+func booksOnStop(t *testing.T, raise func(*testing.T)) {
 	script, started := slowToLetGo(t)
 	dir := t.TempDir()
 	ledger := filepath.Join(dir, "usage.jsonl")
@@ -180,7 +187,7 @@ summary = true
 	}
 	started()
 
-	raiseTerm(t)
+	raise(t)
 	select {
 	case err := <-done:
 		if err != nil {

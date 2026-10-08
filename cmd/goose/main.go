@@ -156,10 +156,16 @@ func run(args []string, stdout, stderr *os.File) error {
 	// A stop is listened for from then too: one that arrives while they are
 	// connecting ends the start, and closes what had connected, rather than
 	// killing the process with their children still running.
+	// goose mcp has no file a hang-up asks it to read again, and one, as its
+	// client's terminal closing sends, stops it as a stop does.
 	hup := make(chan os.Signal, 1)
 	ctx, stop := context.Background(), func() {}
 	if !f.check {
-		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		stops := []os.Signal{os.Interrupt, syscall.SIGTERM}
+		if f.stdio {
+			stops = append(stops, syscall.SIGHUP)
+		}
+		ctx, stop = signal.NotifyContext(ctx, stops...)
 		defer stop()
 	}
 	if !f.stdio && !f.check {
