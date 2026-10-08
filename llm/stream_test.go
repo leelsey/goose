@@ -908,15 +908,17 @@ func TestAFailureBeforeTheEndIsNotUndoneByALaterStop(t *testing.T) {
 	}
 }
 
-// A failure the reader meets once the answer has run to its end, as an
-// agent's exit after its closing line is, leaves the answer whole; one it
-// meets before then does not.
+// A failure the reader meets once the backend gave its closing account, as an
+// agent's exit after its last line is, leaves the answer whole; one it meets
+// before then does not, though a turn had stopped: a turn that stopped may be
+// one of several, and a wall or a caller leaving cuts the rest short.
 func TestAFailureTheReaderMeetsIsWeighedAgainstTheAnswer(t *testing.T) {
 	for _, c := range []struct {
 		frames []*Frame
 		whole  bool
 	}{
-		{[]*Frame{{Delta: []Part{&Text{Text: "done"}}}, {Stop: StopEnd, TurnEnd: true}}, true},
+		{[]*Frame{{Delta: []Part{&Text{Text: "done"}}}, {Stop: StopEnd, TurnEnd: true, Total: true, Usage: &Usage{Prompt: 1, Reported: true}}}, true},
+		{[]*Frame{{Delta: []Part{&Text{Text: "calling"}}}, {Stop: StopToolUse, TurnEnd: true}}, false},
 		{[]*Frame{{Delta: []Part{&Text{Text: "do"}}}}, false},
 	} {
 		i := 0

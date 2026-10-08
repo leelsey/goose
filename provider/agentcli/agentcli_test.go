@@ -1161,3 +1161,15 @@ func TestEveryAnthropicFramedTurnKeepsItsStop(t *testing.T) {
 		t.Fatalf("stops = %v: a later turn's stop was not the one it said", stops)
 	}
 }
+
+// A run cut off while it was still at work, a turn having stopped to call a
+// tool, is not whole: what it went on to ask was never said.
+func TestARunCutOffAfterATurnIsNotWhole(t *testing.T) {
+	p := provider(t, Claude, "fake-claude-tool-then-wait.sh", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	resp, err := p.Complete(ctx, attempt(hello()))
+	if err == nil || resp == nil || resp.Whole {
+		t.Fatalf("whole = %v, err = %v: a run cut off was taken for one that ended", resp != nil && resp.Whole, err)
+	}
+}

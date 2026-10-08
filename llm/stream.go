@@ -62,6 +62,8 @@ type Stream struct {
 	// failedShort that it said so before then, which a stop made up after
 	// it does not undo.
 	failedAtEnd, failedShort bool
+	// accounted says the backend gave the account that closes a run.
+	accounted bool
 
 	turn    Usage
 	total   Usage
@@ -241,6 +243,7 @@ func (s *Stream) absorb(f *Frame) {
 		delete(s.unstopped, f.ChoiceIndex())
 	}
 	if f.Usage != nil && f.Total {
+		s.accounted = true
 		s.summary = s.summary.Cover(*f.Usage)
 	} else if f.Usage != nil {
 		if s.restated(*f.Usage) {
@@ -488,8 +491,11 @@ func (s *Stream) fail(err error) {
 	if s.err == nil {
 		s.err = err
 		// Said by the reader rather than on a frame, as an agent's exit is,
-		// a failure is weighed against the answer as one on a frame is.
-		if s.unfinished() {
+		// a failure is the backend's at its end only once the backend gave
+		// its closing account, as an agent's last line does: before that,
+		// a turn that stopped may have been one of several, and goose's own
+		// wall or the caller leaving cut the rest short.
+		if s.unfinished() || !s.accounted {
 			s.failedShort = true
 		} else {
 			s.failedAtEnd = true
