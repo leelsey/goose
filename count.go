@@ -25,33 +25,45 @@ func (c *Client) CountTokens(ctx context.Context, req *llm.Request, opts ...Call
 	if len(dec.Targets) == 0 {
 		return 0, nil, llm.Errorf(llm.KindNoRoute, "the route produced no usable provider")
 	}
-	target := dec.Targets[0]
-	p, ok := c.providers[target.Provider]
-	if !ok {
-		return 0, nil, llm.Errorf(llm.KindNoRoute, "provider %q is not registered", target.Provider)
-	}
-	counter, ok := p.(llm.Counter)
-	if !ok {
-		return 0, nil, &llm.Error{
-			Kind: llm.KindUnsupported, Provider: target.Provider, Route: dec.Rule,
-			Message: "this route's backend does not count tokens",
+	// The links are taken in the order a call takes them, and one that could
+	// not carry the request is passed over as a call passes it over.
+	group := c.groupTools(dec)
+	order, _ := c.sequence(dec, req, group, cc.renders)
+	var last error
+	for _, i := range order {
+		target := dec.Targets[i]
+		p, ok := c.providers[target.Provider]
+		if !ok {
+			last = llm.Errorf(llm.KindNoRoute, "provider %q is not registered", target.Provider)
+			continue
 		}
+		diags := new(llm.Diagnostics)
+		a := c.attemptFor(dec, target, i, req, group, cc, diags)
+		for _, d := range cc.noted {
+			diags.Note(a.Policy.Apply(d))
+		}
+		if err := negotiate(a, p.Capabilities()); err != nil {
+			if last = err; !fallbackWorthy(llm.AsError(err)) {
+				return 0, nil, err
+			}
+			continue
+		}
+		counter, ok := p.(llm.Counter)
+		if !ok {
+			return 0, nil, &llm.Error{
+				Kind: llm.KindUnsupported, Provider: target.Provider, Route: dec.Rule,
+				Message: "this route's backend does not count tokens",
+			}
+		}
+		actx, cancel := deadline(ctx, wall(a.Limits.Timeout))
+		defer cancel()
+		n, err := counter.CountTokens(actx, a)
+		if err != nil {
+			e := llm.AsError(err)
+			e.Provider, e.Route = target.Provider, dec.Rule
+			return 0, nil, e
+		}
+		return n, *diags, nil
 	}
-	diags := new(llm.Diagnostics)
-	a := c.attemptFor(dec, target, 0, req, c.groupTools(dec), cc, diags)
-	for _, d := range cc.noted {
-		diags.Note(a.Policy.Apply(d))
-	}
-	if err := negotiate(a, p.Capabilities()); err != nil {
-		return 0, nil, err
-	}
-	actx, cancel := deadline(ctx, wall(a.Limits.Timeout))
-	defer cancel()
-	n, err := counter.CountTokens(actx, a)
-	if err != nil {
-		e := llm.AsError(err)
-		e.Provider, e.Route = target.Provider, dec.Rule
-		return 0, nil, e
-	}
-	return n, *diags, nil
+	return 0, nil, last
 }
