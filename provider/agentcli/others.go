@@ -10,6 +10,7 @@ import (
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/wire/anthropicmsg"
 )
 
 type codexEvent struct {
@@ -235,13 +236,24 @@ type copilotEvent struct {
 	Error        struct {
 		Message string `json:"message"`
 	} `json:"error"`
-	Message string `json:"message"`
+	// Message is a failure's words, or, framed as Anthropic's, the message a
+	// turn opens with.
+	Message json.RawMessage `json:"message"`
 	Usage   *struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
-		PromptTokens int `json:"prompt_tokens"`
-		TotalTokens  int `json:"total_tokens"`
+		InputTokens   int `json:"input_tokens"`
+		OutputTokens  int `json:"output_tokens"`
+		PromptTokens  int `json:"prompt_tokens"`
+		TotalTokens   int `json:"total_tokens"`
+		CacheRead     int `json:"cache_read_input_tokens"`
+		CacheCreation int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
+}
+
+// words is a failure's message where the line gives it as words.
+func (evt copilotEvent) words() string {
+	var s string
+	_ = json.Unmarshal(evt.Message, &s)
+	return s
 }
 
 // copilotText is the text a line carries, wherever the binary put it.
@@ -271,7 +283,15 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		// before it wrote anything is not taken for the run having ended, and
 		// one that ends without saying why is given a stop as the first was.
 		st.finished, st.framed, st.lastWasTool = false, true, false
-		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session, Opens: true}}, nil
+		f := &llm.Frame{Role: llm.RoleAssistant, Session: st.session, Opens: true}
+		var opened struct {
+			Usage *anthropicmsg.Usage `json:"usage"`
+		}
+		if json.Unmarshal(evt.Message, &opened) == nil && opened.Usage != nil {
+			u := anthropicmsg.DecodeUsage(*opened.Usage)
+			f.Usage = &u
+		}
+		return []*llm.Frame{f}, nil
 
 	case "content_block_start":
 		// Framed as Anthropic's, a turn's thinking and the tools it calls
@@ -331,7 +351,12 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			if prompt == 0 {
 				prompt = evt.Usage.PromptTokens
 			}
-			u = llm.RawUsage{Prompt: prompt, Completion: evt.Usage.OutputTokens, Reported: true}.Normalise()
+			// Framed as Anthropic's, what was read from the cache or written
+			// to it is counted beside the input rather than in it.
+			u = llm.RawUsage{
+				Prompt: prompt, Completion: evt.Usage.OutputTokens, Reported: true,
+				CacheRead: evt.Usage.CacheRead, CacheWrite: evt.Usage.CacheCreation, CacheOutsidePrompt: true,
+			}.Normalise()
 		}
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
 		st.framed = false
@@ -348,7 +373,7 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 
 	case "error", "failed":
 		st.failed = true
-		said := firstNonEmpty(evt.Error.Message, evt.Message)
+		said := firstNonEmpty(evt.Error.Message, evt.words())
 		return []*llm.Frame{{Err: &llm.Error{
 			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
 			Message: firstNonEmpty(said, "the invocation failed"), Body: httpcore.ErrorBody([]byte(said)),

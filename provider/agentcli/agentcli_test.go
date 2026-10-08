@@ -737,6 +737,24 @@ func TestTheAnthropicShapedCopilotStreamIsRead(t *testing.T) {
 	}
 }
 
+// Anthropic's framing as its own API writes it is read whole, the input a turn
+// was given, cached and not, among it.
+func TestTheAnthropicFramingAsItsAPIWritesItIsRead(t *testing.T) {
+	for _, script := range []string{"fake-copilot-anthropic-sse.sh", "fake-copilot-anthropic-sse-start.sh"} {
+		p := provider(t, Copilot, script, nil)
+		resp, err := p.Complete(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatalf("%s: %v", script, err)
+		}
+		if text := llm.TextOf(resp.Choices[0].Message.Content); text != "answered" || !resp.Whole {
+			t.Fatalf("%s: text = %q, whole = %v", script, text, resp.Whole)
+		}
+		if u := resp.Usage; u.Prompt != 100 || u.CacheRead != 90 || u.Completion != 7 {
+			t.Fatalf("%s: usage = %+v: what the turn was given was not counted as it was said", script, u)
+		}
+	}
+}
+
 // A turn framed as Anthropic's that says it stopped for a tool hands over the
 // call it made, and the thinking before it, rather than a stop with no call.
 func TestAnAnthropicShapedCopilotTurnHandsOverItsCall(t *testing.T) {
