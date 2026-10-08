@@ -6,7 +6,6 @@ package httpx
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +21,7 @@ import (
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/usage"
 	"github.com/leelsey/goose/wire"
 )
 
@@ -35,8 +35,10 @@ const (
 )
 
 type Options struct {
-	Codecs     []wire.Codec
-	APIKey     string
+	Codecs []wire.Codec
+	APIKey string
+	// Keys are keys accepted beside APIKey, each under a name of its own.
+	Keys       []Key
 	CORS       bool
 	CORSOrigin string
 	// Host is the name or address the listener is bound to, with or without
@@ -68,6 +70,7 @@ type Server struct {
 
 	inflight *gate
 	rate     *limiter
+	keys     []proxyKey
 	byRoute  map[string]wire.Codec
 
 	probeMu   sync.Mutex
@@ -92,14 +95,18 @@ func New(c *goose.Client, o Options) (*Server, error) {
 	if o.ProbeTTL <= 0 {
 		o.ProbeTTL = DefaultProbeTTL
 	}
+	keys, err := proxyKeys(o, c.Env().Now)
+	if err != nil {
+		return nil, err
+	}
 	if o.CORS {
 		if o.CORSOrigin == "" {
 			o.CORSOrigin = "*"
 		}
-		if o.CORSOrigin == "*" && o.APIKey == "" {
+		if o.CORSOrigin == "*" && len(keys) == 0 {
 			return nil, llm.Errorf(llm.KindInvalidRequest, "a wildcard CORS origin needs an API key")
 		}
-		if o.CORSOrigin == "null" && o.APIKey == "" {
+		if o.CORSOrigin == "null" && len(keys) == 0 {
 			return nil, llm.Errorf(llm.KindInvalidRequest,
 				`the CORS origin "null" is sent by a sandboxed frame on any site, so it needs an API key`)
 		}
@@ -117,6 +124,7 @@ func New(c *goose.Client, o Options) (*Server, error) {
 		client: c, opts: o, mux: http.NewServeMux(),
 		inflight: newGate(o.MaxConcurrent),
 		rate:     newLimiter(o.MaxPerMinute, c.Env().Now),
+		keys:     keys,
 		byRoute:  map[string]wire.Codec{},
 		turned:   map[string]bool{},
 	}
@@ -192,10 +200,10 @@ func (s *Server) wrap() http.Handler {
 	if s.inflight != nil {
 		h = s.gate(h)
 	}
-	if s.opts.APIKey != "" {
+	if s.guarded() {
 		h = s.authenticate(h)
 	}
-	if s.rate != nil {
+	if s.rate != nil || s.keyLimited() {
 		h = s.rateLimit(h)
 	}
 	h = s.browser(h)
@@ -270,16 +278,20 @@ func (s *Server) limitBody(next http.Handler) http.Handler {
 }
 
 func (s *Server) authenticate(next http.Handler) http.Handler {
-	key := []byte(s.opts.APIKey)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch s.served(r) {
 		case "GET /health", "GET /ready":
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !holdsKey(r, key) {
+		key, ok := s.proven(r)
+		if !ok {
 			s.refuse(w, r, llm.Errorf(llm.KindAuth, "invalid credentials"))
 			return
+		}
+		if key.name != "" {
+			s.opts.Metrics.caller(key.name)
+			r = r.WithContext(usage.WithCaller(r.Context(), key.name))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -314,11 +326,11 @@ func presentedAll(r *http.Request) []string {
 // one on the request is not. Which header carries which is the client's to
 // choose.
 func (s *Server) handedOn(r *http.Request, key string) string {
-	if s.opts.APIKey == "" || key != s.opts.APIKey {
+	if _, own := s.match(key); !own {
 		return key
 	}
 	for _, candidate := range presentedAll(r) {
-		if candidate != s.opts.APIKey {
+		if _, own := s.match(candidate); !own {
 			return candidate
 		}
 	}
@@ -356,16 +368,6 @@ func withoutCredentials(raw string) string {
 	return strings.Join(kept, "&")
 }
 
-func holdsKey(r *http.Request, key []byte) bool {
-	ok := false
-	for _, candidate := range presentedAll(r) {
-		if subtle.ConstantTimeCompare([]byte(candidate), key) == 1 {
-			ok = true
-		}
-	}
-	return ok
-}
-
 // corsResponseHeaders are the ones cors() itself sets on every response.
 var corsResponseHeaders = []string{
 	"Access-Control-Allow-Origin",
@@ -394,10 +396,11 @@ func (s *Server) cors(next http.Handler) http.Handler {
 }
 
 func (s *Server) trusted(r *http.Request) bool {
-	if s.opts.APIKey == "" {
+	if !s.guarded() {
 		return true
 	}
-	return holdsKey(r, []byte(s.opts.APIKey))
+	_, ok := s.proven(r)
+	return ok
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {

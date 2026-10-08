@@ -25,9 +25,13 @@ type Metrics struct {
 	attempts   map[attemptKey]int64
 	tokens     map[tokenKey]int64
 	unmeasured map[string]int64
-	inflight   int64
-	shed       int64
-	throttled  int64
+	// callers and callerTokens count by the name of the key a request
+	// proved, of which there are only as many as the operator configured.
+	callers      map[string]int64
+	callerTokens map[tokenKey]int64
+	inflight     int64
+	shed         int64
+	throttled    int64
 }
 
 type requestKey struct{ format, status string }
@@ -48,6 +52,9 @@ func NewMetrics() *Metrics {
 		attempts:   map[attemptKey]int64{},
 		tokens:     map[tokenKey]int64{},
 		unmeasured: map[string]int64{},
+
+		callers:      map[string]int64{},
+		callerTokens: map[tokenKey]int64{},
 	}
 }
 
@@ -71,6 +78,9 @@ func (m *Metrics) Record(_ context.Context, r usage.Record) error {
 	} {
 		if n > 0 {
 			m.tokens[tokenKey{r.Provider, model, kind}] += int64(n)
+			if r.Caller != "" {
+				m.callerTokens[tokenKey{provider: r.Caller, kind: kind}] += int64(n)
+			}
 		}
 	}
 	return nil
@@ -87,6 +97,15 @@ func (m *Metrics) request(format string, status int, took time.Duration) {
 	d.count++
 	d.total += took.Seconds()
 	m.latency[format] = d
+}
+
+func (m *Metrics) caller(name string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.callers[name]++
+	m.mu.Unlock()
 }
 
 func (m *Metrics) entered(delta int64) {
@@ -184,6 +203,10 @@ func (m *Metrics) Handler() http.Handler {
 			}))
 		write(&b, "goose_upstream_unmeasured_total", "counter", "delivered attempts the backend reported no usage for",
 			flatten(m.unmeasured, func(k string) []string { return []string{"provider", k} }))
+		write(&b, "goose_caller_requests_total", "counter", "requests made with each named key",
+			flatten(m.callers, func(k string) []string { return []string{"caller", k} }))
+		write(&b, "goose_caller_tokens_total", "counter", "tokens spent on behalf of each named key",
+			flatten(m.callerTokens, func(k tokenKey) []string { return []string{"caller", k.provider, "kind", k.kind} }))
 
 		b.WriteString("# HELP goose_inflight_requests requests being served right now\n")
 		b.WriteString("# TYPE goose_inflight_requests gauge\n")

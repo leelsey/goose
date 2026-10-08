@@ -93,6 +93,7 @@ func TestTheExampleLoads(t *testing.T) {
 // stands for a list, and the second of two lines showing one key's values.
 func TestTheExampleUncommentedPassesACheck(t *testing.T) {
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	t.Setenv("GOOSE_KEY_CI", "a key of its own")
 	raw, err := os.ReadFile(examplePath)
 	if err != nil {
 		t.Fatal(err)

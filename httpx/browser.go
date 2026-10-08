@@ -62,7 +62,7 @@ func clip(value string) string {
 // served. The wildcard and "null", which a sandboxed frame on any site sends,
 // let any site drive the proxy, so New takes either only with a key.
 func (s *Server) admitting(origin string) string {
-	if (origin == "*" || origin == "null") && s.opts.APIKey == "" {
+	if (origin == "*" || origin == "null") && !s.guarded() {
 		return fmt.Sprintf("cors = true, cors_origin = %q and server.api_key", origin)
 	}
 	return fmt.Sprintf("cors = true and cors_origin = %q", origin)
@@ -106,7 +106,7 @@ func (s *Server) foreignHost(host string) bool {
 // is something no such page can present, and a forwarded header says a front
 // proxy is in the way, handing on whatever public name it serves under.
 func (s *Server) rebindable() bool {
-	return s.opts.APIKey == "" && s.opts.ForwardedHeader == "" &&
+	return !s.guarded() && s.opts.ForwardedHeader == "" &&
 		Loopback(strings.ToLower(bare(s.opts.Host)))
 }
 

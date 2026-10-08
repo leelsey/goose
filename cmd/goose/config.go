@@ -64,7 +64,22 @@ type Server struct {
 	Formats         []string `toml:"formats"`
 	Passthrough     string   `toml:"passthrough"`
 	Strict          bool     `toml:"strict"`
+	// Keys are further keys, each named, beside api_key.
+	Keys []ServerKey `toml:"key"`
 }
+
+// ServerKey is a key the proxy accepts under a name of its own, read from the
+// variable KeyEnv names.
+type ServerKey struct {
+	Name         string `toml:"name"`
+	KeyEnv       string `toml:"key_env"`
+	MaxPerMinute int    `toml:"max_per_minute"`
+
+	key string
+}
+
+// guarded says the proxy holds any key at all.
+func (s Server) guarded() bool { return s.APIKey != "" || len(s.Keys) > 0 }
 
 type Provider struct {
 	ID         string            `toml:"id"`
@@ -276,6 +291,14 @@ func (c *Config) resolveSecrets(getenv func(string) string, serving bool) (notes
 			c.Server.APIKey = getenv(envKey)
 		}
 	}
+	if serving {
+		for i := range c.Server.Keys {
+			k := &c.Server.Keys[i]
+			if k.key = getenv(k.KeyEnv); k.key == "" {
+				return nil, fmt.Errorf("server.key %q reads its key from %s, which is not set", k.Name, k.KeyEnv)
+			}
+		}
+	}
 	for i := range c.Providers {
 		p := &c.Providers[i]
 		if p.APIKey != "" {
@@ -401,6 +424,20 @@ func (c *Config) validate(serving bool) error {
 		if knob.value < 0 {
 			return fmt.Errorf("%s is %d; a limit cannot be negative", knob.name, knob.value)
 		}
+	}
+	named := map[string]bool{}
+	for _, k := range c.Server.Keys {
+		switch {
+		case k.Name == "":
+			return fmt.Errorf("a server.key has no name, and its name is what the ledger tells callers apart by")
+		case named[k.Name]:
+			return fmt.Errorf("two server.key entries are named %q", k.Name)
+		case k.KeyEnv == "":
+			return fmt.Errorf("server.key %q names no key_env to read its key from", k.Name)
+		case k.MaxPerMinute < 0:
+			return fmt.Errorf("server.key %q: max_per_minute is %d; a limit cannot be negative", k.Name, k.MaxPerMinute)
+		}
+		named[k.Name] = true
 	}
 	for _, d := range c.durations() {
 		if d.value == "" {

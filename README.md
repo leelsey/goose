@@ -238,7 +238,11 @@ proved rather than on what it claims, since a caller writes its own headers: wit
 set, everyone holding it shares one allowance, and everyone who does not share the allowance of the
 connection they arrived on; with no key set, nothing is proven, and each address carries its own:
 the one `forwarded_header` names where it is set, read from the last entry the nearest hop added,
-or the connection's otherwise. A `subscriptions/listen` stream on `/mcp` gives its slot back once
+or the connection's otherwise. A proxy several callers share gives each a key of its own with
+`[[server.key]]`, by name: the usage ledger and `/metrics` say whose each call and each token was,
+one key can be rotated or turned away without the rest, and each has an allowance to itself, its
+own `max_per_minute` where it sets one. Keys are held as digests and compared in time that says
+nothing about which matched or how much of one did. A `subscriptions/listen` stream on `/mcp` gives its slot back once
 it is acknowledged, since from then on it only waits; at most 256 are open at once, and one past
 that is refused with `503`. `server.tls_cert` and `server.tls_key` serve HTTPS: off loopback a
 plaintext listener hands every credential to anything on the path, and the binary says so at

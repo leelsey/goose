@@ -48,6 +48,16 @@ port = 11234
 #                                   OPTIONS only
 # formats = [...]                   # same as the root key, kept for older files
 
+# Keys beside api_key, each under a name, for a proxy several callers share:
+# the usage ledger and /metrics say whose each call was, and one key can be
+# rotated or turned away without the rest. One with a max_per_minute of its own
+# is held to that in place of server.max_per_minute; without one it has an
+# allowance of server.max_per_minute to itself.
+# [[server.key]]
+# name = "ci"
+# key_env = "GOOSE_KEY_CI"
+# max_per_minute = 60
+
 # api_key_env names the variable holding the key; one that is not set is said
 # on stderr, and that backend's calls carry no key until it is. An MCP client
 # may start goose mcp without it: pass it in the client's env for the server.

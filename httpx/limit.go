@@ -107,7 +107,7 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 // A key the proxy chooses rather than reads is never crowded out: there is one
 // of it, so it cannot be what fills the table, and a flood that does fill it
 // cannot spend the allowance of the callers who proved the key.
-func reserved(key string) bool { return key == provenBucket }
+func reserved(key string) bool { return key == provenBucket || strings.HasPrefix(key, "key:") }
 
 func (l *limiter) sweep(now time.Time) {
 	if now.Sub(l.swept) < time.Minute {
@@ -151,15 +151,19 @@ func addr(r *http.Request, forwarded string) string {
 // the limiter has let it through, and never where the backend authenticates
 // with the operator's own, so one written afresh each request would be a fresh
 // allowance each request. Every caller is metered by where it came from.
+//
+// A key with a name is a principal of its own, and has an allowance of its own.
 func (s *Server) bucket(r *http.Request) string {
-	switch {
-	case s.opts.APIKey == "":
+	if !s.guarded() {
 		return addr(r, s.opts.ForwardedHeader)
-	case s.trusted(r):
-		return provenBucket
-	default:
-		return addr(r, "")
 	}
+	if key, ok := s.proven(r); ok {
+		if key.name != "" {
+			return "key:" + key.name
+		}
+		return provenBucket
+	}
+	return addr(r, "")
 }
 
 // The nearest hop appended the last entry, so that is the address the proxy in
@@ -195,7 +199,16 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if ok, wait := s.rate.allow(s.bucket(r)); !ok {
+		rate, bucket := s.rate, s.bucket(r)
+		// A key with an allowance of its own is held to that instead.
+		if key, ok := s.proven(r); ok && key.rate != nil {
+			rate = key.rate
+		}
+		if rate == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if ok, wait := rate.allow(bucket); !ok {
 			s.opts.Metrics.throttle()
 			e := llm.Errorf(llm.KindRateLimit, "too many requests")
 			// Rounded up: a client that honours a hint which comes back early

@@ -1110,6 +1110,11 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `[[server.key]]` gives each caller of a shared proxy a key of its own, by
+  name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
+  tokens by it, and each key has an allowance to itself or its own
+  `max_per_minute`. `httpx.Options.Keys` and `usage.WithCaller` do the same for
+  an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
   `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.
   `openai.Options.FileTypes` and a `compatible` backend's `options.file_types`

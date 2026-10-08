@@ -820,6 +820,23 @@ id = "o"
 kind = "openrouter"
 options = { allow_fallbacks = "no" }
 `},
+		{"a named key with no name", `
+[[server.key]]
+key_env = "GOOSE_KEY_CI"
+`},
+		{"two named keys under one name", `
+[[server.key]]
+name = "ci"
+key_env = "GOOSE_KEY_CI"
+
+[[server.key]]
+name = "ci"
+key_env = "GOOSE_KEY_OTHER"
+`},
+		{"a named key read from nowhere", `
+[[server.key]]
+name = "ci"
+`},
 		{"a file type that is not a media type", `
 [[provider]]
 id = "g"
@@ -1557,5 +1574,18 @@ func TestACompatibleBackendReadsTheFileTypesItIsGiven(t *testing.T) {
 	caps := p.Capabilities()
 	if !caps.TakesFile("application/pdf") || !caps.TakesFile("audio/wav") || caps.TakesFile("video/mp4") {
 		t.Fatalf("file types = %v", caps.FileTypes)
+	}
+}
+
+func TestANamedKeyWhoseVariableIsUnsetStopsTheProxy(t *testing.T) {
+	cfg := &Config{Server: Server{Keys: []ServerKey{{Name: "ci", KeyEnv: "GOOSE_KEY_CI"}}}}
+	if _, err := cfg.resolveSecrets(func(string) string { return "" }, true); err == nil || !strings.Contains(err.Error(), "GOOSE_KEY_CI") {
+		t.Fatalf("err = %v: a caller whose key is missing could never be let in, and nothing said why", err)
+	}
+	if _, err := cfg.resolveSecrets(func(string) string { return "" }, false); err != nil {
+		t.Fatalf("err = %v: goose mcp binds no port and reads no key", err)
+	}
+	if !cfg.Server.guarded() {
+		t.Fatal("a proxy with a named key holds a key")
 	}
 }

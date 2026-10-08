@@ -136,10 +136,10 @@ func run(args []string, stdout, stderr *os.File) error {
 
 	addr := net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Server.Port))
 	if !f.stdio {
-		if cfg.Server.APIKey == "" && !httpx.Loopback(cfg.Server.Host) {
+		if !cfg.Server.guarded() && !httpx.Loopback(cfg.Server.Host) {
 			return fmt.Errorf("refusing to serve %s without an API key; set server.api_key or %s", addr, envKey)
 		}
-		if servesTools(cfg) && cfg.Server.APIKey == "" && !httpx.Loopback(cfg.Server.Host) {
+		if servesTools(cfg) && !cfg.Server.guarded() && !httpx.Loopback(cfg.Server.Host) {
 			return fmt.Errorf("refusing to serve tool servers on %s without an API key", addr)
 		}
 	}
@@ -205,6 +205,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	srv, err := httpx.New(client, httpx.Options{
 		Codecs:          codecs,
 		APIKey:          cfg.Server.APIKey,
+		Keys:            serverKeys(cfg.Server.Keys),
 		CORS:            cfg.Server.CORS,
 		CORSOrigin:      cfg.Server.CORSOrigin,
 		Host:            cfg.Server.Host,
@@ -475,7 +476,7 @@ func banner(out *os.File, cfg *Config, origin, addr string, routes []string, too
 	for _, r := range routes {
 		fmt.Fprintf(out, "  serves   %s\n", r)
 	}
-	if cfg.Server.APIKey == "" {
+	if !cfg.Server.guarded() {
 		fmt.Fprintln(out, "  warning  no API key: anyone who can reach this port can spend your credit")
 	}
 	if cfg.Server.TLSCert == "" && !httpx.Loopback(cfg.Server.Host) {
@@ -521,3 +522,11 @@ usage: goose [flags]
   -v               log every request
   -version         print the version and exit
 `
+
+func serverKeys(keys []ServerKey) []httpx.Key {
+	out := make([]httpx.Key, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, httpx.Key{Name: k.Name, Secret: k.key, MaxPerMinute: k.MaxPerMinute})
+	}
+	return out
+}

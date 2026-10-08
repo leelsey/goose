@@ -32,6 +32,9 @@ type Record struct {
 	Detail    string           `json:"detail,omitempty"`
 	Status    int              `json:"status,omitempty"`
 	Diags     []llm.Diagnostic `json:"diagnostics,omitempty"`
+	// Caller is the name of the key the call was made with, where the proxy
+	// names its keys.
+	Caller string `json:"caller,omitempty"`
 }
 
 type Sink interface {
@@ -171,4 +174,20 @@ func FromAttempt(a llm.Attempted, now time.Time, format string, stream bool) Rec
 		Sent: a.Sent, Outcome: a.Outcome, Elapsed: a.Elapsed, Usage: a.Usage,
 		Err: a.Err, Detail: a.Detail, Status: a.Status, Diags: a.Diagnostics,
 	}
+}
+
+type callerKey struct{}
+
+// WithCaller names who a call is made for, so every row it books says so.
+func WithCaller(ctx context.Context, name string) context.Context {
+	if name == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, callerKey{}, name)
+}
+
+// CallerOf is who a call is made for, or empty where nobody named one.
+func CallerOf(ctx context.Context) string {
+	name, _ := ctx.Value(callerKey{}).(string)
+	return name
 }
