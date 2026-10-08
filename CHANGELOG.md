@@ -1136,16 +1136,17 @@ were left alone.
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI: the first three only when their model is named, since
   their credentials are often set for other reasons.
-- `mcp.Manager.Version` and `mcp.Options.Version` say which version goose
-  gives the tool servers it dials and the clients it serves, so two embedders
-  in one process no longer share it through `mcp.SetVersion`, which is kept
-  for a manager that names none.
+- `mcp.Manager.Version` says which version goose gives the tool servers a
+  manager dials and the clients it serves, so two embedders in one process no
+  longer share it through `mcp.SetVersion`, which is kept for a manager that
+  names none and for a client `mcp.Connect` dials on its own.
 - A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
   and the Gemini wire's `:countTokens`, by the backend the route would send the
   request to first, in the asking wire's shape, whatever vendor that backend
   is, with what did not reach that backend named on `X-Goose-Diagnostics` as
   beside an answer. `goose.Client.CountTokens` and `llm.Counter` do the same
-  for an embedder.
+  for an embedder, and a codec answers a count by setting `wire.Options.Count`
+  as it decodes and implementing `wire.Counted`.
 - `SIGHUP` serves the configuration file again without closing the listener,
   and closes the build it replaced once that build's calls are done; a tool
   server's notification stream, which only waits, is ended so that its client
@@ -1166,8 +1167,8 @@ were left alone.
   five-minute and one-hour cache writes, and output. A cache price left out is
   guessed high rather than low, and so is a write whose lifetime the backend
   did not say, which is charged at the dearer of the two write prices. Every
-  row and the usage a client is handed carry
-  the cost, and the summary at exit says when its total is not the whole bill.
+  row and the usage a client is handed carry the cost, and the summary at exit
+  says when its total is not the whole bill.
   `goose.WithPricing` and `usage.Prices` do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
@@ -1176,9 +1177,10 @@ were left alone.
   an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
   `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.
-  `openai.Options.FileTypes` and an `openai`, `compatible` or `azure`
-  backend's `options.file_types` say which files a backend reads, in place of
-  the PDF OpenAI's own is taken to read.
+  `openai.Options.FileTypes`, `azure.Options.FileTypes` and an `openai`,
+  `compatible` or `azure` backend's `options.file_types` say which files a
+  backend reads, in place of the PDF OpenAI's own is taken to read, and
+  `anthropicmsg.DocumentTypes` names the ones a document block takes.
 - `llm.Renders.Extra` names the wires whose fields beside a text or a file a
   destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
