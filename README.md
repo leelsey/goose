@@ -57,8 +57,8 @@ AWS signing and the Google token exchange are implemented here against their pub
 rather than pulled in as vendor SDKs, so the module stays standard library only.
 
 A CLI backend runs the binary as a child process in its own process group, with a scrubbed environment
-that does not include this proxy's own key. It reports a real price per call and how many turns it
-billed, which no HTTP backend does. The prompt always travels on stdin, never argv, which any local
+that does not include this proxy's own key. The Claude CLI reports a real price per call and how many
+turns it billed, which no HTTP backend does; the other three are priced as an HTTP backend is. The prompt always travels on stdin, never argv, which any local
 user can read. The system prompt travels on the CLI's own cached channel where one exists, in a
 directory only this process can open; only one of the four binaries has such a channel, so for the
 rest goose folds the prompt into the conversation and says so, because folded it is billed as fresh
@@ -461,8 +461,10 @@ The point of it is that nothing goes missing between the two ends.
   only to a backend that reads its type: Claude reads a PDF or plain text, Bedrock the document
   formats Converse names, Gemini whatever it is sent, OpenAI and OpenRouter a PDF, and a
   `compatible` or `azure` backend, or an `openai` one on another `base_url`, what its
-  `options.file_types` names, which on OpenAI's own takes the place of the PDF. What does not
-  travel is named. A
+  `options.file_types` names, which on OpenAI's own endpoint, whatever its kind, takes the place of
+  the PDF. A backend that reads a file's type but not the form it came in, an address where it takes
+  only bytes, is sent the request without it and the loss named, as Bedrock is an image by address;
+  a strict caller's chain walks on instead. What does not travel is named. A
   file one vendor stores for its callers is a name only that vendor can resolve, and travels whole
   on its own wire. Anything goose does not model round-trips verbatim instead of being dropped at parse —
   a request field, a content block, and the fields a backend puts on its own answer, which reach a
@@ -494,7 +496,8 @@ The point of it is that nothing goes missing between the two ends.
   than left as a short bill the client cannot tell from a complete one. Only the Claude CLI prices
   its own calls; any other, the other agent CLIs among them, is priced from `[[price]]`, or
   `goose.WithPricing` in a library, each token at its own kind's rate, and a call no backend
-  measured is never given a price.
+  measured is never given a price. A cache write whose lifetime the backend did not say, as Bedrock
+  and the chat-completions backends do not, is charged at the dearer of the two write prices.
 - **Failure carries its evidence.** A call that failed part-way still returns what was generated and
   what it cost: the upstream has already been paid. A 200 carrying an error body is an error, not an
   empty success, and a stream that ends without a finish reason is reported rather than presented as
@@ -546,7 +549,8 @@ The point of it is that nothing goes missing between the two ends.
   send the request to first, as that backend counts, since another vendor's tokeniser gives another
   number. Claude on its own API and Gemini on its own or on Vertex count; a route whose first link
   cannot is refused, or forwarded to the passthrough. What did not reach that backend is named as it
-  is beside an answer. A count is neither billed nor booked.
+  is beside an answer. A count goose answers is neither billed nor booked; one forwarded to the
+  passthrough is booked as any forwarded call is.
 - **A failed call is reported as one.** An upstream that generated something and then failed is not
   served as a 200 with a short answer. What it cost still reaches the client on the usage header,
   because no error body in any served format has a field for it.

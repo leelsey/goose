@@ -14,7 +14,10 @@ were left alone.
   a Gemini client sent inline read as an image of that type. A file is now one
   of the parts: it crosses to another vendor's wire as that wire's document or
   file, and goes only to a backend that reads its type. One that reads none
-  of it is passed over before anything is sent, so the next link answers. A
+  of it is passed over before anything is sent, so the next link answers; one
+  that reads its type but not the form it came in, an address where it takes
+  only bytes, is sent the request without it and the loss named, unless the
+  caller is strict. A
   title a wire has no field for, or Bedrock takes only part of, is named, and
   what a Gemini part says of its file, such as the clip of a video to watch,
   goes back to Gemini with it; what one says of an image has no place in goose
@@ -1157,7 +1160,9 @@ were left alone.
 - `[[price]]` prices the calls of a backend that does not price its own, from
   what it measured, each token at its own kind's rate: fresh input, cache reads,
   five-minute and one-hour cache writes, and output. A cache price left out is
-  guessed high rather than low. Every row and the usage a client is handed carry
+  guessed high rather than low, and so is a write whose lifetime the backend
+  did not say, which is charged at the dearer of the two write prices. Every
+  row and the usage a client is handed carry
   the cost, and the summary at exit says when its total is not the whole bill.
   `goose.WithPricing` and `usage.Prices` do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by

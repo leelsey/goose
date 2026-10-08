@@ -155,7 +155,8 @@ base_url = "http://127.0.0.1:11434"
 # options.auth_header, and options.auth_prefix in place of "Bearer" on it. It
 # is sent no file other than an image unless options.file_types, a
 # comma-separated list of media types, names it: a request carrying another is
-# handed to the route's next link instead.
+# handed to the route's next link instead. One whose base_url is OpenAI's own
+# endpoint reads a PDF without being told, as an openai backend does.
 # [[provider]]
 # id = "gateway"
 # kind = "compatible"
@@ -235,7 +236,9 @@ summary = true
 # what the call cost. The first entry naming a call prices it. provider narrows
 # an entry to one [[provider]]. A cache price left out is guessed high rather
 # than low: a read at the input price, a write at twice it, and a one-hour write
-# at the dearer of the two. A backend that prices its own calls, as the Claude
+# at the dearer of the two. A write whose lifetime the backend did not say, as
+# Bedrock and the chat-completions backends do not, is charged at the dearer of
+# the two write prices. A backend that prices its own calls, as the Claude
 # CLI does, is never priced from here; the other agent CLIs do not, so a rule
 # that names every model prices their calls too unless provider narrows it.
 # These are illustrations, not anybody's current prices.
