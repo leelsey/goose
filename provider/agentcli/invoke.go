@@ -54,7 +54,7 @@ var kinds = map[Kind]kindSpec{
 	},
 }
 
-func (p *Provider) prepare(a *llm.Attempt) (invocation, llm.Diagnostics, error) {
+func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm.Diagnostics, error) {
 	var diags llm.Diagnostics
 	system, prompt, fdiags := flatten(a.Request, p.ID())
 	diags = append(diags, fdiags...)
@@ -80,7 +80,7 @@ func (p *Provider) prepare(a *llm.Attempt) (invocation, llm.Diagnostics, error) 
 		in.Session = ""
 	}
 	if in.Session != "" {
-		by := owner(a.Credential)
+		by := ownerOf(ctx, a.Credential)
 		switch {
 		case !safeSession(in.Session):
 			in.Session = ""
@@ -101,7 +101,7 @@ func (p *Provider) prepare(a *llm.Attempt) (invocation, llm.Diagnostics, error) 
 		}
 	}
 	if in.Session == "" {
-		in.Owner = owner(a.Credential)
+		in.Owner = ownerOf(ctx, a.Credential)
 	}
 
 	mode := p.opts.SystemMode
@@ -185,7 +185,7 @@ func (p *Provider) Precheck(a *llm.Attempt) (llm.Diagnostics, error) {
 }
 
 func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, error) {
-	in, diags, err := p.prepare(a)
+	in, diags, err := p.prepare(ctx, a)
 	// Noted before a refusal too, so the row it leaves says what the request
 	// lost on the way, such as the turn that left no prompt.
 	for _, d := range diags {

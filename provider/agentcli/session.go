@@ -4,11 +4,13 @@
 package agentcli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"sort"
 
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/usage"
 )
 
 // A session id is a handle to a conversation that is still on this host, with
@@ -59,6 +61,19 @@ func owner(c llm.Credential) string {
 		h.Write([]byte("\x00" + k + "\x00" + c.Headers[k]))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// ownerOf is who a session belongs to: the credential a caller brought, or,
+// where it brought none, the key the proxy knew it by, so that callers a proxy
+// tells apart by their keys do not take up each other's conversations.
+func ownerOf(ctx context.Context, c llm.Credential) string {
+	if by := owner(c); by != "" {
+		return by
+	}
+	if name := usage.CallerOf(ctx); name != "" {
+		return "key:" + name
+	}
+	return ""
 }
 
 // remember records which caller a session was issued to. Past the cap the

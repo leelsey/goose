@@ -18,6 +18,7 @@ import (
 	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/usage"
 )
 
 func fake(t *testing.T, name string) string {
@@ -1006,7 +1007,7 @@ func TestOneCallersSessionIsNotAnothersToResume(t *testing.T) {
 	var diags llm.Diagnostics
 	a.Recorder = &diags
 
-	in, _, err := p.prepare(a)
+	in, _, err := p.prepare(context.Background(), a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1017,12 +1018,37 @@ func TestOneCallersSessionIsNotAnothersToResume(t *testing.T) {
 	a2 := attempt(hello())
 	a2.Session = "sess-42"
 	a2.Credential = llm.Credential{Key: "tenant-a"}
-	in2, _, err := p.prepare(a2)
+	in2, _, err := p.prepare(context.Background(), a2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if in2.Session != "sess-42" {
 		t.Fatal("the caller it was issued to must still be able to resume it")
+	}
+}
+
+// Callers the proxy tells apart only by the keys it gave them are told apart
+// here too: one does not take up another's conversation, nor one goose never
+// issued.
+func TestOneKeysSessionIsNotAnothersToResume(t *testing.T) {
+	p := provider(t, Claude, "fake-claude.sh", nil)
+	a := usage.WithCaller(context.Background(), "tenant-a")
+	b := usage.WithCaller(context.Background(), "tenant-b")
+	p.remember("sess-42", ownerOf(a, llm.Credential{}))
+	for _, c := range []struct {
+		ctx     context.Context
+		session string
+		resumed bool
+	}{{b, "sess-42", false}, {b, "someone-elses", false}, {a, "sess-42", true}} {
+		at := attempt(hello())
+		at.Session = c.session
+		in, _, err := p.prepare(c.ctx, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resumed := in.Session != ""; resumed != c.resumed {
+			t.Fatalf("%s by %s: resumed = %v", c.session, usage.CallerOf(c.ctx), resumed)
+		}
 	}
 }
 

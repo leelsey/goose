@@ -1310,8 +1310,10 @@ were left alone.
   call's usage, do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
-  tokens by it and answers only the operator's `server.api_key`, and each key
-  has an allowance to itself or its own `max_per_minute`. `httpx.Options.Keys`,
+  tokens by it and answers only the operator's `server.api_key`, each key
+  has an allowance to itself or its own `max_per_minute`, and a caller does
+  not take up an agent CLI conversation another key began, nor one goose
+  never issued. `httpx.Options.Keys`,
   each an `httpx.Key`, and `usage.WithCaller`, read back by `usage.CallerOf`,
   do the same for an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
