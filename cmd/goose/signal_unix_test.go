@@ -6,6 +6,8 @@
 package main
 
 import (
+	"bufio"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -73,43 +75,52 @@ func TestWhatGooseStartsKeepsTheDefaultBrokenPipe(t *testing.T) {
 }
 
 // goose mcp started to ignore a hang-up, as nohup starts it, keeps ignoring
-// one, and still stops when told to.
+// one, and still stops when told to. It runs as a process of its own, since
+// what a process ignores it cannot take back.
 func TestGooseMCPStartedUnderNohupIgnoresAHangUp(t *testing.T) {
-	signal.Ignore(syscall.SIGHUP)
-	defer signal.Reset(syscall.SIGHUP)
-	in, feed, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	if cfg := os.Getenv("GOOSE_TEST_NOHUP"); cfg != "" {
+		signal.Ignore(syscall.SIGHUP)
+		os.Args = []string{"goose", "mcp", "-c", cfg}
+		main()
+		return
 	}
-	stdin := os.Stdin
-	os.Stdin = in
-	t.Cleanup(func() {
-		os.Stdin = stdin
-		in.Close()
-		feed.Close()
-	})
-	dir := t.TempDir()
-	out, _ := os.Create(filepath.Join(dir, "out"))
-	errf, _ := os.Create(filepath.Join(dir, "err"))
-	defer out.Close()
-	defer errf.Close()
-	cfg := filepath.Join(dir, "goose.toml")
+	cfg := filepath.Join(t.TempDir(), "goose.toml")
 	if err := os.WriteFile(cfg, []byte("[[provider]]\nid = \"cli\"\nkind = \"claude\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestGooseMCPStartedUnderNohupIgnoresAHangUp$")
+	cmd.Env = append(os.Environ(), "GOOSE_TEST_NOHUP="+cfg)
+	// Held open, so it serves until it is told to stop.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdin.Close()
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// It says what it serves once it is listening for what stops it.
+	if _, err := bufio.NewReader(stderr).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, stderr) }()
 	done := make(chan error, 1)
-	go func() { done <- run([]string{"mcp", "-c", cfg}, out, errf) }()
-	time.Sleep(300 * time.Millisecond)
-	raiseHup(t)
+	go func() { done <- cmd.Wait() }()
+	_ = cmd.Process.Signal(syscall.SIGHUP)
 	select {
 	case err := <-done:
-		t.Fatalf("run returned %v on a hang-up it was started to ignore", err)
+		t.Fatalf("exited (%v) on a hang-up it was started to ignore", err)
 	case <-time.After(500 * time.Millisecond):
 	}
-	raiseTerm(t)
+	_ = cmd.Process.Signal(syscall.SIGTERM)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
+		_ = cmd.Process.Kill()
 		t.Fatal("goose mcp did not stop when told to")
 	}
 }
