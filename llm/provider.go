@@ -249,6 +249,9 @@ type Capabilities struct {
 	ToolErrors    bool
 
 	ImageIn bool
+	// ImageTypes lists the media types of the images this backend reads, as
+	// Image.MediaType spells them; empty reads whatever it is sent.
+	ImageTypes []string
 
 	Thinking           bool
 	ThinkingSignatures bool

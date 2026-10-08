@@ -88,12 +88,9 @@ func imageSource(v *llm.Image) (map[string]any, bool) {
 	case len(v.Data) > 0:
 		// This wire requires a media type. Where the caller's own wire had no
 		// field for one, the bytes say what they are.
-		mime := v.MIME
-		if mime == "" {
-			mime, _, _ = strings.Cut(http.DetectContentType(v.Data), ";")
-			if !strings.HasPrefix(mime, "image/") {
-				mime = "image/png"
-			}
+		mime := v.MediaType()
+		if mime == "" || v.MIME == "" && !strings.HasPrefix(mime, "image/") {
+			mime = "image/png"
 		}
 		return map[string]any{
 			"type": "base64", "media_type": mime,

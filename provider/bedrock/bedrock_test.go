@@ -575,3 +575,20 @@ func TestARegionThatCouldMoveTheHostIsRefused(t *testing.T) {
 		t.Fatalf("a region's name was refused: %v", err)
 	}
 }
+
+func TestAnImageIsSentInTheFormatConverseNames(t *testing.T) {
+	for mime, want := range map[string]string{"image/jpg": "jpeg", "IMAGE/PNG": "png", "image/webp": "webp"} {
+		p, bodies, _ := serve(t, cached())
+		r := hello()
+		r.Messages[0].Content = append(r.Messages[0].Content, &llm.Image{MIME: mime, Data: []byte{1, 2, 3}})
+		if _, err := p.Complete(context.Background(), attempt(r)); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains((*bodies)[0], `"format":"`+want+`"`) {
+			t.Errorf("%s: body = %s, want format %q", mime, (*bodies)[0], want)
+		}
+	}
+	if types := (&Provider{}).Capabilities().ImageTypes; len(types) != 4 {
+		t.Errorf("image types = %v: Converse reads four", types)
+	}
+}

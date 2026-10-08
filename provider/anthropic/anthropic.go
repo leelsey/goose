@@ -81,6 +81,9 @@ func (p *Provider) Bind(env llm.Env) error {
 	return nil
 }
 
+// imageTypes are the only media types an image block takes.
+var imageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+
 func (p *Provider) Capabilities() llm.Capabilities {
 	return llm.Capabilities{
 		KeyScheme:          p.opts.KeyScheme,
@@ -94,6 +97,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolResults:        true,
 		ToolErrors:         true,
 		ImageIn:            true,
+		ImageTypes:         slices.Clone(imageTypes),
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,

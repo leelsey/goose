@@ -102,6 +102,9 @@ func (p *Provider) Bind(env llm.Env) error {
 	return nil
 }
 
+// imageTypes are the formats an image block takes, as media types.
+var imageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+
 func (p *Provider) Capabilities() llm.Capabilities {
 	return llm.Capabilities{
 		Streaming:          true,
@@ -113,6 +116,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolResults:        true,
 		ToolErrors:         true,
 		ImageIn:            true,
+		ImageTypes:         slices.Clone(imageTypes),
 		Thinking:           true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,
@@ -565,7 +569,7 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics) ([]map[string]any, 
 				})
 				continue
 			}
-			format := strings.TrimPrefix(v.MIME, "image/")
+			format := strings.TrimPrefix(v.MediaType(), "image/")
 			if format == "" {
 				format = "png"
 			}

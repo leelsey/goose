@@ -273,7 +273,7 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 			case *llm.Image:
 				url := v.URL
 				if len(v.Data) > 0 {
-					url = "data:" + nameOr(v.MIME, "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
+					url = "data:" + nameOr(v.MediaType(), "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
 				}
 				img := map[string]any{"url": url}
 				if v.Detail != "" {

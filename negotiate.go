@@ -6,6 +6,7 @@ package goose
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,6 +40,12 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 			Code: llm.DropImage, Class: llm.ClassContent, Stage: llm.StagePlan,
 			Severity: llm.SeverityFatal, Provider: a.Provider, Model: a.Model,
 			Detail: "this backend cannot read an image, and answering without one answers a different question",
+		})
+	} else if img := unreadableImage(req, caps.ImageTypes); img != "" {
+		fail(llm.Diagnostic{
+			Code: llm.DropImage, Class: llm.ClassContent, Stage: llm.StagePlan,
+			Severity: llm.SeverityFatal, Provider: a.Provider, Model: a.Model,
+			Detail: "this backend cannot read " + img + ", and answering without it answers a different question",
 		})
 	}
 
@@ -359,17 +366,52 @@ func carriedChoice(req *llm.Request) llm.ToolMode {
 }
 
 func hasImage(req *llm.Request) bool {
-	for _, m := range req.Messages {
-		if llm.HasKind(m.Content, llm.KindImage) {
-			return true
-		}
-		for _, p := range m.Content {
-			if tr, ok := p.(*llm.ToolResult); ok && llm.HasKind(tr.Content, llm.KindImage) {
-				return true
+	return firstImage(req, func(*llm.Image) bool { return true }) != nil
+}
+
+// unreadableImage is the media type of the first image the request carries
+// that is none of types, or empty when every one is. An empty list, or an
+// image whose type nobody can tell, leaves it to the backend.
+func unreadableImage(req *llm.Request, types []string) string {
+	if len(types) == 0 {
+		return ""
+	}
+	img := firstImage(req, func(img *llm.Image) bool {
+		mt := img.MediaType()
+		return mt != "" && !slices.Contains(types, mt)
+	})
+	if img == nil {
+		return ""
+	}
+	return img.MediaType()
+}
+
+// firstImage is the first image in the request that match accepts, looking in
+// the system prompt and in a tool's result as well as in each turn.
+func firstImage(req *llm.Request, match func(*llm.Image) bool) *llm.Image {
+	in := func(parts []llm.Part) *llm.Image {
+		for _, p := range parts {
+			switch v := p.(type) {
+			case *llm.Image:
+				if match(v) {
+					return v
+				}
+			case *llm.ToolResult:
+				for _, q := range v.Content {
+					if img, ok := q.(*llm.Image); ok && match(img) {
+						return img
+					}
+				}
 			}
 		}
+		return nil
 	}
-	return llm.HasKind(req.System, llm.KindImage)
+	for _, m := range req.Messages {
+		if img := in(m.Content); img != nil {
+			return img
+		}
+	}
+	return in(req.System)
 }
 
 func hasFailedToolResult(req *llm.Request) bool {

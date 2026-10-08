@@ -8,6 +8,14 @@ it was touched; a handful of reported problems turned out not to be problems and
 were left alone.
 
 ### Fixed
+- An image of a type a backend does not take was sent to it anyway: a PDF, an
+  audio clip or a video a Gemini client sends inline, which reads as an image,
+  went to Claude, Bedrock or OpenAI as one, was refused with a 400, and the 400
+  ended the chain before the link that could read it. Anthropic, Bedrock and
+  OpenAI's own endpoint now say which image types they read, a request carrying
+  any other is refused for that link before anything is sent, and the chain
+  walks on. `image/jpg` is sent as the `image/jpeg` these backends take, and
+  Bedrock is no longer handed a whole media type as an image format.
 - A route chain stopped at the first link that failed for a reason the next one
   might not have shared: a revoked key, a model that backend does not serve, a
   region that refused. It now walks on for those and stops only where walking on
@@ -1080,6 +1088,8 @@ were left alone.
 
 ### Added
 
+- `llm.Capabilities.ImageTypes` says which image media types a backend reads,
+  and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and
   the body it may read back. `make fuzz` runs every target, reports the ones
   that failed, and runs in CI.

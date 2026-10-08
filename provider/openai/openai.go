@@ -141,6 +141,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolChoice:         true,
 		ToolResults:        true,
 		ImageIn:            true,
+		ImageTypes:         p.imageTypes(),
 		Thinking:           p.opts.Dialect.Responses,
 		ThinkingSignatures: p.opts.Dialect.Responses,
 		Signer:             llm.FamilyOpenAI,
@@ -152,6 +153,15 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		Candidates:         128,
 		Ceiling:            p.ceiling(),
 	}
+}
+
+// imageTypes are what OpenAI's own endpoint reads. What a compatible backend
+// reads is its own business, so it is left to say so itself.
+func (p *Provider) imageTypes() []string {
+	if !official(p.opts.BaseURL) {
+		return nil
+	}
+	return []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
 }
 
 func (p *Provider) connectors() bool {

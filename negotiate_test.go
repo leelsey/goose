@@ -82,6 +82,96 @@ func TestAnImageIsNotSentToABackendThatCannotRead(t *testing.T) {
 	}
 }
 
+var pdf = []byte("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")
+
+func fourImageTypes() llm.Capabilities {
+	caps := full()
+	caps.ImageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+	return caps
+}
+
+// A document a Gemini client sends as inline data arrives as an image of its
+// own type. A backend that reads only some image types refuses it with the
+// status it gives a malformed request, which would end the chain before the
+// link that reads it, so it is refused here, before anything is sent.
+func TestAnImageOfATypeALinkCannotReadGoesToOneThatCan(t *testing.T) {
+	for _, streamed := range []bool{false, true} {
+		narrow := &capped{id: "narrow", caps: fourImageTypes()}
+		wide := &capped{id: "wide", caps: full()}
+		mem := usage.NewMemory()
+		c, err := New(
+			WithProvider(narrow), WithProvider(wide), WithUsage(mem),
+			WithRoutes(route.Rule{Match: route.Always(), Chain: []route.Target{{Provider: "narrow"}, {Provider: "wide"}}}),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := req()
+		r.Messages[0].Content = append(r.Messages[0].Content, &llm.Image{MIME: "application/pdf", Data: pdf})
+		if streamed {
+			s, err := c.Stream(context.Background(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range s.Frames() {
+			}
+			if err := s.Close(); err != nil || s.Err() != nil {
+				t.Fatalf("close = %v, err = %v", err, s.Err())
+			}
+		} else if _, err := c.Chat(context.Background(), r); err != nil {
+			t.Fatalf("err = %v: the link that reads it was never asked", err)
+		}
+		if narrow.seen != nil {
+			t.Fatalf("streamed=%v: a backend that refuses the type was sent it", streamed)
+		}
+		if wide.seen == nil {
+			t.Fatalf("streamed=%v: the next link was not asked", streamed)
+		}
+		records := mem.Records()
+		if len(records) != 2 || records[0].Sent || !llm.Diagnostics(records[0].Diags).Has(llm.DropImage) {
+			t.Fatalf("streamed=%v: records = %+v: the skipped link's row says why and cost nothing", streamed, records)
+		}
+	}
+}
+
+func TestAnImageNoLinkCanReadIsRefusedBeforeItIsSent(t *testing.T) {
+	for name, part := range map[string]llm.Part{
+		"declared":         &llm.Image{MIME: "application/pdf", Data: pdf},
+		"sniffed":          &llm.Image{Data: pdf},
+		"by URL":           &llm.Image{MIME: "video/mp4", URL: "gs://bucket/clip.mp4"},
+		"in a tool result": &llm.ToolResult{ID: "t1", Content: []llm.Part{&llm.Image{MIME: "image/bmp", Data: []byte("BM")}}},
+	} {
+		p := &capped{id: "one", caps: fourImageTypes()}
+		c, _ := New(WithProvider(p))
+		r := req()
+		r.Messages[0].Content = append(r.Messages[0].Content, part)
+		_, err := c.Chat(context.Background(), r)
+		e := llm.AsError(err)
+		if e == nil || e.Kind != llm.KindUnsupported || e.Sent || !llm.Diagnostics(e.Diagnostics).Has(llm.DropImage) {
+			t.Fatalf("%s: error = %+v: nothing should have left the process", name, e)
+		}
+		if p.seen != nil {
+			t.Fatalf("%s: the request reached the backend anyway", name)
+		}
+	}
+}
+
+func TestAnImageOfATypeTheLinkReadsIsSent(t *testing.T) {
+	for name, img := range map[string]*llm.Image{
+		"spelled jpg":      {MIME: "image/JPG", Data: []byte("x")},
+		"type nobody knew": {Data: []byte{0, 1, 2, 3}},
+		"by URL alone":     {URL: "https://leelsey.com/a.png"},
+	} {
+		p := &capped{id: "one", caps: fourImageTypes()}
+		c, _ := New(WithProvider(p))
+		r := req()
+		r.Messages[0].Content = append(r.Messages[0].Content, img)
+		if _, err := c.Chat(context.Background(), r); err != nil {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+}
+
 func TestTheChainTriesTheNextLinkWhenOneCannotServe(t *testing.T) {
 	narrow := &capped{id: "narrow", caps: llm.Capabilities{Streaming: true}}
 	wide := &capped{id: "wide", caps: full()}

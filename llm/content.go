@@ -3,7 +3,11 @@
 
 package llm
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+)
 
 type PartKind string
 
@@ -116,6 +120,25 @@ func (*ToolResult) part() {}
 func (*Image) part()      {}
 func (*Refusal) part()    {}
 func (*Raw) part()        {}
+
+// MediaType is the image's media type as a backend reads one: lower case,
+// without parameters, and jpeg however the caller spelled it. Where the
+// caller's wire had no field for one, the bytes say what they are if they say
+// anything; empty is a type nobody can tell.
+func (i *Image) MediaType() string {
+	mime := i.MIME
+	if mime == "" && len(i.Data) > 0 {
+		mime = http.DetectContentType(i.Data)
+	}
+	mime, _, _ = strings.Cut(mime, ";")
+	switch mime = strings.ToLower(strings.TrimSpace(mime)); mime {
+	case "image/jpg", "image/pjpeg":
+		return "image/jpeg"
+	case "application/octet-stream":
+		return ""
+	}
+	return mime
+}
 
 func TextOf(parts []Part) string {
 	var b []byte

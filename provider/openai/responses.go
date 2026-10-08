@@ -223,7 +223,7 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 			case *llm.Image:
 				url := v.URL
 				if len(v.Data) > 0 {
-					url = "data:" + nameOr(v.MIME, "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
+					url = "data:" + nameOr(v.MediaType(), "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
 				}
 				content = append(content, map[string]any{"type": "input_image", "image_url": url})
 			case *llm.ToolUse:

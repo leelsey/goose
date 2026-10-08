@@ -481,7 +481,8 @@ The point of it is that nothing goes missing between the two ends.
   reason. goose's own refusals, such as a loss the policy would not take or a capability a backend
   lacks, are not an upstream's words, so they keep their code and message.
 - **A request nothing can serve is refused before it is sent.** Capabilities are consulted, not just
-  declared: a second candidate a backend will never return, an image it cannot read, a history whose
+  declared: a second candidate a backend will never return, an image it cannot read or of a type it
+  does not take — a PDF a Gemini client sends inline, say, on a Claude link — a history whose
   tool results it has nowhere to put, or a request larger than it accepts fails at the routing step
   and hands on to the next link of the chain. So do a tool choice that insists on a call, on a
   backend that keeps none of the tools or cannot be told to make one, and a loss the caller's policy

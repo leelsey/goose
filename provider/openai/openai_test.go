@@ -626,3 +626,38 @@ func TestAToolResultInAUserTurnLeavesNoEmptyTurnBehind(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyOpenAIsOwnEndpointNamesTheImageTypesItReads(t *testing.T) {
+	own, err := New(Options{APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if types := own.Capabilities().ImageTypes; len(types) != 4 {
+		t.Errorf("image types = %v: OpenAI reads four", types)
+	}
+	other, err := New(Options{APIKey: "k", BaseURL: "http://127.0.0.1:8000/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if types := other.Capabilities().ImageTypes; types != nil {
+		t.Errorf("image types = %v: a compatible backend says for itself what it reads", types)
+	}
+}
+
+func TestAnImageURLCarriesTheTypeItWasSentAs(t *testing.T) {
+	p, bodies, _ := serve(t, Options{Dialect: OpenAIDialect()}, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"c","model":"m","choices":[]}`))
+	})
+	req := &llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{
+		&llm.Image{MIME: "image/JPG", Data: []byte("x")},
+		&llm.Image{Data: []byte("GIF89a")},
+	}}}}
+	if _, err := p.Complete(context.Background(), attempt("m", req)); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"data:image/jpeg;base64,", "data:image/gif;base64,"} {
+		if !strings.Contains((*bodies)[0], want) {
+			t.Errorf("body = %s: want %s", (*bodies)[0], want)
+		}
+	}
+}

@@ -617,3 +617,16 @@ func TestBetaHeaderDeduplicationIsNotQuadratic(t *testing.T) {
 		t.Fatalf("betas took %s for %d distinct values: de-duplication must not be quadratic", elapsed, n)
 	}
 }
+
+func TestAnImageCarriesTheMediaTypeThisWireTakes(t *testing.T) {
+	for mime, want := range map[string]string{
+		"image/JPG":                 `"media_type":"image/jpeg"`,
+		"image/png; charset=binary": `"media_type":"image/png"`,
+		"":                          `"media_type":"image/png"`,
+	} {
+		blocks, _ := EncodeBlocks([]llm.Part{&llm.Image{MIME: mime, Data: []byte{0, 1, 2}}})
+		if len(blocks) != 1 || !strings.Contains(string(blocks[0]), want) {
+			t.Errorf("%q: blocks = %s, want %s", mime, blocks, want)
+		}
+	}
+}
