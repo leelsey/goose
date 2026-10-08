@@ -5,6 +5,7 @@ package geminiapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,15 @@ func TestADeepBodyIsRespeltInTimeItsSizeTakes(t *testing.T) {
 	out, changed := jsonNames(body)
 	if took := time.Since(start); took > time.Second || !changed || !json.Valid(out) {
 		t.Fatalf("took %v: each level read the levels below it again", took)
+	}
+	var keys strings.Builder
+	keys.WriteString(`{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{`)
+	for i := range 40000 {
+		fmt.Fprintf(&keys, `"a_%d":0,`, i)
+	}
+	keys.WriteString(`"top_k":1}}`)
+	start = time.Now()
+	if out, changed := jsonNames([]byte(keys.String())); time.Since(start) > time.Second || !changed || !json.Valid(out) {
+		t.Fatalf("took %v: each name read every other name in its object", time.Since(start))
 	}
 }
