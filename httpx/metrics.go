@@ -40,9 +40,14 @@ type attemptKey struct{ provider, model, outcome string }
 
 type tokenKey struct{ provider, model, kind string }
 
+// latencyBuckets are the upper bounds, in seconds, a request's time to serve
+// is counted against. An answer takes from under a second to many minutes.
+var latencyBuckets = []float64{0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600}
+
 type duration struct {
-	count int64
-	total float64
+	count   int64
+	total   float64
+	buckets []int64
 }
 
 func NewMetrics() *Metrics {
@@ -94,8 +99,16 @@ func (m *Metrics) request(format string, status int, took time.Duration) {
 	defer m.mu.Unlock()
 	m.requests[requestKey{format, class(status)}]++
 	d := m.latency[format]
+	if d.buckets == nil {
+		d.buckets = make([]int64, len(latencyBuckets))
+	}
 	d.count++
 	d.total += took.Seconds()
+	for i, le := range latencyBuckets {
+		if took.Seconds() <= le {
+			d.buckets[i]++
+		}
+	}
 	m.latency[format] = d
 }
 
@@ -183,14 +196,18 @@ func (m *Metrics) Handler() http.Handler {
 
 		write(&b, "goose_requests_total", "counter", "requests served, by client format and status class",
 			flatten(m.requests, func(k requestKey) []string { return []string{"format", k.format, "status", k.status} }))
-		write(&b, "goose_request_duration_seconds_count", "counter", "requests measured for latency",
-			flatten(m.latency, func(k string) []string { return []string{"format", k} }, func(d duration) int64 { return d.count }))
-
-		b.WriteString("# HELP goose_request_duration_seconds_sum total seconds spent serving, by client format\n")
-		b.WriteString("# TYPE goose_request_duration_seconds_sum counter\n")
+		b.WriteString("# HELP goose_request_duration_seconds seconds spent serving a request, by client format\n")
+		b.WriteString("# TYPE goose_request_duration_seconds histogram\n")
 		for _, k := range sortedKeys(m.latency) {
+			d := m.latency[k]
+			for i, le := range latencyBuckets {
+				fmt.Fprintf(&b, "goose_request_duration_seconds_bucket{format=%s,le=%s} %d\n",
+					quote(k), quote(strconv.FormatFloat(le, 'g', -1, 64)), d.buckets[i])
+			}
+			fmt.Fprintf(&b, "goose_request_duration_seconds_bucket{format=%s,le=\"+Inf\"} %d\n", quote(k), d.count)
 			fmt.Fprintf(&b, "goose_request_duration_seconds_sum{format=%s} %s\n",
-				quote(k), strconv.FormatFloat(m.latency[k].total, 'f', 6, 64))
+				quote(k), strconv.FormatFloat(d.total, 'f', 6, 64))
+			fmt.Fprintf(&b, "goose_request_duration_seconds_count{format=%s} %d\n", quote(k), d.count)
 		}
 
 		write(&b, "goose_upstream_attempts_total", "counter", "upstream attempts, including the ones a chain discarded",

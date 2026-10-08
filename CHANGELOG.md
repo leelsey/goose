@@ -1114,6 +1114,9 @@ were left alone.
   one a log line can carry as written, and the answer, the log line and the
   ledger's `request` field carry it. `usage.WithRequest` names one for an
   embedder.
+- `/metrics` serves the time a request took as a histogram,
+  `goose_request_duration_seconds`, whose `_sum` and `_count` are the series
+  served before.
 - `[[price]]` prices the calls of a backend that does not price its own, from
   what it measured, each token at its own kind's rate: fresh input, cache reads,
   five-minute and one-hour cache writes, and output. Every row and the usage a
