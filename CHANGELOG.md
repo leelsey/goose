@@ -88,7 +88,7 @@ were left alone.
   it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway, was
   refused with a 400, and the 400 ended the chain before the link that could
-  read it. Anthropic, Bedrock and OpenAI's own endpoint now say which image types
+  read it. Anthropic, Bedrock, Gemini and OpenAI's own endpoint now say which image types
   they read, a request carrying any other is refused for that link before
   anything is sent, and the chain walks on. `image/jpg` is sent as the
   `image/jpeg` these backends take, an image or a file whose type says only

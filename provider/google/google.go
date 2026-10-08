@@ -55,6 +55,10 @@ var fileTypes = []string{
 	"application/x-javascript", "application/x-typescript", "application/x-python-code",
 }
 
+// imageTypes are the kinds of image Gemini reads. It refuses another type with
+// a 400, which would end the chain before a link that reads it.
+var imageTypes = []string{"image/png", "image/jpeg", "image/webp", "image/heic", "image/heif"}
+
 type Provider struct {
 	opts Options
 	env  llm.Env
@@ -106,6 +110,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolChoice:         true,
 		ToolResults:        true,
 		ImageIn:            true,
+		ImageTypes:         slices.Clone(imageTypes),
 		FileTypes:          p.fileTypes(),
 		Thinking:           true,
 		ThinkingSignatures: true,

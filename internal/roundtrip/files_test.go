@@ -18,6 +18,7 @@ import (
 	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/google"
 	"github.com/leelsey/goose/provider/openai"
+	"github.com/leelsey/goose/route"
 	"github.com/leelsey/goose/usage"
 	"github.com/leelsey/goose/wire"
 	"github.com/leelsey/goose/wire/anthropicmsg"
@@ -595,5 +596,28 @@ func TestGeminiIsSentASystemInstructionOfTextAlone(t *testing.T) {
 		`{"model":"m","input":[{"role":"developer","content":[{"type":"input_text","text":"be brief"},{"type":"input_file","file_data":"data:application/zip;base64,UEsDBA=="}]},{"role":"user","content":"hi"}]}`)
 	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*sent, "application/zip") || !strings.Contains(d, llm.DropFile) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s: the system instruction held more than text", rec.Code, d, *sent)
+	}
+}
+
+// An image of a type Gemini does not read is not sent there to be refused with
+// a 400 that ends the chain: the next link, which reads it, is asked instead.
+func TestAnImageGeminiCannotReadGoesToALinkThatCan(t *testing.T) {
+	gif := base64.StdEncoding.EncodeToString([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"))
+	gup, gsent := recorder(t, geminiAnswer)
+	cup, csent := recorder(t, claudeAnswer)
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+	c, err := goose.New(goose.WithProvider(gp), goose.WithProvider(cp), goose.WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "gemini"}, {Provider: "claude"}}},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/gif","data":"`+gif+`"}},{"type":"text","text":"what is it"}]}]}`)))
+	if rec.Code != http.StatusOK || *gsent != "" || !strings.Contains(*csent, `"media_type":"image/gif"`) {
+		t.Fatalf("status = %d, gemini sent %q, claude sent %s: the image went where it is refused", rec.Code, *gsent, *csent)
 	}
 }
