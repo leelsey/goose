@@ -1179,7 +1179,10 @@ were left alone.
   guessed high rather than low, and so is a write whose lifetime the backend
   did not say, which is charged at the dearer of the two write prices. Every
   row and the usage a client is handed carry the cost, and the summary at exit
-  says when its total is not the whole bill.
+  says when its total is not the whole bill: a call with no price, one priced
+  in another currency, one nobody measured, or one whose stream a failure
+  ended before the backend said what it had written, which is marked
+  `output_unknown`.
   `goose.WithPricing` and `usage.Prices` do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and

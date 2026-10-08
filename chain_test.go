@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -939,5 +940,30 @@ func TestAPostSendRefusalIsBookedTheSameWayStreamedOrNot(t *testing.T) {
 		if len(rows) != 1 || !rows[0].Sent || rows[0].Outcome != llm.OutcomeOK {
 			t.Fatalf("stream %v: row = %+v: a loss goose refused after the answer was served and billed reads as one, not as the backend's own failure", stream, rows[0])
 		}
+	}
+}
+
+// A stream a failure ended had not been told what the backend wrote, so what it
+// reported is marked as not the bill, and the backend's cost may be more.
+func TestAStreamCutShortIsNotTakenForTheWholeBill(t *testing.T) {
+	mem := usage.NewMemory()
+	p := &stub{id: "p", frames: []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "hel"}}, Usage: &llm.Usage{Prompt: 1000, Completion: 1, Reported: true}},
+		{Err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "connection reset"}},
+	}}
+	c, err := New(WithProvider(p), WithUsage(mem))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Stream(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range s.Frames() {
+	}
+	_ = s.Close()
+	rows := mem.Records()
+	if len(rows) != 1 || !slices.ContainsFunc(rows[0].Usage.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown }) {
+		t.Fatalf("rows = %+v: a stream a failure ended was booked as if what it reported were the bill", rows)
 	}
 }

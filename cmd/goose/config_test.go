@@ -1763,3 +1763,21 @@ func TestTheSummarySaysAnUnmeasuredCallIsLeftOut(t *testing.T) {
 		t.Errorf("summary:\n%s", got)
 	}
 }
+
+// A call whose stream a failure ended was priced from what it reported before
+// then, which is not what the backend charges.
+func TestTheSummarySaysACallCutShortIsNotWhole(t *testing.T) {
+	mem := usage.NewMemory()
+	cut := llm.Usage{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 1, Currency: "USD"}}.WithAnomaly(llm.Anomaly{Code: llm.AnomalyOutputUnknown})
+	_ = mem.Record(context.Background(), usage.Record{Provider: "p", Sent: true, Usage: cut})
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary(f, mem)
+	_ = f.Close()
+	got, _ := os.ReadFile(f.Name())
+	if !strings.Contains(string(got), "not the whole bill: some calls ended before what they used was known") {
+		t.Errorf("summary:\n%s", got)
+	}
+}

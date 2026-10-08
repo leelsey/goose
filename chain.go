@@ -364,7 +364,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			case s != nil:
 				// Read the same way a row that succeeded is read: what a
 				// backend did not count is uncounted, not nothing.
-				rec.Usage = c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+				rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), e)
 			case e.Sent:
 				rec.Usage = rec.Usage.Unmeasured()
 			}
@@ -461,7 +461,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			rec := base
 			rec.Sent, rec.Outcome = true, llm.OutcomeOK
 			rec.Started, rec.Elapsed = started, elapsed(started, c.now())
-			rec.Usage = c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), e)
 			done.Settle(rec.Usage)
 			rec.Diagnostics = done.Diagnostics()
 			if e != nil {
@@ -594,6 +594,20 @@ func blames(e *llm.Error, caps llm.Capabilities, asked bool) bool {
 // its own. A timeout is worth it only while the caller's own context is still
 // alive, which the callers check for themselves. A capability one backend lacks
 // is its own: what none of them has was refused while planning.
+// cutShort marks what a stream reported before a failure ended it, the caller
+// leaving among them: the backend had not said what it wrote by then, and may
+// write on, so the count is not the bill. A loss a policy refused ended an
+// answer the backend had finished.
+func cutShort(u llm.Usage, e *llm.Error) llm.Usage {
+	if e == nil || e.Kind == llm.KindLoss || !e.Sent || !u.Reported {
+		return u
+	}
+	return u.WithAnomaly(llm.Anomaly{
+		Code:   llm.AnomalyOutputUnknown,
+		Detail: "the stream ended on a failure before the backend said what it had written",
+	})
+}
+
 func fallbackWorthy(e *llm.Error) bool {
 	switch e.Kind {
 	case llm.KindInvalidRequest:
