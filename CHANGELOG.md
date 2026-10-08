@@ -21,7 +21,8 @@ were left alone.
   title a wire has no field for, or Bedrock takes only part of, is named, and
   what a Gemini part says of its file, such as the clip of a video to watch,
   goes back to Gemini with it; what one says of an image has no place in goose
-  and is named. An audio result from a tool server is a file rather than an
+  and is named, and an image Gemini drew while it thought travels whole on its
+  own wire rather than as one of the answer's. An audio result from a tool server is a file rather than an
   image. A file Google
   holds, in its Files API or in Cloud Storage, is a name only Google resolves:
   it travels whole on the Gemini wire, as a file another vendor holds does on

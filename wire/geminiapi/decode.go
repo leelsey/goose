@@ -358,6 +358,16 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			out = append(out, &llm.ToolResult{ID: id, Name: p.FunctionResponse.Name,
 				Content: []llm.Part{&llm.Text{Text: string(p.FunctionResponse.Response)}}})
+		case p.Thought && (p.InlineData != nil || p.FileData != nil):
+			// An image a model drew while it thought, as Gemini's image models
+			// do before the one they answer with, is not one of the answer's:
+			// no part goose holds can say so, so it travels whole on this wire.
+			out = append(out, &llm.Raw{Vendor: Name, Type: "part", JSON: item})
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
+				Severity: llm.SeverityInfo, Format: Name, Field: "thought",
+				Detail: "an image or a file drawn while the model thought is not the answer's own, so it is carried verbatim",
+			})
 		case p.InlineData != nil:
 			b, err := base64.StdEncoding.DecodeString(p.InlineData.Data)
 			if err != nil {
@@ -403,7 +413,7 @@ func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 }
 
 // mediaFields are what goose reads of a part holding an image or a file.
-var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "thought", "text"}
+var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "thought"}
 
 // besides is what a part holding an image or a file says of it beyond the
 // fields goose reads, such as the clip of a video it is to watch.

@@ -391,3 +391,32 @@ func TestWhatAGeminiAnswerSaysOfAFileReachesAGeminiClient(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
 }
+
+// An image a Gemini model drew while it thought is not one of its answer's:
+// it reaches a Gemini client, and Gemini again on replay, still marked so.
+func TestAnImageDrawnWhileThinkingStaysAThought(t *testing.T) {
+	thought := `{"inlineData":{"mimeType":"image/png","data":"AAAA"},"thought":true}`
+	up, sent := recorder(t, `{"candidates":[{"content":{"role":"model","parts":[`+thought+`,{"inlineData":{"mimeType":"image/png","data":"BBBB"}}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(`{"contents":[{"role":"user","parts":[{"text":"draw"}]}]}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"thought":true`) {
+		t.Fatalf("status = %d: %s: the drawing it thought with is not the answer's", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"draw"}]},{"role":"model","parts":[`+thought+`]},{"role":"user","parts":[{"text":"again"}]}]}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"thought":true`) {
+		t.Fatalf("status = %d, sent %s: a replayed thought went back as an answer", rec.Code, *sent)
+	}
+	captioned := `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"},"text":"a caption"}]}]}`
+	loose, _ := goose.New(goose.WithProvider(gp))
+	ls, _ := httpx.New(loose, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec = httptest.NewRecorder()
+	ls.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(captioned)))
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: the text beside an image went without a word", d)
+	}
+}
