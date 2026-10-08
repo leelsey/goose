@@ -93,9 +93,9 @@ func TestDiagnosticsABackendNamesWithoutEndAreBounded(t *testing.T) {
 // What a diagnostic names or says is held to so much, however long a client or
 // a backend made it, cut where a character begins.
 func TestADiagnosticsTextIsHeldToSoMuch(t *testing.T) {
-	long := Diagnostic{Code: DropExtraField, Field: strings.Repeat("é", 1<<20), Detail: strings.Repeat("x", 1<<20)}
+	long := Diagnostic{Code: DropExtraField, Field: strings.Repeat("é", 1<<20), Detail: strings.Repeat("x", 1<<20), Model: strings.Repeat("m", 1<<20)}
 	d := Diagnostics(nil).Add(long)
-	if len(d[0].Field) > maxText+len("…") || len(d[0].Detail) > maxText+len("…") || !utf8.ValidString(d[0].Field) {
+	if len(d[0].Field) > maxText+len("…") || len(d[0].Detail) > maxText+len("…") || len(d[0].Model) > maxText+len("…") || !utf8.ValidString(d[0].Field) {
 		t.Fatalf("held %d and %d bytes: the text was kept as long as it came", len(d[0].Field), len(d[0].Detail))
 	}
 	if !d.Holds(long) {

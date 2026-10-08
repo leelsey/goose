@@ -42,7 +42,7 @@ func (e *Error) Reason(redact bool) string {
 	if redact && e.Body != "" {
 		return string(e.Kind)
 	}
-	return clip(e.Message)
+	return Clip(e.Message)
 }
 
 // Detail is what the ledger is told beyond the reason, and is the upstream's

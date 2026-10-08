@@ -6,6 +6,7 @@ package roundtrip
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -137,5 +138,25 @@ func TestAStreamOfCandidatesWithoutEndIsHeldOnlySoFar(t *testing.T) {
 	diags, _ := geminiapi.New(geminiapi.Options{}).EncodeStream(context.Background(), s, wire.Options{Stream: true}, &wire.BufferWriter{})
 	if len(diags) > heldAtMost || !diags.Has(llm.DropUnknownBlock) {
 		t.Fatalf("held %d diagnostics: the backend grew them as far as it liked", len(diags))
+	}
+}
+
+// What a backend names its model and its tier is held to so much on the row
+// the call books and the header a client reads, however long it made them.
+func TestWhatABackendNamesIsBookedOnlySoLong(t *testing.T) {
+	long := strings.Repeat("x", 100000)
+	up, _ := recorder(t, `{"id":"c","object":"chat.completion","created":1,"model":"`+long+`","service_tier":"`+long+`","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openaichat.New(openaichat.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m","messages":[{"role":"user","content":"hi"}]}`)))
+	if n := len(rec.Header().Get(httpx.UsageHeader)); rec.Code != http.StatusOK || n > 2048 {
+		t.Fatalf("status = %d, usage header of %d bytes", rec.Code, n)
+	}
+	rows := mem.Records()
+	if len(rows) != 1 || len(rows[0].Usage.Tier) > 1024 || len(rows[0].Model) > 1024 {
+		t.Fatalf("rows = %d: the backend's names were booked whole", len(rows))
 	}
 }

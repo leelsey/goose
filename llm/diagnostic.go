@@ -163,14 +163,16 @@ func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 // or a backend chooses the names, and a row keeps them.
 const maxText = 512
 
-// clipped is d with what it names and says held to maxText, cut where a
-// character begins.
+// clipped is d with what it names and says, and the model a backend named,
+// held to maxText, cut where a character begins.
 func (d Diagnostic) clipped() Diagnostic {
-	d.Field, d.Detail = clip(d.Field), clip(d.Detail)
+	d.Field, d.Detail, d.Model = Clip(d.Field), Clip(d.Detail), Clip(d.Model)
 	return d
 }
 
-func clip(s string) string {
+// Clip is s held to so much as a ledger row or a log line keeps of words a
+// client or a backend chose, cut where a character begins.
+func Clip(s string) string {
 	if len(s) <= maxText {
 		return s
 	}

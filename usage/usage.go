@@ -172,9 +172,9 @@ func FromAttempt(a llm.Attempted, now time.Time, format string, stream bool) Rec
 		when = now
 	}
 	return Record{
-		Time: when, Route: a.Route, Provider: a.Provider, Model: a.Model,
-		Requested: a.Requested, Format: format, Stream: stream, Index: a.Index,
-		Sent: a.Sent, Outcome: a.Outcome, Elapsed: a.Elapsed, Usage: a.Usage,
+		Time: when, Route: a.Route, Provider: a.Provider, Model: llm.Clip(a.Model),
+		Requested: llm.Clip(a.Requested), Format: format, Stream: stream, Index: a.Index,
+		Sent: a.Sent, Outcome: a.Outcome, Elapsed: a.Elapsed, Usage: a.Usage.Clipped(),
 		Err: a.Err, Detail: a.Detail, Status: a.Status, Diags: a.Diagnostics,
 	}
 }

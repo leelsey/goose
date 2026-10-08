@@ -216,7 +216,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, codec wire.
 	w.Header().Set("Trailer", strings.Join([]string{UsageHeader, DiagnosticsHeader}, ", "))
 	w.Header().Set(ProviderHeader, meta.Provider)
 	if meta.Session != "" {
-		w.Header().Set(SessionHeader, meta.Session)
+		w.Header().Set(SessionHeader, llm.Clip(meta.Session))
 	}
 	// A failure after this point is written into the body rather than returned,
 	// so redaction has to reach it where the codec reads it.
@@ -224,7 +224,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, codec wire.
 
 	encDiags, encErr := codec.EncodeStream(r.Context(), stream, opts, rw)
 
-	if b, err := json.Marshal(stream.Usage()); err == nil {
+	if b, err := json.Marshal(stream.Usage().Clipped()); err == nil {
 		w.Header().Set(UsageHeader, string(b))
 	}
 	all := append(append(llm.Diagnostics{}, stream.Diagnostics()...), encDiags...)
@@ -237,20 +237,20 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, codec wire.
 	if encErr != nil {
 		e := llm.AsError(encErr)
 		s.log().Warn("stream failed after the headers were committed",
-			"provider", meta.Provider, "model", meta.Model,
-			"kind", string(e.Kind), "code", e.Code, "error", e.Reason(false))
+			"provider", meta.Provider, "model", llm.Clip(meta.Model),
+			"kind", string(e.Kind), "code", llm.Clip(e.Code), "error", e.Reason(false))
 	}
 }
 
 func (s *Server) decorate(w http.ResponseWriter, u llm.Usage, provider, session string, diags llm.Diagnostics) {
-	if b, err := json.Marshal(u); err == nil {
+	if b, err := json.Marshal(u.Clipped()); err == nil {
 		w.Header().Set(UsageHeader, string(b))
 	}
 	if provider != "" {
 		w.Header().Set(ProviderHeader, provider)
 	}
 	if session != "" {
-		w.Header().Set(SessionHeader, session)
+		w.Header().Set(SessionHeader, llm.Clip(session))
 	}
 	if codes := diags.Codes(); len(codes) > 0 {
 		w.Header().Set(DiagnosticsHeader, strings.Join(codes, ","))
@@ -270,7 +270,7 @@ func (s *Server) fail(w http.ResponseWriter, codec wire.Codec, opts wire.Options
 		}
 	}
 	if e.Usage != nil {
-		if b, err := json.Marshal(*e.Usage); err == nil {
+		if b, err := json.Marshal(e.Usage.Clipped()); err == nil {
 			w.Header().Set(UsageHeader, string(b))
 		}
 	}
@@ -311,7 +311,7 @@ func (s *Server) hide(e *llm.Error) *llm.Error {
 		return e
 	}
 	s.log().Debug("upstream failure", "provider", e.Provider, "status", e.Status,
-		"code", e.Code, "error", e.Reason(false), "body", e.Body)
+		"code", llm.Clip(e.Code), "error", e.Reason(false), "body", e.Body)
 	redacted := *e
 	redacted.Message, redacted.Code, redacted.Body = generic(e.Kind), "", ""
 	return &redacted

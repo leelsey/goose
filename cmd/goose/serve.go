@@ -111,7 +111,7 @@ func (a asking) said(err error) string {
 		return err.Error()
 	}
 	a.log.Debug("upstream failure", "provider", e.Provider, "status", e.Status,
-		"code", e.Code, "error", e.Reason(false), "body", e.Body)
+		"code", llm.Clip(e.Code), "error", e.Reason(false), "body", e.Body)
 	held := *e
 	held.Message = "details withheld"
 	return held.Error()

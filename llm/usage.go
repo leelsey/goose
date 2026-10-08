@@ -362,3 +362,10 @@ func mergeAnomalies(a, b []Anomaly) []Anomaly {
 	}
 	return a
 }
+
+// Clipped is u with the names a backend gave its tier and its speed held to
+// so much as a row or a header keeps.
+func (u Usage) Clipped() Usage {
+	u.Tier, u.Speed = Clip(u.Tier), Clip(u.Speed)
+	return u
+}

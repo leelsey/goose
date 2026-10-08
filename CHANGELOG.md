@@ -114,9 +114,10 @@ were left alone.
   answer naming blocks, deltas or events a new way each time no longer grows
   them, and what a summary keeps, by one for every one; what a diagnostic
   names or says, a refusal's words and the account of a failure a row and a
-  log line give, is held to 512 bytes, since a client or a backend chooses
-  some of the words, and what an attempt's policy refuses is held as the rest
-  are; the
+  log line give, and what a backend names its model, its tier, its speed and
+  its session on a row, a header or a log line, is held to 512 bytes, since a
+  client or a backend chooses them, and what an attempt's policy refuses is
+  held as the rest are; the
   signatures a streamed answer loses are counted on one diagnostic, and an
   Anthropic stream keeps nothing of a block once it has stopped. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
@@ -1214,6 +1215,8 @@ were left alone.
   manager dials and the clients it serves, so two embedders in one process no
   longer share it through `mcp.SetVersion`, which is kept for a manager that
   names none and for a client `mcp.Connect` dials on its own.
+- `llm.Clip` holds words a client or a backend chose to so much as a row or a
+  log line keeps, and `llm.Usage.Clipped` holds a usage's tier and speed so.
 - `llm.Diagnostics.Holds` says a list already holds a diagnostic, or one of
   its kind that stands for it once the list is full, and `llm.Attempt.Weigh`
   is a diagnostic as an attempt notes it.
