@@ -133,10 +133,12 @@ type Manager struct {
 
 	stop     chan struct{}
 	stopOnce sync.Once
-	// watching are the refreshes Watch runs, which Close waits out: one
-	// redialling a tool server would otherwise leave the child it started
-	// running past goose.
-	watching sync.WaitGroup
+	// refreshing are the refreshes Watch runs now, which Close waits out:
+	// one redialling a tool server would otherwise leave the child it
+	// started running past goose. One begins only while the manager is open,
+	// and what Watch is told of it is told once it has ended, so Close can be
+	// called from there.
+	refreshing sync.WaitGroup
 
 	subs      subscribers
 	streams   map[*subscriber]struct{}
@@ -160,9 +162,7 @@ func (m *Manager) Watch(ctx context.Context, every time.Duration, log func(error
 	if every <= 0 {
 		every = DefaultRefresh
 	}
-	m.watching.Add(1)
 	go func() {
-		defer m.watching.Done()
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
@@ -172,6 +172,9 @@ func (m *Manager) Watch(ctx context.Context, every time.Duration, log func(error
 			case <-m.stop:
 				return
 			case <-ticker.C:
+				if !m.beginRefresh() {
+					return
+				}
 				within, cancel := context.WithTimeout(ctx, every)
 				go func() {
 					select {
@@ -182,6 +185,7 @@ func (m *Manager) Watch(ctx context.Context, every time.Duration, log func(error
 				}()
 				err := m.Refresh(within)
 				cancel()
+				m.refreshing.Done()
 				if err != nil && log != nil {
 					log(err)
 				}
@@ -410,9 +414,25 @@ func (m *Manager) Servers() []ServerStatus {
 	return out
 }
 
+// beginRefresh counts a refresh Close will wait out, where the manager is
+// still open to run one.
+func (m *Manager) beginRefresh() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	select {
+	case <-m.stop:
+		return false
+	default:
+	}
+	m.refreshing.Add(1)
+	return true
+}
+
 func (m *Manager) Close() error {
+	m.mu.Lock()
 	m.stopOnce.Do(func() { close(m.stop) })
-	m.watching.Wait()
+	m.mu.Unlock()
+	m.refreshing.Wait()
 	m.mu.Lock()
 	sources := m.sources
 	m.sources = nil

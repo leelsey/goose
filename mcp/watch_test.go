@@ -5,6 +5,8 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -12,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/leelsey/goose/llm"
 )
 
 // A tool server the refresh is starting again when the manager closes is not
@@ -58,4 +62,48 @@ done`
 			t.Fatalf("server %d outlived the manager that started it", started)
 		}
 	}
+}
+
+// Watching and closing may meet in any order, and closing from what a watch
+// is told of a failed refresh returns.
+func TestWatchingAndClosingMeetInAnyOrder(t *testing.T) {
+	for range 50 {
+		m := NewManager()
+		done := make(chan struct{})
+		go func() { m.Watch(context.Background(), time.Millisecond, nil); close(done) }()
+		_ = m.Close()
+		m.Watch(context.Background(), time.Millisecond, nil)
+		<-done
+	}
+	closed := make(chan struct{})
+	m := NewManager()
+	m.sources = append(m.sources, failing{})
+	m.Watch(context.Background(), 10*time.Millisecond, func(error) {
+		_ = m.Close()
+		select {
+		case <-closed:
+		default:
+			close(closed)
+		}
+	})
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing from a watch's report of a failed refresh never returned")
+	}
+}
+
+// failing is a tool server whose every listing fails.
+type failing struct{}
+
+func (failing) Name() string                              { return "failing" }
+func (failing) Info() ServerInfo                          { return ServerInfo{} }
+func (failing) Cached() []llm.Tool                        { return nil }
+func (failing) Raw(string) json.RawMessage                { return nil }
+func (failing) Refused() []string                         { return nil }
+func (failing) Truncated() bool                           { return false }
+func (failing) Close() error                              { return nil }
+func (failing) Tools(context.Context) ([]llm.Tool, error) { return nil, errors.New("gone") }
+func (failing) Call(context.Context, string, json.RawMessage) (*Result, error) {
+	return nil, errors.New("gone")
 }
