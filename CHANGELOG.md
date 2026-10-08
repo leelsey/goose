@@ -13,7 +13,8 @@ were left alone.
   block no other vendor's backend could take, and a PDF, a recording or a video
   a Gemini client sent inline read as an image of that type. A file is now one
   of the parts: it crosses to another vendor's wire as that wire's document or
-  file, and goes only to a backend that reads its type. One that reads none
+  file, and goes only to a backend that reads its type, a document's own cache
+  breakpoint spending the backend's budget as a turn's does. One that reads none
   of it is passed over before anything is sent, so the next link answers; one
   that reads its type but not the form it came in, an address where it takes
   only bytes, is sent the request without it and the loss named, unless the

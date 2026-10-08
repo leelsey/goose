@@ -722,11 +722,37 @@ func trimCacheHints(req *llm.Request, budget int) int {
 		*h = nil
 		dropped++
 	}
+	// A document keeps its own breakpoint where the backend writes it back,
+	// and each spends the budget as a turn's does, where it stands.
+	documents := func(parts []llm.Part) {
+		for _, p := range parts {
+			files := []llm.Part{p}
+			if tr, ok := p.(*llm.ToolResult); ok {
+				files = tr.Content
+			}
+			for _, q := range files {
+				f, ok := q.(*llm.File)
+				if !ok {
+					continue
+				}
+				if _, marked := f.Extra["cache_control"]; !marked {
+					continue
+				}
+				if left > 0 {
+					left--
+					continue
+				}
+				delete(f.Extra, "cache_control")
+				dropped++
+			}
+		}
+	}
 	for i := range req.Tools {
 		take(&req.Tools[i].Cache)
 	}
 	take(&req.SystemCache)
 	for i := range req.Messages {
+		documents(req.Messages[i].Content)
 		take(&req.Messages[i].Cache)
 	}
 	return dropped
