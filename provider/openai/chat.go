@@ -41,7 +41,10 @@ func (p *Provider) chatBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostic
 	sentParallel := false
 	msgs, d := chatMessages(req, p.ID(), p.Capabilities().Takes(openaichat.Name))
 	diags = append(diags, d...)
-	if len(msgs) == 0 {
+	// A conversation of which only the system prompt survived is not one to
+	// send: the answer would be to the prompt alone.
+	system, convo := req.SystemAndMessages()
+	if len(msgs) == 0 || len(convo) > 0 && len(system) > 0 && len(msgs) == 1 {
 		return nil, diags, llm.Errorf(llm.KindUnsupported, "no messages survived translation")
 	}
 	body["messages"] = msgs

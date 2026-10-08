@@ -32,7 +32,9 @@ func (p *Provider) responsesBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagn
 	}
 	input, d := responsesInput(msgs, p.ID(), p.Capabilities().Takes(openairesp.Name))
 	diags = append(diags, d...)
-	if len(input) == 0 && body["instructions"] == nil {
+	// A conversation of which only the instructions survived is not one to
+	// send: the answer would be to them alone.
+	if len(input) == 0 && (body["instructions"] == nil || len(msgs) > 0) {
 		return nil, diags, llm.Errorf(llm.KindUnsupported, "no input survived translation")
 	}
 	body["input"] = input

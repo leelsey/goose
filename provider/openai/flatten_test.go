@@ -430,3 +430,22 @@ func TestTurnsJoinedToOneCostWhatTheirWordsDo(t *testing.T) {
 		t.Fatalf("took %v against %v: each turn copied every word joined before it", joined, apart)
 	}
 }
+
+// A conversation of which only the instructions survive is not sent: the
+// answer would be to the instructions alone. Instructions with no
+// conversation behind them are.
+func TestOnlyTheInstructionsLeftAreNotSent(t *testing.T) {
+	p, err := New(Options{ID: "r", BaseURL: "https://example.invalid", APIKey: "k", Dialect: OpenAIDialect()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	system := llm.Message{Role: llm.RoleSystem, Content: []llm.Part{&llm.Text{Text: "be brief"}}}
+	lost := llm.Message{Role: llm.RoleUser, Content: []llm.Part{&llm.Raw{Vendor: "anthropic", Type: "x", JSON: []byte(`{"type":"x"}`)}}}
+	_, _, err = p.responsesBody(&llm.Attempt{Request: &llm.Request{Model: "m", Messages: []llm.Message{system, lost}}}, false)
+	if e := llm.AsError(err); e == nil || e.Kind != llm.KindUnsupported || e.Sent {
+		t.Fatalf("err = %v: the instructions were sent as if they were the conversation", err)
+	}
+	if _, _, err := p.responsesBody(&llm.Attempt{Request: &llm.Request{Model: "m", Messages: []llm.Message{system}}}, false); err != nil {
+		t.Fatalf("err = %v: instructions asked of alone were refused", err)
+	}
+}

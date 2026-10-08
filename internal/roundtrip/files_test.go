@@ -829,18 +829,21 @@ func TestARequestOneLinkCanSendNothingOfGoesToTheNext(t *testing.T) {
 		}},
 		"ollama": {ollamaAnswer, func(url string) (llm.Provider, error) { return ollama.New(ollama.Options{ID: "first", BaseURL: url}) }},
 	} {
-		fup, fsent := recorder(t, first.answer)
-		cup, csent := recorder(t, claudeAnswer)
-		fp, _ := first.build(fup.URL)
-		cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
-		c, _ := goose.New(goose.WithProvider(fp), goose.WithProvider(cp), goose.WithRoutes(
-			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "claude"}}}))
-		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
-		rec := httptest.NewRecorder()
-		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
-			`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}`)))
-		if rec.Code != http.StatusOK || *fsent != "" || !strings.Contains(*csent, "file_1") {
-			t.Fatalf("%s: status = %d %s, first sent %q: the link that read the file was never asked", name, rec.Code, rec.Body, *fsent)
+		// A system prompt is no conversation of its own to answer.
+		for _, system := range []string{"", `"system":"be brief",`} {
+			fup, fsent := recorder(t, first.answer)
+			cup, csent := recorder(t, claudeAnswer)
+			fp, _ := first.build(fup.URL)
+			cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+			c, _ := goose.New(goose.WithProvider(fp), goose.WithProvider(cp), goose.WithRoutes(
+				route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "claude"}}}))
+			s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+				`{"model":"m","max_tokens":16,`+system+`"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}`)))
+			if rec.Code != http.StatusOK || *fsent != "" || !strings.Contains(*csent, "file_1") {
+				t.Fatalf("%s %s: status = %d %s, first sent %q: the link that read the file was never asked", name, system, rec.Code, rec.Body, *fsent)
+			}
 		}
 	}
 

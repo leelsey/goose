@@ -113,9 +113,10 @@ were left alone.
 - A request that left a link nothing to send, as one holding only a file
   another vendor's backend keeps does, ended the chain there as malformed,
   though a later link could have carried it, and a chat completions or Ollama
-  link was sent the turn it had emptied as one saying nothing. Such a turn is
-  now dropped and named, that link passed over, and the request refused as
-  unsupported only where no link can carry it. So is a Gemini link sent a
+  link was sent the turn it had emptied as one saying nothing, or the system
+  prompt alone where every turn was dropped. Such a turn is now dropped and
+  named, that link passed over, and the request refused as unsupported only
+  where no link can carry it. So is a Gemini link sent a
   tool's result whose call another backend holds, as a client continuing a
   stored response sends.
 - An agent CLI run that ended without saying why was refused when asked for
