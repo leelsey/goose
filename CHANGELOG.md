@@ -57,7 +57,9 @@ were left alone.
   to a few of the functions was sent free to call any. Such a tool now goes
   to Gemini beside the functions and is named elsewhere, the schema travels
   as the function's, and the narrowing, which a call can say only of one
-  function, is named.
+  function, is named where it leaves out a function the request declares, as
+  is what a function or the tool settings say beyond what goose reads of them.
+  A schema written as null goes to every backend as the empty one it takes.
 - A field a backend wrote beside a chunk that goose does not model was named
   only where it came before the answer was handed over: on a later chunk of an
   OpenAI, Gemini or Ollama stream it reached neither the diagnostics nor the

@@ -165,7 +165,7 @@ func (r *respeller) object(depth int, names bool, kindOf func(name string) strin
 		}
 		if names && name != "" {
 			if n := jsonName(name); n != name {
-				quoted, _ := json.Marshal(n)
+				quoted, _ := plainJSON(n)
 				r.out = append(r.out[:at], quoted...)
 				name, r.changed = n, true
 			}

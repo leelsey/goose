@@ -191,6 +191,9 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		}
 	}
 
+	// What a function or the tool settings say beyond what goose reads of
+	// them has no place in a request, and is named.
+	unread := map[string]json.RawMessage{}
 	if raw, ok := top["tools"]; ok && string(raw) != "null" {
 		var tools []struct {
 			FunctionDeclarations []struct {
@@ -214,20 +217,34 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 				if len(schema) == 0 || string(schema) == "null" {
 					schema = fd.ParametersJSONSchema
 				}
+				if string(schema) == "null" {
+					schema = nil
+				}
 				req.Tools = append(req.Tools, llm.Tool{Name: fd.Name, Description: fd.Description, Schema: schema})
+			}
+			if i >= len(entries) {
+				continue
 			}
 			// A tool of another kind, such as Google's search, travels as
 			// written to a Gemini backend and is named anywhere else. Empty,
 			// as a search asking nothing more is, it is still a tool.
-			if i < len(entries) {
-				rest := map[string]json.RawMessage{}
-				for k, v := range entries[i] {
-					if !strings.EqualFold(k, "functionDeclarations") {
-						rest[k] = v
+			rest := map[string]json.RawMessage{}
+			for k, v := range entries[i] {
+				if !strings.EqualFold(k, "functionDeclarations") {
+					rest[k] = v
+					continue
+				}
+				var decls []map[string]json.RawMessage
+				_ = json.Unmarshal(v, &decls)
+				for _, decl := range decls {
+					for f, v := range wirecore.CarriedFolded(decl, "name", "description", "parameters", "parametersJsonSchema") {
+						unread["functionDeclarations."+f] = v
 					}
 				}
-				if len(rest) > 0 {
-					carried = append(carried, mustJSON(rest))
+			}
+			if len(rest) > 0 {
+				if b, err := plainJSON(rest); err == nil {
+					carried = append(carried, b)
 				}
 			}
 		}
@@ -235,7 +252,7 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			if req.Extra == nil {
 				req.Extra, req.ExtraFrom = map[string]json.RawMessage{}, Name
 			}
-			req.Extra["tools"] = mustJSON(carried)
+			req.Extra["tools"], _ = plainJSON(carried)
 		}
 	}
 
@@ -250,25 +267,48 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		if err := json.Unmarshal(tc, &cfg); err != nil {
 			return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "toolConfig: %v", err)
 		}
-		switch cfg.FunctionCallingConfig.Mode {
+		var settings map[string]json.RawMessage
+		_ = json.Unmarshal(tc, &settings)
+		for f, v := range wirecore.CarriedFolded(settings, "functionCallingConfig") {
+			unread["toolConfig."+f] = v
+		}
+		for k, v := range settings {
+			if strings.EqualFold(k, "functionCallingConfig") {
+				var calling map[string]json.RawMessage
+				_ = json.Unmarshal(v, &calling)
+				for f, v := range wirecore.CarriedFolded(calling, "mode", "allowedFunctionNames") {
+					unread["toolConfig.functionCallingConfig."+f] = v
+				}
+			}
+		}
+		switch mode := cfg.FunctionCallingConfig.Mode; mode {
 		case "AUTO", "":
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolAuto}
 		case "NONE":
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolNone}
 		case "ANY":
 			ch := &llm.ToolChoice{Mode: llm.ToolRequired}
-			switch n := cfg.FunctionCallingConfig.AllowedFunctionNames; {
-			case len(n) == 1:
-				ch.Mode, ch.Name = llm.ToolSpecific, n[0]
-			case len(n) > 1:
-				diags = append(diags, llm.Diagnostic{
-					Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
-					Severity: llm.SeverityLoss, Format: Name, Field: "toolConfig.functionCallingConfig.allowedFunctionNames",
-					Detail: "a call can be asked of one named function or of any, so the few it was narrowed to did not travel",
-				})
+			allowed := slices.Compact(slices.Sorted(slices.Values(cfg.FunctionCallingConfig.AllowedFunctionNames)))
+			switch {
+			case len(allowed) == 1:
+				ch.Mode, ch.Name = llm.ToolSpecific, allowed[0]
+			case len(allowed) > 1 && !slices.ContainsFunc(req.Tools, func(t llm.Tool) bool { return !slices.Contains(allowed, t.Name) }):
+				// Every function the request declares may be called, which
+				// is what any call may do.
+			case len(allowed) > 1:
+				unread["toolConfig.functionCallingConfig.allowedFunctionNames"] = nil
 			}
 			req.ToolChoice = ch
+		default:
+			unread["toolConfig.functionCallingConfig.mode"] = json.RawMessage(strconv.Quote(mode))
 		}
+	}
+	if len(unread) > 0 {
+		diags = append(diags, llm.Diagnostic{
+			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+			Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(unread),
+			Detail: "what a function or the tool settings say beyond the functions, their schemas and a call asked of one or of any has no place in a request, so it did not travel",
+		})
 	}
 
 	for k, v := range top {
@@ -599,11 +639,18 @@ func wrappedRequest(body []byte) ([]byte, bool) {
 		return nil, false
 	}
 	delete(wrapped.Request, "model")
+	b, err := plainJSON(wrapped.Request)
+	return b, err == nil
+}
+
+// plainJSON is v as JSON written as it was given: escaped for HTML, a text of
+// angle brackets would grow six times over.
+func plainJSON(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if enc.Encode(wrapped.Request) != nil {
-		return nil, false
+	if err := enc.Encode(v); err != nil {
+		return nil, err
 	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), true
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }

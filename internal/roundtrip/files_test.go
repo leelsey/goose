@@ -634,7 +634,7 @@ func TestAnImageGeminiCannotReadGoesToALinkThatCan(t *testing.T) {
 func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],` +
 		`"tools":[{"googleSearch":{}},{"functionDeclarations":[{"name":"f","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}},{"name":"g"}]}],` +
-		`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f","g"]}}}`
+		`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f","h"]}}}`
 	up, sent := recorder(t, geminiAnswer)
 	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
 	rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body)
@@ -650,6 +650,24 @@ func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*csent, "googleSearch") ||
 		!strings.Contains(*csent, `"properties":{"a"`) || !strings.Contains(d, llm.DropExtraField) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s", rec.Code, d, *csent)
+	}
+
+	// A call narrowed to every function the request declares is narrowed to
+	// nothing, and what the settings say beyond what goose reads is named.
+	functions := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f"},{"name":"g"}]}],`
+	for _, c := range []struct {
+		body  string
+		named bool
+	}{
+		{functions + `"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["g","f"]}}}`, false},
+		{functions + `"toolConfig":{"functionCallingConfig":{"mode":"VALIDATED"}}}`, true},
+		{functions + `"toolConfig":{"retrievalConfig":{"languageCode":"en"}}}`, true},
+		{`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f","behavior":"NON_BLOCKING"}]}]}`, true},
+	} {
+		rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", c.body)
+		if named := strings.Contains(rec.Header().Get(httpx.DiagnosticsHeader), llm.DropExtraField); rec.Code != http.StatusOK || named != c.named {
+			t.Fatalf("%s: status = %d, diagnostics %q", c.body, rec.Code, rec.Header().Get(httpx.DiagnosticsHeader))
+		}
 	}
 }
 

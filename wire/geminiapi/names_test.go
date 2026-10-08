@@ -142,3 +142,23 @@ func TestABodyOfAngleBracketsIsNotGrown(t *testing.T) {
 		t.Fatalf("unwrapped %d bytes into %d (ok = %v)", len(counted), len(out), ok)
 	}
 }
+
+// Names and tools carried as written are not escaped for HTML on the way: a
+// body of many short names of angle brackets does not grow six times over.
+func TestRespeltNamesAndCarriedToolsAreNotEscaped(t *testing.T) {
+	var keys strings.Builder
+	keys.WriteString(`{"contents":[{"parts":[{"text":"hi"}]}],"generationConfig":{`)
+	for i := range 2000 {
+		fmt.Fprintf(&keys, `"a_%d%s":0,`, i, strings.Repeat("<", 100))
+	}
+	keys.WriteString(`"top_k":1}}`)
+	body := []byte(keys.String())
+	if out, _ := jsonNames(body); len(out) > len(body) {
+		t.Fatalf("respelt %d bytes into %d", len(body), len(out))
+	}
+	r, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(
+		`{"contents":[{"parts":[{"text":"hi"}]}],"tools":[{"googleSearch":{"q":"` + strings.Repeat("<", 1000) + `"}}]}`)})
+	if err != nil || strings.Contains(string(r.Extra["tools"]), `\u003c`) {
+		t.Fatalf("carried %s (%v)", r.Extra["tools"], err)
+	}
+}
