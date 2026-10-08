@@ -164,10 +164,9 @@ func (a *Attempt) BookExtra(rec Attempted) {
 	a.Book(rec)
 }
 
-func (a *Attempt) Note(d Diagnostic) {
-	if a == nil {
-		return
-	}
+// Weigh is d as the attempt notes it: named for its backend, model and wire
+// where d does not say, and weighed by its policy.
+func (a *Attempt) Weigh(d Diagnostic) Diagnostic {
 	if d.Provider == "" {
 		d.Provider = a.Provider
 	}
@@ -177,7 +176,14 @@ func (a *Attempt) Note(d Diagnostic) {
 	if d.Format == "" {
 		d.Format = a.Format
 	}
-	d = a.Policy.Apply(d)
+	return a.Policy.Apply(d)
+}
+
+func (a *Attempt) Note(d Diagnostic) {
+	if a == nil {
+		return
+	}
+	d = a.Weigh(d)
 	if d.Severity == SeverityFatal {
 		a.refused = a.refused.Add(d)
 	}

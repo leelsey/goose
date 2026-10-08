@@ -522,26 +522,14 @@ func answered(resp *llm.Response, pend *pending, noted int) {
 	}
 	// The attempt holds a note once however often it was made, or, holding
 	// many, one of its kind for it, so every copy the answer has of one it
-	// holds is the attempt's.
-	held := make(llm.Diagnostics, 0, len(*pend.diags))
-	for _, d := range *pend.diags {
-		held = append(held, unweighed(d))
-	}
+	// holds, read as the attempt noted it, is the attempt's.
 	kept := resp.Diagnostics[:0:0]
 	for _, d := range resp.Diagnostics {
-		if !held.Holds(unweighed(d)) {
+		if !pend.diags.Holds(pend.attempt.Weigh(d)) {
 			kept = append(kept, d)
 		}
 	}
 	resp.Diagnostics = kept
-}
-
-// unweighed is what a note says, leaving out what an attempt fills in when it
-// is noted, whose it was and what the policy makes of it, so the attempt's
-// copy and the answer's read as the one note.
-func unweighed(d llm.Diagnostic) llm.Diagnostic {
-	d.Severity, d.Provider, d.Model, d.Format = 0, "", "", ""
-	return d
 }
 
 // ended gives the breaker its verdict on a stream once the stream is over,

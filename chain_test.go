@@ -1217,3 +1217,38 @@ func TestAnUnstreamedAnswerWholeBesideAFailureIsTheBillWhenStreamed(t *testing.T
 		t.Fatalf("rows = %+v: an answer that ran to its end was marked short", rows)
 	}
 }
+
+// remarking notes what its build lost, as echoing does, and says something of
+// its answer that it noted nowhere.
+type remarking struct {
+	echoing
+	own llm.Diagnostic
+}
+
+func (a *remarking) Complete(ctx context.Context, at *llm.Attempt) (*llm.Response, error) {
+	resp, err := a.echoing.Complete(ctx, at)
+	if resp != nil {
+		resp.Diagnostics = append(resp.Diagnostics, a.own)
+	}
+	return resp, err
+}
+
+// An answer's own diagnostic is not taken for a note of the request's, however
+// many the request was noted with: one of another wire is of another kind.
+func TestAnAnswersOwnDiagnosticOutlastsTheRequestsNotes(t *testing.T) {
+	own := llm.Diagnostic{Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode, Severity: llm.SeverityInfo, Format: "anthropic", Field: "server_tool_use"}
+	p := &remarking{echoing: echoing{capped: capped{id: "p", caps: full()}, lost: []llm.Diagnostic{{Code: llm.DropImage, Class: llm.ClassContent, Stage: llm.StageRequest, Severity: llm.SeverityLoss}}}, own: own}
+	var noted llm.Diagnostics
+	for i := range 300 {
+		noted = append(noted, llm.Diagnostic{Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode, Severity: llm.SeverityInfo, Format: "openai", Field: strconv.Itoa(i)})
+	}
+	c, _ := New(WithProvider(p))
+	resp, err := c.Chat(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}},
+		WithDiagnostics(noted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(resp.Diagnostics, func(d llm.Diagnostic) bool { return d.Field == "server_tool_use" }) {
+		t.Fatalf("diagnostics = %d: the answer's own was taken for one of the request's", len(resp.Diagnostics))
+	}
+}
