@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,6 +198,72 @@ url = "`+slow.URL+`"
 	}
 }
 
+// A stop that arrives while a reload is still connecting its tool servers is
+// not kept waiting on them.
+func TestAStopDuringAReloadIsNotKeptWaiting(t *testing.T) {
+	needsSignal(t)
+	remote := mcp.NewManager()
+	if err := remote.Serve("slow", mcp.Tool{Definition: llm.Tool{Name: "noop"}, Call: func(context.Context, json.RawMessage) (*mcp.Result, error) {
+		return &mcp.Result{}, nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var hanging atomic.Bool
+	reached, gate := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hanging.Load() {
+			once.Do(func() { close(reached) })
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		remote.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() { close(gate) })
+	t.Cleanup(func() { remote.Close() })
+
+	port := freePort(t)
+	path := writeConfig(t, `
+formats = ["openai"]
+[server]
+host = "127.0.0.1"
+port = `+strconv.Itoa(port)+`
+[[provider]]
+id = "local"
+kind = "ollama"
+base_url = "`+ollamaNamed(t, "x")+`"
+[[mcp]]
+name = "slow"
+url = "`+slow.URL+`"
+timeout = "60s"
+`)
+	dir := t.TempDir()
+	out, _ := os.Create(filepath.Join(dir, "out"))
+	errf, _ := os.Create(filepath.Join(dir, "err"))
+	defer out.Close()
+	defer errf.Close()
+	done := make(chan error, 1)
+	go func() { done <- run([]string{"-c", path}, out, errf) }()
+	waitFor(t, "http://127.0.0.1:"+strconv.Itoa(port)+"/health")
+
+	hanging.Store(true)
+	raiseHup(t)
+	<-reached
+	raiseTerm(t)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("goose waited on a reload's tool servers before it would stop")
+	}
+}
+
 // A call the replaced configuration took on is answered by it, and only then
 // is it closed.
 func TestAReplacedConfigurationFinishesWhatItStarted(t *testing.T) {
@@ -221,7 +288,7 @@ base_url = "`+base+`"
 		if err != nil {
 			t.Fatal(err)
 		}
-		g, err := assemble(cfg, flags{}, discard(), nil, nil)
+		g, err := assemble(context.Background(), cfg, flags{}, discard(), nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +396,7 @@ base_url = "`+ollamaNamed(t, "x")+`"
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := assemble(cfg, flags{}, discard(), nil, nil)
+	g, err := assemble(context.Background(), cfg, flags{}, discard(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

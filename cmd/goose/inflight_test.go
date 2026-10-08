@@ -108,7 +108,7 @@ base_url = '`+script+`'
 		t.Fatal(err)
 	}
 	mem := usage.NewMemory()
-	g, err := assemble(cfg, flags{}, discard(), []usage.Sink{mem}, nil)
+	g, err := assemble(context.Background(), cfg, flags{}, discard(), []usage.Sink{mem}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

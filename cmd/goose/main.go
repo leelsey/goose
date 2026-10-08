@@ -153,7 +153,7 @@ func run(args []string, stdout, stderr *os.File) error {
 		signal.Notify(hup, syscall.SIGHUP)
 		defer signal.Stop(hup)
 	}
-	gen, err := assemble(cfg, f, logger, sinks, metrics)
+	gen, err := assemble(context.Background(), cfg, f, logger, sinks, metrics)
 	if err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ serving:
 		case <-ctx.Done():
 			break serving
 		case <-hup:
-			next, err := reload(f, running, logger, sinks, metrics, cur)
+			next, err := reload(ctx, f, running, logger, sinks, metrics, cur)
 			if err != nil {
 				logger.Warn("the configuration was not reloaded, and the one already running still serves", "error", err.Error())
 				continue

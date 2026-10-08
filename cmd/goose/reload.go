@@ -39,10 +39,12 @@ type generation struct {
 	calls  *inflight
 }
 
-func assemble(cfg *Config, f flags, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics) (*generation, error) {
+// assemble builds what cfg describes. ctx bounds connecting its tool servers
+// and nothing after: what it connects lives as long as the build.
+func assemble(ctx context.Context, cfg *Config, f flags, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics) (*generation, error) {
 	g := &generation{calls: &inflight{}}
 	if !f.check {
-		tools, err := connectTools(context.Background(), cfg)
+		tools, err := connectTools(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -160,7 +162,9 @@ func (c *current) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // reload reads the configuration again and, where it builds, serves it in place
 // of the one running. What the listener itself was started with, and the
 // ledger and the metrics that outlive every build, take a restart to change.
-func reload(f flags, running *Config, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics, cur *current) (*Config, error) {
+// ctx ends with the process, and a reload still connecting its tool servers
+// then gives up rather than keep a stop waiting.
+func reload(ctx context.Context, f flags, running *Config, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics, cur *current) (*Config, error) {
 	cfg, origin, err := load(f.config)
 	if err != nil {
 		return nil, err
@@ -191,7 +195,7 @@ func reload(f flags, running *Config, logger *slog.Logger, sinks []usage.Sink, m
 	if servesTools(cfg) && !cfg.Server.guarded() && !httpx.Loopback(cfg.Server.Host) {
 		return nil, fmt.Errorf("refusing to serve tool servers on %s without an API key", addr)
 	}
-	g, err := assemble(cfg, f, logger, sinks, metrics)
+	g, err := assemble(ctx, cfg, f, logger, sinks, metrics)
 	if err != nil {
 		return nil, err
 	}
