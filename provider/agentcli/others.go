@@ -270,7 +270,7 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		// Framed as Anthropic's, each turn says it began, so one that failed
 		// before it wrote anything is not taken for the run having ended, and
 		// one that ends without saying why is given a stop as the first was.
-		st.finished, st.framed = false, true
+		st.finished, st.framed, st.lastWasTool = false, true, false
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session, Opens: true}}, nil
 
 	case "content_block_start":

@@ -762,6 +762,19 @@ func TestAnAnthropicShapedCopilotTurnHandsOverItsCall(t *testing.T) {
 	}
 }
 
+// A turn's stop, where it does not say one, is made up from what it produced,
+// not from a call an earlier turn made.
+func TestAnAnthropicShapedCopilotTurnStopsOnWhatItMade(t *testing.T) {
+	p := provider(t, Copilot, "fake-copilot-anthropic-tool-then-thought.sh", nil)
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stop := resp.Choices[0].Stop; stop != llm.StopEnd {
+		t.Fatalf("stop = %q: a turn that only thought took the stop of the call before it", stop)
+	}
+}
+
 // Each turn of an Anthropic-framed run that does not say why it stopped is
 // taken to have ended as the run's last does, an empty one among them.
 func TestEveryAnthropicShapedCopilotTurnEnds(t *testing.T) {
