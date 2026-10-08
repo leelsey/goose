@@ -77,7 +77,9 @@ were left alone.
 - A stop that arrived while the tool servers were still connecting, at start
   or, for the proxy, during a reload, killed goose with the servers it had
   started still running, or was not acted on until they had connected. It now
-  ends the start, or the reload, and closes what had connected.
+  ends the start, or the reload, and closes what had connected. A tool server
+  the background refresh was starting again as goose stopped is stopped with
+  it too, where it was left running.
 - A backend that refused the connection was booked as a call sent and not
   measured, as if it might have billed something nobody counted. A request is
   now booked as sent only once it was written to the backend, on the routed

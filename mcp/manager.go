@@ -133,6 +133,10 @@ type Manager struct {
 
 	stop     chan struct{}
 	stopOnce sync.Once
+	// watching are the refreshes Watch runs, which Close waits out: one
+	// redialling a tool server would otherwise leave the child it started
+	// running past goose.
+	watching sync.WaitGroup
 
 	subs      subscribers
 	streams   map[*subscriber]struct{}
@@ -156,7 +160,9 @@ func (m *Manager) Watch(ctx context.Context, every time.Duration, log func(error
 	if every <= 0 {
 		every = DefaultRefresh
 	}
+	m.watching.Add(1)
 	go func() {
+		defer m.watching.Done()
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
 		for {
@@ -167,6 +173,13 @@ func (m *Manager) Watch(ctx context.Context, every time.Duration, log func(error
 				return
 			case <-ticker.C:
 				within, cancel := context.WithTimeout(ctx, every)
+				go func() {
+					select {
+					case <-m.stop:
+						cancel()
+					case <-within.Done():
+					}
+				}()
 				err := m.Refresh(within)
 				cancel()
 				if err != nil && log != nil {
@@ -399,6 +412,7 @@ func (m *Manager) Servers() []ServerStatus {
 
 func (m *Manager) Close() error {
 	m.stopOnce.Do(func() { close(m.stop) })
+	m.watching.Wait()
 	m.mu.Lock()
 	sources := m.sources
 	m.sources = nil
