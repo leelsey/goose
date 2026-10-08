@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -547,5 +548,24 @@ func TestSignaturesWithNothingToCloseFoldInTimeTheyTake(t *testing.T) {
 	}
 	if first, _ := resp.Choices[0].Message.Content[0].(*llm.Thinking); first == nil || first.Text != "thought" || first.Signature != "s" {
 		t.Fatalf("first part = %+v: the thinking was not closed by the signature after it", resp.Choices[0].Message.Content[0])
+	}
+}
+
+// What a stream's frames say beside their parts, and the blocks it carries as
+// written, are held to so much however many frames there are.
+func TestWhatAFoldHoldsIsBoundedHoweverManyFramesSayIt(t *testing.T) {
+	f := NewFolder(FoldOptions{MaxBufferBytes: 1 << 10})
+	for i := range 20000 {
+		f.Add(&llm.Frame{
+			Delta:       []llm.Part{&llm.Raw{Vendor: "codex", Type: "x", JSON: []byte(`{"type":"x"}`)}},
+			Diagnostics: llm.Diagnostics{{Code: llm.DropUnknownBlock, Class: llm.ClassContent, Field: strconv.Itoa(i)}},
+		})
+	}
+	resp := f.Response(llm.StreamMeta{}, llm.Usage{})
+	if n := len(resp.Diagnostics); n > 512 {
+		t.Fatalf("held %d diagnostics: every frame's note was kept", n)
+	}
+	if n := len(resp.Choices[0].Message.Content); n > 100 {
+		t.Fatalf("held %d blocks carried as written past the buffer", n)
 	}
 }

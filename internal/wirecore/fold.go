@@ -120,8 +120,8 @@ func (f *Folder) note(d llm.Diagnostic) {
 		f.recorder.Note(d)
 		return
 	}
-	f.diags = append(f.diags, d)
-	f.own = append(f.own, d)
+	f.diags = f.diags.Add(d)
+	f.own = f.own.Add(d)
 }
 
 func (f *Folder) Add(fr *llm.Frame) {
@@ -132,7 +132,7 @@ func (f *Folder) Add(fr *llm.Frame) {
 		f.err = fr.Err
 	}
 	if len(fr.Diagnostics) > 0 {
-		f.diags = append(f.diags, fr.Diagnostics...)
+		f.diags = f.diags.Add(fr.Diagnostics...)
 	}
 	if fr.Block != nil {
 		f.block = fr.Block
@@ -254,7 +254,10 @@ func (f *Folder) merge(c *choice, p llm.Part) {
 		c.parts = append(c.parts, v)
 
 	case *llm.Raw:
-		c.parts = append(c.parts, v)
+		// A block carried as written is held to the buffer as a text is.
+		if f.grow(c, len(v.JSON), "block") {
+			c.parts = append(c.parts, v)
+		}
 	}
 }
 
