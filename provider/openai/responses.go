@@ -90,7 +90,7 @@ func (p *Provider) responsesBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagn
 	}
 	for _, t := range tools {
 		schema := t.Schema
-		if len(schema) == 0 {
+		if len(schema) == 0 || string(schema) == "null" {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
 		fn := map[string]any{"type": "function", "name": t.Name, "parameters": schema}

@@ -693,3 +693,22 @@ func TestACarriedBlocksBreakpointGoesOnce(t *testing.T) {
 		t.Fatalf("diagnostics %q, sent %s: the breakpoint a carried block kept was said to be lost, or went twice", d, *sent)
 	}
 }
+
+// A function whose schema was written as null goes to a backend with the
+// empty one it takes, rather than null for it to refuse.
+func TestANullSchemaGoesAsAnEmptyOne(t *testing.T) {
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	for path, c := range map[string]struct {
+		codec wire.Codec
+		body  string
+	}{
+		"/v1/chat/completions":             {openaichat.New(openaichat.Options{}), `{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f","parameters":null}}]}`},
+		"/v1beta/models/m:generateContent": {geminiapi.New(geminiapi.Options{}), `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f","parametersJsonSchema":null}]}]}`},
+	} {
+		rec := proxyTo(t, cp, c.codec, path, c.body)
+		if rec.Code != http.StatusOK || strings.Contains(*sent, `"input_schema":null`) || !strings.Contains(*sent, `"input_schema":{`) {
+			t.Fatalf("%s: status = %d, sent %s", path, rec.Code, *sent)
+		}
+	}
+}

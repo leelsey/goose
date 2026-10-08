@@ -346,7 +346,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 		decls := make([]map[string]any, 0, len(tools))
 		for _, t := range tools {
 			schema := t.Schema
-			if len(schema) == 0 {
+			if len(schema) == 0 || string(schema) == "null" {
 				schema = json.RawMessage(`{"type":"object","properties":{}}`)
 			}
 			decl := map[string]any{"name": t.Name, "parameters": schema}
