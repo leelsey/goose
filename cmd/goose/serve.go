@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/leelsey/goose"
@@ -372,9 +370,9 @@ func logged(list []mcp.Tool, logger *slog.Logger) []mcp.Tool {
 	return out
 }
 
-func serveStdio(tools *mcp.Manager, stdout, stderr *os.File, origin string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+// serveStdio serves until ctx ends, which a stop does: run has listened for
+// one since before the tool servers connected, so none is lost between.
+func serveStdio(ctx context.Context, tools *mcp.Manager, stdout, stderr *os.File, origin string) error {
 
 	fmt.Fprintf(stderr, "goose %s  config %s\n", version, origin)
 	for _, s := range tools.Servers() {

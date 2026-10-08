@@ -181,7 +181,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	}
 	if f.stdio {
 		defer gen.close()
-		err := serveStdio(gen.tools, stdout, stderr, origin)
+		err := serveStdio(ctx, gen.tools, stdout, stderr, origin)
 		gen.calls.settle(settleFor, logger)
 		if mem != nil && cfg.Usage.Summary {
 			summary(stderr, mem)
