@@ -5,6 +5,7 @@ package httpcore
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -329,5 +330,40 @@ func TestARequestEndedBeforeItConnectedWasNotSent(t *testing.T) {
 	_, err = (&Caller{Provider: "p", MaxRetries: 3, Backoff: time.Second}).Do(ctx, Request{URL: url, Body: []byte(`{}`)})
 	if e := llm.AsError(err); e == nil || e.Sent {
 		t.Fatalf("err = %+v: the wait after a refused connection ended, and nothing had been sent", e)
+	}
+}
+
+// A request Go's transport never sought a connection for, the caller having
+// gone already or a header it would not send, carried nothing.
+func TestARequestNeverOfferedToTheBackendWasNotSent(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer srv.Close()
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := (&Caller{Provider: "p"}).Do(gone, Request{URL: srv.URL, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Sent {
+		t.Fatalf("err = %+v: a caller gone before anything was sent", e)
+	}
+	_, err = (&Caller{Provider: "p", HTTP: NewClient(0)}).Do(context.Background(), Request{URL: srv.URL, Body: []byte(`{}`), Header: http.Header{"X-Key": {"sk\nbad"}}})
+	if e := llm.AsError(err); e == nil || e.Sent || hits != 0 {
+		t.Fatalf("err = %+v, hits = %d: a header Go would not send went nowhere", e, hits)
+	}
+}
+
+// failing is a transport an embedder wrote that says nothing of its
+// connections.
+type failing struct{}
+
+func (failing) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("reset by peer")
+}
+
+// A transport that says nothing of whether it wrote the request may have, so
+// what it failed after is taken to have been sent.
+func TestATransportThatSaysNothingIsTakenToHaveSent(t *testing.T) {
+	_, err := (&Caller{Provider: "p", HTTP: &http.Client{Transport: failing{}}}).Do(context.Background(), Request{URL: "http://leelsey.com/", Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || !e.Sent {
+		t.Fatalf("err = %+v: what may have been billed was booked as not sent", e)
 	}
 }

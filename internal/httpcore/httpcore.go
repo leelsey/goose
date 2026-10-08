@@ -178,9 +178,16 @@ func (c *Caller) once(ctx context.Context, req Request) (*http.Response, *llm.Er
 // deadline passing as such, anything else as the transport failing. Whether it
 // was sent is whether the request was written: one that never reached the
 // backend, on a connection never made or never used, carried nothing to bill.
-// A transport that says nothing of its connections, as one an embedder wrote
-// may not, is taken to have sent whatever did not fail to dial.
+// Go's own transport says when it seeks a connection, so one it never sought,
+// for a caller already gone or a header it would not send, carried nothing; a
+// transport that says nothing of its connections, as one an embedder wrote may
+// not, is taken to have sent whatever did not fail to dial.
 func Send(ctx context.Context, client *http.Client, provider string, r *http.Request) (*http.Response, *llm.Error) {
+	if ctx.Err() != nil {
+		e := cancelled(why(ctx), provider)
+		e.Sent = false
+		return nil, e
+	}
 	var traced, wrote atomic.Bool
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
 		GetConn: func(string) { traced.Store(true) },
@@ -202,7 +209,9 @@ func Send(ctx context.Context, client *http.Client, provider string, r *http.Req
 	}
 	var op *net.OpError
 	dialled := errors.As(err, &op) && op.Op == "dial"
-	e.Sent = wrote.Load() || !traced.Load() && !dialled
+	_, own := client.Transport.(*http.Transport)
+	own = own || client.Transport == nil
+	e.Sent = wrote.Load() || !traced.Load() && !own && !dialled
 	return nil, e
 }
 
