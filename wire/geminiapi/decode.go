@@ -4,8 +4,10 @@
 package geminiapi
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	neturl "net/url"
 	"slices"
 	"strconv"
@@ -378,9 +380,9 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			if media(p.InlineData.MimeType, b) {
 				out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
-				diags = append(diags, besideLost(item, "image", mediaFields...)...)
+				diags = append(diags, besideLost(item, "image", inlineFields...)...)
 			} else {
-				out = append(out, beside(&llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer}, item))
+				out = append(out, beside(&llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer}, item, inlineFields))
 			}
 		case p.FileData != nil && held(p.FileData.FileURI):
 			out = append(out, &llm.Raw{Vendor: Name, Type: "fileData", JSON: item})
@@ -401,9 +403,9 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 		case p.FileData != nil:
 			if media(p.FileData.MimeType, nil) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
-				diags = append(diags, besideLost(item, "image", mediaFields...)...)
+				diags = append(diags, besideLost(item, "image", fileFields...)...)
 			} else {
-				out = append(out, beside(&llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer}, item))
+				out = append(out, beside(&llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer}, item, fileFields))
 			}
 		case p.Thought:
 			out = append(out, &llm.Thinking{Text: p.Text, Signature: sig, Signer: signer})
@@ -429,8 +431,13 @@ func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 	return wirecore.Field(m, key, dst)
 }
 
-// mediaFields are what goose reads of a part holding an image or a file.
-var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "thought"}
+// inlineFields and fileFields are what goose reads of a part holding an image
+// or a file by its bytes or its address. The other's field, where a part
+// holds both, is one it did not read.
+var (
+	inlineFields = []string{"inlineData", "thoughtSignature", "thought"}
+	fileFields   = []string{"fileData", "thoughtSignature", "thought"}
+)
 
 // textFields are what goose reads of a part holding a text or a thought.
 var textFields = []string{"text", "thought", "thoughtSignature"}
@@ -448,10 +455,7 @@ func besides(item json.RawMessage, fields ...string) map[string]json.RawMessage 
 		if !slices.Contains(fields, holder) {
 			continue
 		}
-		var inner map[string]json.RawMessage
-		if json.Unmarshal(heldBy(obj, holder), &inner) != nil {
-			continue
-		}
+		inner := heldBy(item, holder)
 		if more := wirecore.CarriedFolded(inner, read...); len(more) > 0 {
 			raw, err := json.Marshal(more)
 			if err != nil {
@@ -466,23 +470,39 @@ func besides(item json.RawMessage, fields ...string) map[string]json.RawMessage 
 	return extra
 }
 
-// heldBy is the field of obj a decoder reads as name: spelled so, or else in
-// another case.
-func heldBy(obj map[string]json.RawMessage, name string) json.RawMessage {
-	if raw, ok := obj[name]; ok {
-		return raw
+// heldBy is the object a decoder reads as the field name of a part: every
+// spelling of it, in any case, read into the one value in the order written,
+// as a struct is read.
+func heldBy(item json.RawMessage, name string) map[string]json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(item))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil
 	}
-	for k, raw := range obj {
-		if strings.EqualFold(k, name) {
-			return raw
+	var held map[string]json.RawMessage
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return held
 		}
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil {
+			return held
+		}
+		var more map[string]json.RawMessage
+		if k, _ := key.(string); !strings.EqualFold(k, name) || json.Unmarshal(raw, &more) != nil {
+			continue
+		}
+		if held == nil {
+			held = map[string]json.RawMessage{}
+		}
+		maps.Copy(held, more)
 	}
-	return nil
+	return held
 }
 
 // beside keeps what the part said of a file, for this wire to write back.
-func beside(f *llm.File, item json.RawMessage) *llm.File {
-	if extra := besides(item, mediaFields...); len(extra) > 0 {
+func beside(f *llm.File, item json.RawMessage, fields []string) *llm.File {
+	if extra := besides(item, fields...); len(extra) > 0 {
 		f.Extra, f.ExtraFrom = extra, Name
 	}
 	return f

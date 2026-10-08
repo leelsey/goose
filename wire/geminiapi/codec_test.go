@@ -5,6 +5,7 @@ package geminiapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -388,6 +389,32 @@ func TestWhatAPartSaysBesideWhatGooseHoldsNoPlaceForIsNamed(t *testing.T) {
 		_, diags, err := DecodeParts([]json.RawMessage{json.RawMessage(part)})
 		if err != nil || !diags.Has(llm.DropExtraField) {
 			t.Errorf("%s: diagnostics = %v (%v): what the part said went without a word", name, diags.Codes(), err)
+		}
+	}
+}
+
+// What a part says inside the data it holds, in any spelling or spelled twice,
+// is read as the decoder reads it, and a holder it did not read is carried.
+func TestWhatAPartSaysOfItsDataIsReadInEverySpelling(t *testing.T) {
+	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4"))
+	for name, c := range map[string]struct {
+		part string
+		want []string
+	}{
+		"in another case": {`{"inlineData":{"mimeType":"application/pdf","data":"` + pdf + `"},"InlineData":{"displayName":"a.pdf"}}`, []string{`"displayName":"a.pdf"`}},
+		"spelled twice":   {`{"inlineData":{"mimeType":"application/pdf","displayName":"a.pdf"},"inlineData":{"data":"` + pdf + `"}}`, []string{`"displayName":"a.pdf"`}},
+		"beside the other": {`{"inlineData":{"mimeType":"application/pdf","data":"` + pdf + `"},"fileData":{"mimeType":"application/pdf","fileUri":"https://leelsey.com/a.pdf"}}`,
+			[]string{`"fileUri":"https://leelsey.com/a.pdf"`}},
+	} {
+		parts, diags, err := DecodeParts([]json.RawMessage{json.RawMessage(c.part)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := EncodeParts(parts)
+		for _, want := range c.want {
+			if len(out) != 1 || !strings.Contains(string(out[0]), want) {
+				t.Errorf("%s: sent %s, diagnostics %v: %s went without a word", name, out, diags.Codes(), want)
+			}
 		}
 	}
 }
