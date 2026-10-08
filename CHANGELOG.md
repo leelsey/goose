@@ -1237,7 +1237,8 @@ were left alone.
 - `llm.Clip` holds words a client or a backend chose to so much as a row or a
   log line keeps, and `llm.Usage.Clipped` holds a usage's tier and speed so.
 - `llm.ToolChoice.Among` narrows a required call to some of the tools, and
-  `llm.Capabilities.ToolChoiceAmong` says a backend can.
+  `llm.Capabilities.ToolChoiceAmong` says a backend can. A list, it leaves a
+  `ToolChoice` no longer comparable with `==` or usable as a map key.
 - `llm.Frame.Opens` says a turn begins on a frame before anything of it has
   arrived, so a stream that ends there was cut short.
 - `llm.Diagnostics.Holds` says a list already holds a diagnostic, or one of
@@ -1316,7 +1317,8 @@ were left alone.
   destination writes back.
 - `llm.Text.Extra` and `ExtraFrom` carry what a vendor wrote beside a text,
   such as citations or annotations, for that vendor's wire to write back, and
-  `llm.ExtraFields` names them as a diagnostic does. `openairesp.EndsMessage`
+  `llm.ExtraFields` names them as a diagnostic does. A map, `Extra` leaves a
+  `Text` no longer comparable with `==` or usable as a map key. `openairesp.EndsMessage`
   says which parts the Responses stream writes as items of their own, for an
   adapter that has to know where a streamed message ends.
 - `llm.Stream.Whole` says a backend's answer ran to its end, `llm.TextOnly`
