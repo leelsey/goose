@@ -712,3 +712,18 @@ func TestANullSchemaGoesAsAnEmptyOne(t *testing.T) {
 		}
 	}
 }
+
+// A mode Gemini's own enum leaves unspecified is the default, which loses
+// nothing.
+func TestTheUnspecifiedModeIsTheDefault(t *testing.T) {
+	up, _ := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(gp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:generateContent", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f"}]}],"toolConfig":{"functionCallingConfig":{"mode":"MODE_UNSPECIFIED"}}}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s: a strict caller was refused for the default mode", rec.Code, rec.Body)
+	}
+}

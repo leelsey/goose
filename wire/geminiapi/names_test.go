@@ -171,3 +171,26 @@ func TestAnEmptyTextSaysNothing(t *testing.T) {
 		t.Fatalf("parts = %+v, diagnostics = %v (%v)", parts, diags.Codes(), err)
 	}
 }
+
+// A call narrowed to the functions a request declares is read in time the
+// functions take, not their number again for each.
+func TestANarrowingOfManyFunctionsIsReadInTimeTheyTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	var decls, names strings.Builder
+	for i := range 100000 {
+		if i > 0 {
+			decls.WriteString(",")
+			names.WriteString(",")
+		}
+		fmt.Fprintf(&decls, `{"name":"f%d"}`, i)
+		fmt.Fprintf(&names, `"f%d"`, i)
+	}
+	body := `{"contents":[{"parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[` + decls.String() + `]}],` +
+		`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[` + names.String() + `]}}}`
+	start := time.Now()
+	if _, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)}); err != nil || time.Since(start) > time.Second {
+		t.Fatalf("took %v (%v): each function was looked for among every name", time.Since(start), err)
+	}
+}

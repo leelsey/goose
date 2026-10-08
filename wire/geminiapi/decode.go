@@ -282,7 +282,7 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			}
 		}
 		switch mode := cfg.FunctionCallingConfig.Mode; mode {
-		case "AUTO", "":
+		case "AUTO", "", "MODE_UNSPECIFIED":
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolAuto}
 		case "NONE":
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolNone}
@@ -292,7 +292,10 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			switch {
 			case len(allowed) == 1:
 				ch.Mode, ch.Name = llm.ToolSpecific, allowed[0]
-			case len(allowed) > 1 && !slices.ContainsFunc(req.Tools, func(t llm.Tool) bool { return !slices.Contains(allowed, t.Name) }):
+			case len(allowed) > 1 && !slices.ContainsFunc(req.Tools, func(t llm.Tool) bool {
+				_, found := slices.BinarySearch(allowed, t.Name)
+				return !found
+			}):
 				// Every function the request declares may be called, which
 				// is what any call may do.
 			case len(allowed) > 1:
