@@ -183,6 +183,13 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 			Detail: "this backend has no system channel, so the prompt was folded into the conversation and is billed as fresh input every call",
 		})
 	}
+	if caps.SystemPrompt && systemNamed(req) {
+		a.Note(llm.Diagnostic{
+			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
+			Severity: llm.SeverityInfo, Provider: a.Provider, Field: "name",
+			Detail: "the system turns a conversation leads with go as its system prompt, which names no participant, so the name was not sent",
+		})
+	}
 	if len(req.Extra) > 0 && !caps.Takes(req.ExtraFrom) {
 		fields := make([]string, 0, len(req.Extra))
 		for k := range req.Extra {
@@ -509,6 +516,20 @@ func hasSystem(req *llm.Request) bool {
 	}
 	for _, m := range req.Messages {
 		if m.Role == llm.RoleSystem || m.Role == llm.RoleDeveloper {
+			return true
+		}
+	}
+	return false
+}
+
+// systemNamed says a system turn the conversation leads with names its
+// participant.
+func systemNamed(req *llm.Request) bool {
+	for _, m := range req.Messages {
+		if m.Role != llm.RoleSystem && m.Role != llm.RoleDeveloper {
+			return false
+		}
+		if m.Name != "" {
 			return true
 		}
 	}

@@ -532,3 +532,20 @@ func TestLeadingSystemTurnsAreSetApart(t *testing.T) {
 		t.Fatalf("sent %s: the system turns ran together", *sent)
 	}
 }
+
+// A system turn's name goes nowhere, since the turns a conversation leads with
+// go as its system prompt, and that is said.
+func TestASystemTurnsNameIsSaidNotToTravel(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"system","name":"policy","content":"be brief"},{"role":"user","content":"hi"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*sent, "policy") || !strings.Contains(d, "drop.extra_field") {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: the name went without a word", rec.Code, d, *sent)
+	}
+	rec = proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, "drop.extra_field") {
+		t.Fatalf("diagnostics %q: a system turn with no name was said to lose one", d)
+	}
+}

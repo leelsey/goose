@@ -38,7 +38,9 @@ were left alone.
   so one turn's last word ran into the next's first. They are now set apart by
   a blank line. A Responses client's messages one after another were gathered
   into one turn, whose texts ran together the same way; each message is now a
-  turn of its own, as it is on the chat wire.
+  turn of its own, as it is on the chat wire. A name a system turn gave its
+  participant, which a system prompt has no field for, is named rather than
+  dropped without a word.
 - A Gemini request written with the proto names Gemini's own documentation
   uses, such as `inline_data` and `mime_type`, `function_declarations` or
   `max_output_tokens`, was read only where it spelled `system_instruction`,
