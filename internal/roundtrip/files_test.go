@@ -585,3 +585,15 @@ func TestWhatAGeminiPartSaysOfItsDataTravels(t *testing.T) {
 		t.Fatalf("diagnostics %q: what travelled is said not to have", d)
 	}
 }
+
+// Gemini takes a system instruction as text alone, so what else a system
+// prompt holds is left out and named rather than sent to be refused.
+func TestGeminiIsSentASystemInstructionOfTextAlone(t *testing.T) {
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"developer","content":[{"type":"input_text","text":"be brief"},{"type":"input_file","file_data":"data:application/zip;base64,UEsDBA=="}]},{"role":"user","content":"hi"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*sent, "application/zip") || !strings.Contains(d, llm.DropFile) {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: the system instruction held more than text", rec.Code, d, *sent)
+	}
+}

@@ -189,6 +189,10 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	body := map[string]any{}
 
 	system, msgs := req.SystemAndMessages()
+	// A system instruction is text alone, as Gemini's reference has it, and
+	// what else one holds is refused with a 400 that would end the chain.
+	system, lost := llm.TextOnly(system, p.ID(), "this backend takes a system instruction as text, so what was not text did not travel")
+	diags = append(diags, lost...)
 	if len(system) > 0 {
 		parts, d := geminiapi.EncodeParts(system)
 		diags = append(diags, d...)

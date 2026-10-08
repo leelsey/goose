@@ -26,8 +26,8 @@ were left alone.
   and is named, and an image Gemini drew while it thought travels whole on its
   own wire rather than as one of the answer's. An audio result from a tool server is a file rather than an
   image. A file or an image in a system prompt is left out, and named, where
-  the backend takes a system prompt as text alone, as Claude's API and Bedrock
-  do, rather than sent there to be refused with a 400. A file Google
+  the backend takes a system prompt as text alone, as Claude's API, Bedrock and
+  Gemini do, rather than sent there to be refused with a 400. A file Google
   holds, in its Files API or in Cloud Storage, is a name only Google resolves:
   it travels whole on the Gemini wire, as a file another vendor holds does on
   its own, where it used to be handed to other vendors as an address they
