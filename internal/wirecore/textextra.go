@@ -4,6 +4,7 @@
 package wirecore
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -41,14 +42,16 @@ func ExtraLost(parts []llm.Part, wire string) (llm.Diagnostic, bool) {
 
 // GatherExtra adds a delta's fields to what came before: a list grows by the
 // list the delta carries, and anything else is replaced by its newer value.
+// A list grows in place, without either side being read again, so one that
+// grows a delta at a time costs what the deltas do: into is an accumulator
+// whose values only GatherExtra put there, and add is left as it was.
 func GatherExtra(into, add map[string]json.RawMessage) map[string]json.RawMessage {
 	if into == nil {
 		into = make(map[string]json.RawMessage, len(add))
 	}
 	for k, raw := range add {
-		var was, more []json.RawMessage
-		if prior, ok := into[k]; ok && json.Unmarshal(prior, &was) == nil && json.Unmarshal(raw, &more) == nil {
-			if joined, err := json.Marshal(append(was, more...)); err == nil {
+		if prior, ok := into[k]; ok {
+			if joined, ok := joinLists(prior, raw); ok {
 				into[k] = joined
 				continue
 			}
@@ -56,6 +59,25 @@ func GatherExtra(into, add map[string]json.RawMessage) map[string]json.RawMessag
 		into[k] = append(json.RawMessage(nil), raw...)
 	}
 	return into
+}
+
+// joinLists appends the items of one JSON list to another. prior is one
+// GatherExtra holds, so it is valid and its own to grow.
+func joinLists(prior, more json.RawMessage) (json.RawMessage, bool) {
+	p, m := bytes.TrimSpace(prior), bytes.TrimSpace(more)
+	if len(p) < 2 || p[0] != '[' || p[len(p)-1] != ']' || len(m) < 2 || m[0] != '[' || m[len(m)-1] != ']' || !json.Valid(m) {
+		return nil, false
+	}
+	items := bytes.TrimSpace(m[1 : len(m)-1])
+	if len(items) == 0 {
+		return prior, true
+	}
+	out := bytes.TrimSpace(p[:len(p)-1])
+	if len(out) > 1 {
+		out = append(out, ',')
+	}
+	out = append(out, items...)
+	return append(out, ']'), true
 }
 
 // CarriedFolded is Carried for an object decoded as encoding/json decodes a
