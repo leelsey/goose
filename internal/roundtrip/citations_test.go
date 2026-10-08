@@ -357,17 +357,24 @@ func TestAnnotationsAreNamedOnlyWhereAStreamMisplacesThem(t *testing.T) {
 		}
 		return append(events, "event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"`+id+`","role":"assistant","status":"completed","content":[`+strings.Join(content, ",")+`]}}`+"\n\n")
 	}
-	between := map[string]string{
-		"search":    `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}}`,
-		"reasoning": `{"type":"reasoning","id":"rs_1","summary":[]}`,
+	// An item between two messages ends the first on this wire only where
+	// it is written as an item of its own: one that streams nothing leaves
+	// the message open, and the second's text runs on in it.
+	between := func(item string) []string {
+		events := append(message("msg_1", "Alpha"),
+			"event: response.output_item.added\ndata: "+`{"type":"response.output_item.added","output_index":1,"item":`+item+`}`+"\n\n",
+			"event: response.output_item.done\ndata: "+`{"type":"response.output_item.done","output_index":1,"item":`+item+`}`+"\n\n")
+		return append(events, message("msg_2", "Bravo")...)
 	}
 	for _, c := range []struct {
 		name      string
 		events    []string
 		misplaced bool
 	}{
-		{"a search between", append(append(message("msg_1", "Alpha"), "event: response.output_item.added\ndata: "+`{"type":"response.output_item.added","output_index":1,"item":`+between["search"]+`}`+"\n\n"), message("msg_2", "Bravo")...), false},
-		{"a reasoning item between", append(append(message("msg_1", "Alpha"), "event: response.output_item.added\ndata: "+`{"type":"response.output_item.added","output_index":1,"item":`+between["reasoning"]+`}`+"\n\n"), message("msg_2", "Bravo")...), false},
+		{"a search between", between(`{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}}`), false},
+		{"a reasoning item between", between(`{"type":"reasoning","id":"rs_1","summary":[]}`), false},
+		{"a failed image between", between(`{"type":"image_generation_call","id":"ig_1","status":"failed","result":null}`), true},
+		{"an empty reasoning item between", between(`{"type":"reasoning","summary":[]}`), true},
 		{"two parts of one message", message("msg_1", "Alpha", "Bravo"), true},
 		{"one message alone", message("msg_1", "Alpha"), false},
 	} {

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/leelsey/goose/internal/httpcore"
@@ -579,7 +580,7 @@ func (p *Provider) streamResponses(ctx context.Context, a *llm.Attempt) (*llm.St
 	st := &responsesParser{ctx: ctx, provider: p.ID(), sc: sc, attempt: a}
 	return llm.NewStream(
 		llm.StreamMeta{Provider: p.ID(), Model: p.model(a), Requested: a.Request.Model, Created: p.now()},
-		st.next,
+		st.frames,
 		func() error { return resp.Body.Close() },
 	), nil
 }
@@ -599,10 +600,33 @@ type responsesParser struct {
 	// summarised is the reasoning item whose summary has streamed, so its
 	// closing item adds nothing unless it brings a signature.
 	summarised string
-	// run is how much output text has streamed since the last item that
-	// ends a message on this wire, which is any item but a message or a
-	// function call: text streamed in the same run is written as one.
+	// run is how much output text has streamed since the last part that ends
+	// a message on this wire: text streamed in the same run is written as one.
 	run int
+}
+
+// frames is next with the run kept: it ends at a part this wire writes as an
+// item of its own, which closes the message the text went into, and at no
+// other. An item that streams nothing such, as an image that failed or a
+// reasoning item with nothing in it does, leaves the message open.
+func (r *responsesParser) frames() (*llm.Frame, error) {
+	f, err := r.next()
+	if f != nil && slices.ContainsFunc(f.Delta, endsRun) {
+		r.run = 0
+	}
+	return f, err
+}
+
+func endsRun(p llm.Part) bool {
+	switch v := p.(type) {
+	case *llm.Thinking:
+		return len(v.Redacted) == 0 && (v.Text != "" || v.Signature != "" || v.ID != "")
+	case *llm.Image:
+		return len(v.Data) > 0
+	case *llm.Raw:
+		return v.Vendor == openairesp.Name
+	}
+	return false
 }
 
 func (r *responsesParser) tail(it responsesItem) *llm.Frame {
@@ -743,9 +767,6 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 		case "response.output_item.added":
 			if env.Item != nil && env.Item.Type == "message" {
 				r.textSent, r.refusalSent = 0, 0
-			}
-			if env.Item != nil && env.Item.Type != "message" && env.Item.Type != "function_call" {
-				r.run = 0
 			}
 			if env.Item != nil && env.Item.Type == "function_call" {
 				idx := r.toolIdx
