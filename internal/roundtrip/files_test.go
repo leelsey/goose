@@ -303,3 +303,31 @@ func TestAFileGoogleHoldsGoesOnlyToGoogle(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s: a name only Google resolves went elsewhere as an address", rec.Code, rec.Header().Get("X-Goose-Diagnostics"), *csent)
 	}
 }
+
+// A breakpoint on a turn's last document is the turn's, which a backend that
+// caches places itself, so nothing says it went; one on a tool result's last
+// document stays on the document, so nothing says it was not kept.
+func TestADocumentsBreakpointIsCountedOnce(t *testing.T) {
+	doc := `{"type":"document","cache_control":{"type":"ephemeral","ttl":"1h"},"source":{"type":"base64","media_type":"application/pdf","data":"` + base64.StdEncoding.EncodeToString(pdfBytes) + `"}}`
+	for name, body := range map[string]string{
+		"last in a turn":          `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"summarise"},` + doc + `]}]}`,
+		"last in a tool's result": `{"model":"m","max_tokens":16,"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"f","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[` + doc + `]},{"type":"text","text":"summarise"}]}]}`,
+	} {
+		up, sent := recorder(t, claudeAnswer)
+		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
+		if rec.Code != http.StatusOK || strings.Count(*sent, `"cache_control"`) != 1 || !strings.Contains(*sent, `"ttl":"1h"`) {
+			t.Fatalf("%s: status = %d, sent %s: the breakpoint goes once, as it was asked for", name, rec.Code, *sent)
+		}
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropCacheHint) {
+			t.Errorf("%s: diagnostics %q: a breakpoint that went is said not to have", name, d)
+		}
+	}
+	gup, _ := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: gup.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages",
+		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"text","text":"summarise"},`+doc+`]}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(d, llm.DropCacheHint) {
+		t.Fatalf("status = %d, diagnostics %q: one breakpoint is one loss", rec.Code, d)
+	}
+}

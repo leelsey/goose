@@ -294,15 +294,18 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 	for i, item := range items {
 		var kind string
 		_ = field(item, "type", &kind)
+		turns := false
 		if raw, ok := item["cache_control"]; ok && string(raw) != "null" {
 			var cc cacheControl
 			if err := json.Unmarshal(raw, &cc); err == nil {
 				switch {
-				case i == len(items)-1:
-					hint = cc.hint()
-				case kind == "document":
+				case kind == "document" && (inResult || i < len(items)-1):
 					// A document keeps its own breakpoint, which is where a
-					// large one is cached from.
+					// large one is cached from, except as a turn's last
+					// block, where it is the turn's and every wire that
+					// caches has a place for it.
+				case i == len(items)-1:
+					hint, turns = cc.hint(), kind == "document"
 				default:
 					diags = append(diags, llm.Diagnostic{
 						Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StageDecode,
@@ -385,6 +388,11 @@ func decodeBlocks(raw json.RawMessage, client, inResult bool) ([]llm.Part, *llm.
 			img, err := decode(item)
 			if err != nil {
 				return nil, nil, diags, err
+			}
+			if f, ok := img.(*llm.File); ok && turns {
+				if delete(f.Extra, "cache_control"); len(f.Extra) == 0 {
+					f.Extra, f.ExtraFrom = nil, ""
+				}
 			}
 			parts = append(parts, img)
 			if _, carried := img.(*llm.Raw); carried {
