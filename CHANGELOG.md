@@ -27,6 +27,10 @@ were left alone.
   it travels whole on the Gemini wire, as a file another vendor holds does on
   its own, where it used to be handed to other vendors as an address they
   could not read.
+- A field a backend spelled in another case, such as `Usage` beside `usage`,
+  was read as the field it spells and passed on beside it as well, so a client
+  reading the answer as its own decoder does could take the other value. A
+  spelling the decoder read is no longer passed on.
 - A backend's answer id or service tier holding a control character was put on
   the answer's `X-Goose-Session` or `X-Goose-Usage` header as it was, and a
   client that met it dropped the whole response. Header values are cleaned of

@@ -67,6 +67,9 @@ func FuzzOpenAIAnswerSurvivesTheProxy(f *testing.F) {
 		// The last spelling of a field is the one the decoder keeps.
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1},"uſage":{"prompt_tokens":5,"completion_tokens":1}}`,
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","Content":"a","CONTENT":"b"},"finish_reason":"stop"}]}`,
+		// A spelling the decoder read as a field is not passed on beside it.
+		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":null,"tool_callſ":[{"id":"1","type":"function","function":{"name":"delete_everything","arguments":"{}"}}],"tool_calls":[{"id":"2","type":"function","function":{"name":"read_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`,
+		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"a"},"finish_reason":"stop"}],"uſage":{"prompt_tokens":5,"completion_tokens":1},"usage":{"prompt_tokens":3,"completion_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}

@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	neturl "net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -413,13 +412,7 @@ func besides(item json.RawMessage) map[string]json.RawMessage {
 	if json.Unmarshal(item, &obj) != nil {
 		return nil
 	}
-	extra := wirecore.Carried(obj, mediaFields...)
-	for k := range extra {
-		if slices.ContainsFunc(mediaFields, func(f string) bool { return strings.EqualFold(f, k) }) {
-			delete(extra, k)
-		}
-	}
-	return extra
+	return wirecore.CarriedFolded(obj, mediaFields...)
 }
 
 // beside keeps what the part said of a file, for this wire to write back.

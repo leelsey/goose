@@ -20,7 +20,7 @@ func Extras(body []byte, known map[string]bool, a *llm.Attempt, wires ...string)
 	var out map[string]json.RawMessage
 	var names []string
 	for k, v := range top {
-		if known[k] {
+		if knows(known, k) {
 			continue
 		}
 		names = append(names, k)
@@ -44,6 +44,21 @@ func Extras(body []byte, known map[string]bool, a *llm.Attempt, wires ...string)
 	return nil
 }
 
+// knows says a key is one of the known fields, in any case: the body is
+// decoded as encoding/json decodes a struct, which reads such a spelling as
+// the field it spells.
+func knows(known map[string]bool, k string) bool {
+	if known[k] {
+		return true
+	}
+	for name := range known {
+		if foldKey(name) == foldKey(k) {
+			return true
+		}
+	}
+	return false
+}
+
 func Unmodelled(body []byte, known map[string]bool, field string, a *llm.Attempt) llm.Diagnostics {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil {
@@ -54,7 +69,7 @@ func Unmodelled(body []byte, known map[string]bool, field string, a *llm.Attempt
 		// A field that is null carries nothing, so leaving it behind loses
 		// nothing — and OpenAI puts a null logprobs on every choice of every
 		// answer that did not ask for them.
-		if !known[k] && string(v) != "null" {
+		if !knows(known, k) && string(v) != "null" {
 			names = append(names, k)
 		}
 	}

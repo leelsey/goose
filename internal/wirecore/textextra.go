@@ -58,6 +58,23 @@ func GatherExtra(into, add map[string]json.RawMessage) map[string]json.RawMessag
 	return into
 }
 
+// CarriedFolded is Carried for an object decoded as encoding/json decodes a
+// struct, which reads a field in any case as the modelled field it spells: such
+// a spelling was read, and carried beside it as well it would be written back
+// beside the value it was read as.
+func CarriedFolded(obj map[string]json.RawMessage, modelled ...string) map[string]json.RawMessage {
+	out := Carried(obj, modelled...)
+	for k := range out {
+		if slices.ContainsFunc(modelled, func(m string) bool { return foldKey(m) == foldKey(k) }) {
+			delete(out, k)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // Carried is what an object carries beside the fields named as modelled, kept
 // as written. A field written as null, or as an empty list or object, carries
 // nothing and is left out, so a vendor that always writes one is not said to

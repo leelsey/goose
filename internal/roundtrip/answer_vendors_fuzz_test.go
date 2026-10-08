@@ -148,6 +148,7 @@ func FuzzAnthropicAnswerSurvivesTheProxy(f *testing.F) {
 		// A block's keys are read as they are spelled.
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a","TEXT":"b"}],"usage":{"input_tokens":3,"output_tokens":1}}`,
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"tool_use","id":"t1","name":"f","nAme":"g","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":1}}`,
+		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"uſage":{"input_tokens":5,"output_tokens":1},"usage":{"input_tokens":3,"output_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}
@@ -201,6 +202,7 @@ func FuzzResponsesAnswerSurvivesTheProxy(f *testing.F) {
 		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"why"}]},{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","arguments":"{\"a\":1}"}],"usage":{"input_tokens":9,"output_tokens":4,"input_tokens_details":{"cached_tokens":7}}}`,
 		`{"id":"resp_1","object":"response","model":"m","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}`,
 		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"function_call","id":"fc_1","call_id":"c1","name":"f","name":null,"arguments":"{}"}],"usage":{"input_tokens":3,"output_tokens":2,"input_tokens":null}}`,
+		`{"id":"resp_1","object":"response","model":"m","status":"completed","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"a","tExt":"b"}]}],"uſage":{"input_tokens":5,"output_tokens":1},"usage":{"input_tokens":3,"output_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}

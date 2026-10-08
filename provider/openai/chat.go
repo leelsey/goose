@@ -393,7 +393,7 @@ func (m *chatMessageOut) UnmarshalJSON(b []byte) error {
 	*m = chatMessageOut(a)
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(b, &obj) == nil {
-		m.extra = wirecore.Carried(obj, "role", "content", "refusal", "reasoning_content", "tool_calls")
+		m.extra = wirecore.CarriedFolded(obj, "role", "content", "refusal", "reasoning_content", "tool_calls")
 	}
 	return nil
 }

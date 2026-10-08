@@ -383,7 +383,7 @@ func (c *responsesContent) UnmarshalJSON(b []byte) error {
 	*c = responsesContent(a)
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(b, &obj) == nil && (c.Type == "output_text" || c.Type == "text") {
-		c.extra = wirecore.Carried(obj, "type", "text")
+		c.extra = wirecore.CarriedFolded(obj, "type", "text")
 	}
 	return nil
 }
