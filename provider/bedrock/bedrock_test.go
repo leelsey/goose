@@ -687,3 +687,16 @@ func TestADocumentThatCannotGoSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+func TestASystemPromptGoesAsTextAlone(t *testing.T) {
+	p, bodies, _ := serve(t, cached())
+	r := hello()
+	r.System = []llm.Part{&llm.Text{Text: "be brief"}, &llm.File{MIME: "application/pdf", Data: []byte("%PDF-1.4")}}
+	resp, err := p.Complete(context.Background(), attempt(r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := (*bodies)[0]; strings.Contains(body, `"document"`) || !resp.Diagnostics.Has(llm.DropFile) {
+		t.Fatalf("body = %s, diagnostics = %v: a document in the system prompt is refused whole, and leaving it out is said", body, resp.Diagnostics.Codes())
+	}
+}

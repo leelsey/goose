@@ -301,6 +301,18 @@ func dropCode(k PartKind) string {
 	}
 }
 
+// TextOnly is the texts among parts, for a field that holds nothing else, and
+// what the rest were, said as Flattened says it.
+func TextOnly(parts []Part, provider, detail string) ([]Part, Diagnostics) {
+	var texts []Part
+	for _, p := range parts {
+		if p.Kind() == KindText {
+			texts = append(texts, p)
+		}
+	}
+	return texts, Flattened(parts, provider, detail)
+}
+
 func Flattened(parts []Part, provider, detail string) Diagnostics {
 	var out Diagnostics
 	seen := map[PartKind]bool{}

@@ -209,6 +209,10 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	names := map[string]int{}
 
 	system, msgs := req.SystemAndMessages()
+	// The system prompt is text alone here, beside guards and cache points,
+	// and a document or an image in it is refused whole.
+	system, lost := llm.TextOnly(system, p.ID(), "this backend takes a system prompt as text, so what was not text did not travel")
+	diags = append(diags, lost...)
 	if len(system) > 0 {
 		blocks, d := contentBlocks(system, &diags, names)
 		diags = append(diags, d...)

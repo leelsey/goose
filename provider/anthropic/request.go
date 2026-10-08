@@ -75,6 +75,10 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 
 	budget := maxBreakpoints
 
+	// The system prompt is text blocks alone here, and a block of another
+	// kind in it is refused with a 400 that would end the chain.
+	system, lost := llm.TextOnly(system, p.ID(), "this backend takes a system prompt as text, so what was not text did not travel")
+	diags = append(diags, lost...)
 	if len(system) > 0 {
 		blocks, d := anthropicmsg.EncodeBlocks(system)
 		diags = append(diags, d...)

@@ -517,3 +517,23 @@ func TestAFilePartTypedAsAnImageGoesAsOne(t *testing.T) {
 		t.Fatalf("status = %d, sent %s: an image sent as a file was refused by a backend that reads images", rec.Code, *sent)
 	}
 }
+
+// A system prompt is text alone on Claude's API, so a file in it is said not
+// to have travelled rather than sent where the backend refuses it with a 400.
+func TestAFileInASystemPromptIsNotSentWhereOnlyTextGoes(t *testing.T) {
+	pdf := base64.StdEncoding.EncodeToString(pdfBytes)
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"developer","content":[{"type":"input_text","text":"be brief"},{"type":"input_file","file_data":"data:application/pdf;base64,`+pdf+`"}]},{"role":"user","content":"hi"}]}`)
+	var body struct {
+		System []map[string]any `json:"system"`
+	}
+	_ = json.Unmarshal([]byte(*sent), &body)
+	if rec.Code != http.StatusOK || len(body.System) != 1 || body.System[0]["type"] != "text" {
+		t.Fatalf("status = %d, sent %s: the system prompt held more than text", rec.Code, *sent)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropFile) {
+		t.Fatalf("diagnostics %q: the file left out of the system prompt went without a word", d)
+	}
+}
