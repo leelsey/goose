@@ -45,8 +45,8 @@ were left alone.
   are not yet answered is sent to it as part of that turn, set apart by a
   blank line, rather than refused; a name of its own it gave, which that
   turn's replaces, is named as not sent. A name a system turn gave its
-  participant, which a system prompt has no field for, is named rather than
-  dropped without a word.
+  participant, which the one system prompt those turns go as is sent without,
+  is named rather than dropped without a word.
 - A Gemini request written with the proto names Gemini's own documentation
   uses, such as `inline_data` and `mime_type`, `function_declarations` or
   `max_output_tokens`, was read only where it spelled `system_instruction`,

@@ -195,7 +195,7 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StagePlan,
 			Severity: llm.SeverityInfo, Provider: a.Provider, Field: "name",
-			Detail: "the system turns a conversation leads with go as its system prompt, which names no participant, so the name was not sent",
+			Detail: "the system turns a conversation leads with go as one system prompt, sent without a participant's name, so the name did not travel",
 		})
 	}
 	if len(req.Extra) > 0 && !caps.Takes(req.ExtraFrom) {
