@@ -144,7 +144,11 @@ func TestARequestTheProviderRefusesOutrightNeverQueues(t *testing.T) {
 	empty := &llm.Request{Model: "m", Messages: []llm.Message{
 		{Role: llm.RoleUser, Content: []llm.Part{&llm.Thinking{Text: "nothing to say"}}},
 	}}
-	for r, kind := range map[*llm.Request]llm.ErrorKind{flag: llm.KindInvalidRequest, empty: llm.KindUnsupported} {
+	for _, refused := range []struct {
+		r    *llm.Request
+		kind llm.ErrorKind
+	}{{flag, llm.KindInvalidRequest}, {empty, llm.KindUnsupported}} {
+		r, kind := refused.r, refused.kind
 		for _, stream := range []bool{false, true} {
 			if stream {
 				_, err = c.Stream(context.Background(), r)
