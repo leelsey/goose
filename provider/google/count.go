@@ -41,7 +41,9 @@ func (p *Provider) CountTokens(ctx context.Context, a *llm.Attempt) (int, error)
 				}
 			}
 		}
-		wirecore.Uncounted(a, p.ID(), gone)
+		if err := wirecore.Uncounted(a, p.ID(), gone); err != nil {
+			return 0, err
+		}
 		count = obj
 	} else {
 		model, _ := json.Marshal(modelPath(p.model(a)))

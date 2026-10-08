@@ -271,6 +271,26 @@ func TestATokenCountSaysWhichOfTheCallersFieldsItLeftOut(t *testing.T) {
 	}
 }
 
+// A field the counting endpoint leaves out is a loss known before the count is
+// sent, so a caller who denies it has the next link count the request whole
+// and the one that would have lost it is not asked.
+func TestATokenCountPassesOverALinkThatWouldLeaveOutADeniedField(t *testing.T) {
+	vup, vpath, _ := counting(t, `{"totalTokens":11}`)
+	gup, _, gsent := counting(t, `{"totalTokens":22}`)
+	vp, _ := google.New(google.Options{ID: "vertex", BaseURL: vup.URL, APIKey: "k", Prefix: "/v1/projects/p/locations/l/publishers/google"})
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(vp), goose.WithProvider(gp),
+		goose.WithLossPolicy(llm.LossPolicy{Deny: []string{llm.DropExtraField}}),
+		goose.WithRoutes(route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "vertex"}, {Provider: "gemini"}}}))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1beta/models/m:countTokens", strings.NewReader(
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"cachedContent":"cachedContents/c1"}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "22") || *vpath != "" || !strings.Contains(*gsent, "cachedContent") {
+		t.Fatalf("count = %d %s, vertex asked %q: a loss known before sending was sent and refused after", rec.Code, rec.Body, *vpath)
+	}
+}
+
 // The link a count is sent to answers alone: its failure is the answer, not a
 // reason to ask another vendor's tokeniser, and a request no link can read is
 // refused rather than forwarded as one the backend cannot count.
