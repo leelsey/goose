@@ -207,14 +207,15 @@ func (s *Server) wrap() http.Handler {
 		h = s.rateLimit(h)
 	}
 	h = s.browser(h)
+	// A preflight is answered here, named and logged as any request is.
+	if s.opts.CORS {
+		h = s.cors(h)
+	}
 	if s.opts.LogRequests && s.opts.Logger != nil {
 		h = s.logRequests(h)
 	}
 	h = s.identify(h)
 	h = cleanHeaders(h)
-	if s.opts.CORS {
-		h = s.cors(h)
-	}
 	return h
 }
 

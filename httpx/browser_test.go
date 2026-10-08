@@ -254,4 +254,7 @@ func TestTheBrowserSDKsHeadersAreAllowed(t *testing.T) {
 	if allowed["x-evil"] {
 		t.Fatal("an allow-list that admits anything is not one")
 	}
+	if resp.Header.Get(RequestIDHeader) == "" {
+		t.Fatal("a preflight went unnamed: every request is named by its id")
+	}
 }
