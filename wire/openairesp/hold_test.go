@@ -101,17 +101,22 @@ func TestAHeldFieldIsNotReadAgainForEveryTextAfterIt(t *testing.T) {
 		t.Skip("what this costs under the race detector is the detector's")
 	}
 	big := "[" + strings.TrimSuffix(strings.Repeat("1,", 4<<20), ",") + "]"
-	frames := []*llm.Frame{
-		{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{"foo": json.RawMessage(big)}, ExtraFrom: Name}}},
-		{Delta: []llm.Part{&llm.Text{Text: strings.Repeat("x", DefaultMaxBuffer-len(big))}}},
+	// Timed against texts writing a field nothing holds, so a machine busy
+	// with other work slows both alike.
+	encode := func(field string) time.Duration {
+		frames := []*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{"foo": json.RawMessage(big)}, ExtraFrom: Name}}},
+			{Delta: []llm.Part{&llm.Text{Text: strings.Repeat("x", DefaultMaxBuffer-len(big))}}},
+		}
+		for range 200 {
+			frames = append(frames, &llm.Frame{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{field: json.RawMessage(`1`)}, ExtraFrom: Name}}})
+		}
+		frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
+		start := time.Now()
+		_, _ = New(Options{}).EncodeStream(context.Background(), llm.StaticStream(llm.StreamMeta{Provider: "up"}, frames), wire.Options{Stream: true}, discard{})
+		return time.Since(start)
 	}
-	for range 200 {
-		frames = append(frames, &llm.Frame{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{"foo": json.RawMessage(`1`)}, ExtraFrom: Name}}})
-	}
-	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
-	start := time.Now()
-	_, _ = New(Options{}).EncodeStream(context.Background(), llm.StaticStream(llm.StreamMeta{Provider: "up"}, frames), wire.Options{Stream: true}, discard{})
-	if took := time.Since(start); took > 3*time.Second {
-		t.Fatalf("took %v: the held value was read again for every text", took)
+	if apart, held := encode("bar"), encode("foo"); held > 3*apart+250*time.Millisecond {
+		t.Fatalf("took %v against %v: the held value was read again for every text", held, apart)
 	}
 }
