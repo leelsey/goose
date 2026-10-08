@@ -322,21 +322,22 @@ func TestResponsesMessagesStayTurnsOfTheirOwn(t *testing.T) {
 	}
 }
 
-// A message between a turn's calls and their outputs is part of the turn that
-// made them, so a chat backend is sent the calls together, each answered by the
-// tool messages straight after.
+// A message between a turn's calls and their outputs stays a turn of its own,
+// and a chat backend, which answers a turn's calls straight after it, is sent
+// it as part of the turn whose calls it follows, its words set apart.
 func TestResponsesMessageBetweenCallsStaysInTheirTurn(t *testing.T) {
+	body := `{"model":"m","input":[{"role":"user","content":"weather?"},` +
+		`{"role":"assistant","content":"Checking Paris."},{"type":"function_call","call_id":"c1","name":"w","arguments":"{}"},` +
+		`{"role":"assistant","content":"Checking Rome."},{"type":"function_call","call_id":"c2","name":"w","arguments":"{}"},` +
+		`{"role":"assistant","content":"Checking Oslo."},{"role":"assistant","content":"That is all."},` +
+		`{"type":"function_call_output","call_id":"c1","output":"sun"},{"type":"function_call_output","call_id":"c2","output":"rain"}]}`
 	up, sent := recorder(t, gptAnswer)
 	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
-	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
-		`{"model":"m","input":[{"role":"user","content":"weather?"},`+
-			`{"role":"assistant","content":"Checking Paris."},{"type":"function_call","call_id":"c1","name":"w","arguments":"{}"},`+
-			`{"role":"assistant","content":"Checking Rome."},{"type":"function_call","call_id":"c2","name":"w","arguments":"{}"},`+
-			`{"role":"assistant","content":"Checking Oslo."},`+
-			`{"type":"function_call_output","call_id":"c1","output":"sun"},{"type":"function_call_output","call_id":"c2","output":"rain"}]}`)
+	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses", body)
 	var chat struct {
 		Messages []struct {
 			Role      string `json:"role"`
+			Content   string `json:"content"`
 			ToolCalls []any  `json:"tool_calls"`
 		} `json:"messages"`
 	}
@@ -344,5 +345,22 @@ func TestResponsesMessageBetweenCallsStaysInTheirTurn(t *testing.T) {
 		chat.Messages[1].Role != "assistant" || len(chat.Messages[1].ToolCalls) != 2 ||
 		chat.Messages[2].Role != "tool" || chat.Messages[3].Role != "tool" {
 		t.Fatalf("sent %s (%v): a call was left without its output straight after", *sent, err)
+	}
+	if chat.Messages[1].Content != "Checking Paris.\n\nChecking Rome.\n\nChecking Oslo.\n\nThat is all." {
+		t.Fatalf("content = %q: the turns ran together", chat.Messages[1].Content)
+	}
+
+	front, seen := responsesProxy(t)
+	resp, err := front.Client().Post(front.URL+"/v1/responses", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	var out struct {
+		Input []map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal(*seen, &out); err != nil || len(out.Input) != 9 {
+		t.Fatalf("sent %s (%v): a Responses backend was not sent each item", *seen, err)
 	}
 }

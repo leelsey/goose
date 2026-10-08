@@ -346,9 +346,52 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 		if len(toolCalls) > 0 {
 			msg["tool_calls"] = toolCalls
 		}
+		// This endpoint answers a turn's calls straight after it, so a turn
+		// that follows one whose calls are not yet answered goes as part of it.
+		if n := len(out); n > 0 && m.Role == llm.RoleAssistant && out[n-1]["role"] == "assistant" && out[n-1]["tool_calls"] != nil {
+			joinTurn(out[n-1], msg)
+			continue
+		}
 		out = append(out, msg)
 	}
 	return out, diags
+}
+
+// joinTurn adds an assistant turn to the one before it, its words set apart
+// from that turn's as one turn's are from the next.
+func joinTurn(into, msg map[string]any) {
+	if calls, ok := msg["tool_calls"].([]map[string]any); ok {
+		into["tool_calls"] = append(into["tool_calls"].([]map[string]any), calls...)
+	}
+	if r, ok := msg["refusal"].(string); ok {
+		if prior, ok := into["refusal"].(string); ok {
+			r = prior + "\n\n" + r
+		}
+		into["refusal"] = r
+	}
+	before, after := into["content"], msg["content"]
+	switch {
+	case after == nil || after == "":
+	case before == nil || before == "":
+		into["content"] = after
+	default:
+		b, bText := before.(string)
+		a, aText := after.(string)
+		if bText && aText {
+			into["content"] = b + "\n\n" + a
+			return
+		}
+		into["content"] = append(contentList(before), contentList(after)...)
+	}
+}
+
+// contentList is a turn's content as a list of parts.
+func contentList(content any) []any {
+	if text, ok := content.(string); ok {
+		return []any{map[string]any{"type": "text", "text": text}}
+	}
+	list, _ := content.([]any)
+	return list
 }
 
 type chatUsage struct {

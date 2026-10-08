@@ -270,17 +270,15 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 	// A message is a turn of its own, as it is on the chat wire, so one is not
 	// gathered into a turn that already holds one: where a backend takes a
 	// turn as one text, the two's texts would run together. What another item
-	// holds joins the turn of its role before it. A turn that made a call is
-	// not over until its output comes, so a message before then is part of it:
-	// the chat wire answers a turn's calls straight after the turn.
+	// holds joins the turn of its role before it.
 	var msgs []llm.Message
-	held, calling := false, false
+	held := false
 	appendTo := func(role llm.Role, message bool, parts ...llm.Part) {
-		if n := len(msgs); n > 0 && msgs[n-1].Role == role && !(message && held && !calling) {
+		if n := len(msgs); n > 0 && msgs[n-1].Role == role && !(message && held) {
 			msgs[n-1].Content = append(msgs[n-1].Content, parts...)
 		} else {
 			msgs = append(msgs, llm.Message{Role: role, Content: parts})
-			held, calling = false, false
+			held = false
 		}
 		held = held || message
 	}
@@ -310,7 +308,6 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 			b, _ := json.Marshal(item)
 			_ = json.Unmarshal(b, &fc)
 			appendTo(llm.RoleAssistant, false, &llm.ToolUse{ID: fc.CallID, Name: fc.Name, Args: json.RawMessage(fc.Arguments)})
-			calling = true
 		case "function_call_output":
 			var callID string
 			_ = field(item, "call_id", &callID)

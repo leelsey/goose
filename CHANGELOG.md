@@ -34,12 +34,15 @@ were left alone.
   its own, where it used to be handed to other vendors as an address they
   could not read.
 - The system turns a conversation leads with were written one straight after
-  another where a backend takes the system prompt as one text, as OpenAI's chat
-  completions, the Responses API's instructions, Ollama and the agent CLIs do,
-  so one turn's last word ran into the next's first. They are now set apart by
-  a blank line. A Responses client's messages one after another were gathered
-  into one turn, whose texts ran together the same way; each message is now a
-  turn of its own, as it is on the chat wire. A name a system turn gave its
+  another where a backend takes the system prompt as one text, as OpenAI's
+  chat completions, the Responses API's instructions, Ollama and the agent
+  CLIs do, so one turn's last word ran into the next's first. They are now set
+  apart by a blank line. A Responses client's messages one after another were
+  gathered into one turn, whose texts ran together the same way; each message
+  is now a turn of its own, as it is on the chat wire. That wire answers a
+  turn's calls straight after it, so an assistant turn that follows one whose
+  calls are not yet answered is sent to it as part of that turn, set apart by
+  a blank line, rather than refused. A name a system turn gave its
   participant, which a system prompt has no field for, is named rather than
   dropped without a word.
 - A Gemini request written with the proto names Gemini's own documentation
