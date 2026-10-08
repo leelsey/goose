@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -640,7 +641,8 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	for _, c := range it.Content {
 		switch c.Type {
 		case "output_text", "text":
-			if _, cites := c.extra["annotations"]; cites && start+len(text) > 0 {
+			cites := slices.ContainsFunc(slices.Collect(maps.Keys(c.extra)), func(k string) bool { return strings.EqualFold(k, "annotations") })
+			if cites && start+len(text) > 0 {
 				misplaced = true
 			}
 			text += c.Text

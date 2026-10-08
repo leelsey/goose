@@ -430,14 +430,18 @@ func outputText(v *llm.Text) contentPart {
 	if !ownExtra(v) {
 		return part
 	}
+	// Not a list, they are no annotations this wire can write, and
+	// unlistedAnnotations says so.
+	if raw, ok := annotationsOf(v); ok {
+		var list []json.RawMessage
+		if json.Unmarshal(raw, &list) == nil {
+			part.Annotations = list
+		}
+	}
 	for k, raw := range v.Extra {
-		if k == "annotations" {
-			// Not a list, they are no annotations this wire can write, and
-			// unlistedAnnotations says so.
-			var list []json.RawMessage
-			if json.Unmarshal(raw, &list) == nil {
-				part.Annotations = list
-			}
+		// A spelling a decoder reads as the annotations is them, written
+		// once under this wire's own name rather than beside it.
+		if strings.EqualFold(k, "annotations") {
 			continue
 		}
 		if part.extra == nil {
@@ -448,10 +452,24 @@ func outputText(v *llm.Text) contentPart {
 	return part
 }
 
+// annotationsOf is what a text carries as its annotations, under this wire's
+// name or, failing that, one a decoder reads as it.
+func annotationsOf(v *llm.Text) (json.RawMessage, bool) {
+	if raw, ok := v.Extra["annotations"]; ok {
+		return raw, true
+	}
+	for k, raw := range v.Extra {
+		if strings.EqualFold(k, "annotations") {
+			return raw, true
+		}
+	}
+	return nil, false
+}
+
 // unlistedAnnotations is a loss where this wire's own annotations beside a text
 // are not a list, since the field holds nothing else.
 func unlistedAnnotations(v *llm.Text) (llm.Diagnostic, bool) {
-	raw, ok := v.Extra["annotations"]
+	raw, ok := annotationsOf(v)
 	if !ownExtra(v) || !ok {
 		return llm.Diagnostic{}, false
 	}
