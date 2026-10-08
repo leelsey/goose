@@ -5,6 +5,7 @@ package goose
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/leelsey/goose/llm"
@@ -43,5 +44,66 @@ func TestATokenCountAsksTheLinkACallWouldReach(t *testing.T) {
 	plain := ask()
 	if _, _, err := c.CountTokens(context.Background(), &plain); llm.AsError(err).Kind != llm.KindUnsupported {
 		t.Fatalf("err = %v: the link that would answer cannot count, and another's tokeniser is not its", err)
+	}
+}
+
+// precounting counts, and says ahead of building its request what that
+// request would lose.
+type precounting struct {
+	tallying
+	found llm.Diagnostics
+}
+
+func (p *precounting) Precheck(*llm.Attempt) (llm.Diagnostics, error) { return p.found, nil }
+
+// A link whose own request would lose what the caller will not have lost is
+// passed over for a count as it is for a call.
+func TestATokenCountPassesOverALinkItsPrecheckRefuses(t *testing.T) {
+	loss := llm.Diagnostics{{Code: llm.DropToolCall, Class: llm.ClassContent, Stage: llm.StageRequest, Severity: llm.SeverityLoss}}
+	first := &precounting{tallying: tallying{stub{id: "first"}}, found: loss}
+	c, err := New(WithProvider(first), WithProvider(&counted{tallying{stub{id: "second"}}, 7}),
+		WithLossPolicy(llm.LossPolicy{Strict: true}), WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "second"}}},
+		))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	if n, _, err := c.CountTokens(context.Background(), &req); err != nil || n != 7 {
+		t.Fatalf("n = %d, err = %v: a call is answered by the second link, so the second counts", n, err)
+	}
+}
+
+// counted is a tallying backend that gives a count of its own.
+type counted struct {
+	tallying
+	n int
+}
+
+func (c *counted) CountTokens(context.Context, *llm.Attempt) (int, error) { return c.n, nil }
+
+// taking counts, and takes what the "x" wire writes beside a text.
+type taking struct{ counted }
+
+func (t *taking) Capabilities() llm.Capabilities {
+	caps := t.counted.Capabilities()
+	caps.Extensions = []string{"x"}
+	return caps
+}
+
+// A link a strict caller's loss turns away before anything is built is passed
+// over for a count as it is for a call.
+func TestATokenCountPassesOverALinkAStrictCallerRefuses(t *testing.T) {
+	c, err := New(WithProvider(&tallying{stub{id: "first"}}), WithProvider(&taking{counted{tallying{stub{id: "second"}}, 7}}),
+		WithLossPolicy(llm.LossPolicy{Strict: true}), WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "second"}}},
+		))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cited := &llm.Text{Text: "hi", Extra: map[string]json.RawMessage{"citations": json.RawMessage(`[1]`)}, ExtraFrom: "x"}
+	req := llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{cited}}}}
+	if n, _, err := c.CountTokens(context.Background(), &req); err != nil || n != 7 {
+		t.Fatalf("n = %d, err = %v: what the first link would lose is refused, so the second counts", n, err)
 	}
 }
