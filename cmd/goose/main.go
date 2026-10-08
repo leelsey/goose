@@ -144,44 +144,14 @@ func run(args []string, stdout, stderr *os.File) error {
 		}
 	}
 
-	var tools *mcp.Manager
-	if !f.check {
-		tools, err = connectTools(context.Background(), cfg)
-		if err != nil {
-			return err
-		}
-		if tools == nil && (f.stdio || cfg.Server.MCPTools) {
-			tools = newToolManager()
-		}
-	}
-	if tools != nil {
-		defer tools.Close()
-		tools.Watch(context.Background(), 0, func(err error) {
-			logger.Warn("tool list refresh failed", "error", err.Error())
-		})
-	}
-
-	client, err := build(cfg, logger, sinks, tools)
+	gen, err := assemble(cfg, f, logger, sinks, metrics)
 	if err != nil {
 		return err
-	}
-	defer client.Close(context.Background())
-
-	calls := &inflight{}
-	if tools != nil && (f.stdio || cfg.Server.MCPTools) {
-		own := gooseTools(client, cfg, logger)
-		// The listener logs every request under -v, a call to /mcp among
-		// them; goose mcp has no listener, so its own tools say it instead.
-		if f.stdio && f.verbose {
-			own = logged(own, logger)
-		}
-		if err := tools.Serve("goose", calls.tools(own)...); err != nil {
-			return err
-		}
 	}
 	// goose mcp binds no port and speaks no vendor wire, so what the listener
 	// alone reads is neither checked nor listed for it.
 	if f.stdio && f.check {
+		defer gen.close()
 		fmt.Fprintf(stdout, "goose %s: configuration from %s is valid\n", version, origin)
 		for _, m := range cfg.MCP {
 			fmt.Fprintf(stdout, "  tools -> %s (not started)\n", m.Name)
@@ -190,43 +160,18 @@ func run(args []string, stdout, stderr *os.File) error {
 		return nil
 	}
 	if f.stdio {
-		err := serveStdio(tools, stdout, stderr, origin)
-		calls.settle(settleFor, logger)
+		defer gen.close()
+		err := serveStdio(gen.tools, stdout, stderr, origin)
+		gen.calls.settle(settleFor, logger)
 		if mem != nil && cfg.Usage.Summary {
 			summary(stderr, mem)
 		}
 		return err
 	}
-
-	codecs, err := buildCodecs(cfg.Formats)
-	if err != nil {
-		return err
-	}
-	srv, err := httpx.New(client, httpx.Options{
-		Codecs:          codecs,
-		APIKey:          cfg.Server.APIKey,
-		Keys:            serverKeys(cfg.Server.Keys),
-		CORS:            cfg.Server.CORS,
-		CORSOrigin:      cfg.Server.CORSOrigin,
-		Host:            cfg.Server.Host,
-		MaxBody:         int64(cfg.Server.MaxBodyMB) << 20,
-		Logger:          logger,
-		LogRequests:     f.verbose,
-		Passthrough:     cfg.Server.Passthrough,
-		MCP:             mcpHandler(tools),
-		MaxConcurrent:   cfg.Server.MaxConcurrent,
-		MaxPerMinute:    cfg.Server.MaxPerMinute,
-		ForwardedHeader: cfg.Server.ForwardedHeader,
-		Metrics:         metrics,
-		RedactUpstream:  cfg.Server.RedactUpstream,
-	})
-	if err != nil {
-		return err
-	}
-
 	if f.check {
+		defer gen.close()
 		fmt.Fprintf(stdout, "goose %s: configuration from %s is valid\n", version, origin)
-		for _, r := range srv.Routes() {
+		for _, r := range gen.srv.Routes() {
 			fmt.Fprintln(stdout, "  "+r)
 		}
 		for _, m := range cfg.MCP {
@@ -238,11 +183,15 @@ func run(args []string, stdout, stderr *os.File) error {
 		return nil
 	}
 
-	banner(stdout, cfg, origin, addr, srv.Routes(), tools)
+	banner(stdout, cfg, origin, addr, gen.srv.Routes(), gen.tools)
 
+	cur := &current{}
+	cur.gen.Store(gen)
+	defer func() { cur.gen.Load().close() }()
+	calls := &inflight{}
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           calls.handler(srv.Handler()),
+		Handler:           calls.handler(cur),
 		ReadHeaderTimeout: 30 * time.Second,
 		// A request body arrives in one go; only the answer is slow. Without
 		// this a client dribbling its body holds a connection, and a
@@ -254,6 +203,9 @@ func run(args []string, stdout, stderr *os.File) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
 
 	errs := make(chan error, 1)
 	go func() {
@@ -265,10 +217,22 @@ func run(args []string, stdout, stderr *os.File) error {
 		errs <- nil
 	}()
 
-	select {
-	case err := <-errs:
-		return err
-	case <-ctx.Done():
+	running := cfg
+serving:
+	for {
+		select {
+		case err := <-errs:
+			return err
+		case <-ctx.Done():
+			break serving
+		case <-hup:
+			next, err := reload(f, running, logger, sinks, metrics, cur)
+			if err != nil {
+				logger.Warn("the configuration was not reloaded, and the one already running still serves", "error", err.Error())
+				continue
+			}
+			running = next
+		}
 	}
 
 	// The first signal asks for the open requests to finish, and a stream can

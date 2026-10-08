@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 Leelsey
+// SPDX-License-Identifier: MIT
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"reflect"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/leelsey/goose"
+	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/mcp"
+	"github.com/leelsey/goose/usage"
+)
+
+// retireWithin bounds how long a configuration a reload replaced keeps its
+// backends' connections and its tool servers for the calls it took on. It is
+// the longest an answer is given to be written.
+const retireWithin = 60 * time.Minute
+
+// generation is one build of what the configuration describes: the client, its
+// tool servers and the handler in front of them. A reload builds the next one
+// beside it and retires this one once its calls are done; the listener, the
+// ledger and the metrics outlive every one of them.
+type generation struct {
+	client *goose.Client
+	tools  *mcp.Manager
+	srv    *httpx.Server
+	calls  *inflight
+}
+
+func assemble(cfg *Config, f flags, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics) (*generation, error) {
+	g := &generation{calls: &inflight{}}
+	if !f.check {
+		tools, err := connectTools(context.Background(), cfg)
+		if err != nil {
+			return nil, err
+		}
+		if tools == nil && (f.stdio || cfg.Server.MCPTools) {
+			tools = newToolManager()
+		}
+		g.tools = tools
+	}
+	if g.tools != nil {
+		g.tools.Watch(context.Background(), 0, func(err error) {
+			logger.Warn("tool list refresh failed", "error", err.Error())
+		})
+	}
+	client, err := build(cfg, logger, sinks, g.tools)
+	if err != nil {
+		g.close()
+		return nil, err
+	}
+	g.client = client
+	if g.tools != nil && (f.stdio || cfg.Server.MCPTools) {
+		own := gooseTools(client, cfg, logger)
+		// The listener logs every request under -v, a call to /mcp among
+		// them; goose mcp has no listener, so its own tools say it instead.
+		if f.stdio && f.verbose {
+			own = logged(own, logger)
+		}
+		if err := g.tools.Serve("goose", g.calls.tools(own)...); err != nil {
+			g.close()
+			return nil, err
+		}
+	}
+	if f.stdio {
+		return g, nil
+	}
+	codecs, err := buildCodecs(cfg.Formats)
+	if err != nil {
+		g.close()
+		return nil, err
+	}
+	g.srv, err = httpx.New(client, httpx.Options{
+		Codecs:          codecs,
+		APIKey:          cfg.Server.APIKey,
+		Keys:            serverKeys(cfg.Server.Keys),
+		CORS:            cfg.Server.CORS,
+		CORSOrigin:      cfg.Server.CORSOrigin,
+		Host:            cfg.Server.Host,
+		MaxBody:         int64(cfg.Server.MaxBodyMB) << 20,
+		Logger:          logger,
+		LogRequests:     f.verbose,
+		Passthrough:     cfg.Server.Passthrough,
+		MCP:             mcpHandler(g.tools),
+		MaxConcurrent:   cfg.Server.MaxConcurrent,
+		MaxPerMinute:    cfg.Server.MaxPerMinute,
+		ForwardedHeader: cfg.Server.ForwardedHeader,
+		Metrics:         metrics,
+		RedactUpstream:  cfg.Server.RedactUpstream,
+	})
+	if err != nil {
+		g.close()
+		return nil, err
+	}
+	return g, nil
+}
+
+func (g *generation) close() {
+	if g.client != nil {
+		_ = g.client.Close(context.Background())
+	}
+	if g.tools != nil {
+		_ = g.tools.Close()
+	}
+}
+
+// retire closes a generation a reload replaced once the calls it took on are
+// done, or once within has passed.
+func (g *generation) retire(within time.Duration, logger *slog.Logger) {
+	if !g.calls.drain(within) {
+		logger.Warn("the configuration a reload replaced was closed with calls still running", "waited", within)
+	}
+	g.close()
+}
+
+// current is the generation serving now. A request is held by the one it
+// reached until it is answered, so the one a reload replaces is never closed
+// under it.
+type current struct{ gen atomic.Pointer[generation] }
+
+func (c *current) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	for {
+		g := c.gen.Load()
+		if g.calls.enter() {
+			defer g.calls.leave()
+			g.srv.Handler().ServeHTTP(w, r)
+			return
+		}
+		// Only a generation already replaced turns a call away, so the one
+		// that replaced it is there to be read.
+		if c.gen.Load() == g {
+			http.Error(w, "goose is reloading", http.StatusServiceUnavailable)
+			return
+		}
+	}
+}
+
+// reload reads the configuration again and, where it builds, serves it in place
+// of the one running. What the listener itself was started with, and the
+// ledger and the metrics that outlive every build, take a restart to change.
+func reload(f flags, running *Config, logger *slog.Logger, sinks []usage.Sink, metrics *httpx.Metrics, cur *current) (*Config, error) {
+	cfg, origin, err := load(f.config)
+	if err != nil {
+		return nil, err
+	}
+	if err := apply(cfg, f); err != nil {
+		return nil, err
+	}
+	if len(cfg.Providers) == 0 {
+		return nil, fmt.Errorf("no providers configured")
+	}
+	if err := cfg.validate(true); err != nil {
+		return nil, err
+	}
+	if fixed := restartOnly(running, cfg); fixed != "" {
+		return nil, fmt.Errorf("%s changed, which takes a restart", fixed)
+	}
+	notes, err := cfg.resolveSecrets(os.Getenv, true)
+	if err != nil {
+		return nil, err
+	}
+	for _, note := range notes {
+		logger.Warn(note)
+	}
+	addr := net.JoinHostPort(cfg.Server.Host, strconv.Itoa(cfg.Server.Port))
+	if !cfg.Server.guarded() && !httpx.Loopback(cfg.Server.Host) {
+		return nil, fmt.Errorf("refusing to serve %s without an API key", addr)
+	}
+	if servesTools(cfg) && !cfg.Server.guarded() && !httpx.Loopback(cfg.Server.Host) {
+		return nil, fmt.Errorf("refusing to serve tool servers on %s without an API key", addr)
+	}
+	g, err := assemble(cfg, f, logger, sinks, metrics)
+	if err != nil {
+		return nil, err
+	}
+	old := cur.gen.Swap(g)
+	go old.retire(retireWithin, logger)
+	logger.Info("configuration reloaded", "from", origin, "routes", len(g.srv.Routes()))
+	return cfg, nil
+}
+
+// restartOnly names the first setting a reload cannot change, or is empty
+// where none of them did.
+func restartOnly(was, now *Config) string {
+	for _, s := range []struct {
+		name     string
+		was, now any
+	}{
+		{"server.host", was.Server.Host, now.Server.Host},
+		{"server.port", was.Server.Port, now.Server.Port},
+		{"server.tls_cert", was.Server.TLSCert, now.Server.TLSCert},
+		{"server.tls_key", was.Server.TLSKey, now.Server.TLSKey},
+		{"server.metrics", was.Server.Metrics, now.Server.Metrics},
+		{"[usage]", was.Usage, now.Usage},
+	} {
+		if !reflect.DeepEqual(s.was, s.now) {
+			return s.name
+		}
+	}
+	return ""
+}

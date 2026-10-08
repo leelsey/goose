@@ -58,6 +58,15 @@ func (f *inflight) running() int {
 }
 
 func (f *inflight) settle(within time.Duration, logger *slog.Logger) {
+	if !f.drain(within) {
+		logger.Warn("calls were still running at exit, so what they spent may be missing from the usage log",
+			"waited", within)
+	}
+}
+
+// drain turns away any call that arrives from now on and waits for the ones
+// running to finish, for no longer than within. It says whether they did.
+func (f *inflight) drain(within time.Duration) bool {
 	f.mu.Lock()
 	f.closing = true
 	f.mu.Unlock()
@@ -71,9 +80,9 @@ func (f *inflight) settle(within time.Duration, logger *slog.Logger) {
 	defer timer.Stop()
 	select {
 	case <-done:
+		return true
 	case <-timer.C:
-		logger.Warn("calls were still running at exit, so what they spent may be missing from the usage log",
-			"waited", within)
+		return false
 	}
 }
 

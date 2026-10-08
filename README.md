@@ -201,6 +201,15 @@ working directory is read only when `-c` names it, since that file chooses the c
 and the hosts its keys go to; one skipped there is named on stderr with the `-c` that would read
 it, and a start that finds no file at all says where one goes.
 
+`SIGHUP` reads the file again and serves it without closing the listener: providers, routes, keys,
+prices, tool servers and the rest of `[server]` are rebuilt beside the running ones, new requests go
+to the new build, and the old one is closed once the calls it took on are done. A file that does not
+check, or that moves the listener — `host`, `port`, `tls_cert`, `tls_key` — or changes `[usage]` or
+`server.metrics`, which outlive every build, is refused on stderr and the running configuration
+keeps serving. A new build starts afresh what the old one remembered: which backends were failing,
+the sessions an agent CLI issued, and how many requests each limit has counted. Variables are read
+again too, though a running process sees only the environment it was started with.
+
 A Bedrock `profile`, named there or by `AWS_PROFILE`, must hold a key pair in the shared credentials
 file; SSO, assume-role and `credential_process` profiles are not read. A named profile that cannot be
 used fails the call rather than falling back to the runtime's role, which would sign as somebody

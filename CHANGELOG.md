@@ -1110,6 +1110,10 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- `SIGHUP` serves the configuration file again without closing the listener,
+  and closes the build it replaced once that build's calls are done. A file
+  that does not check, or that changes what only a restart can, is refused and
+  the running configuration keeps serving.
 - Every request is named by `X-Request-Id`, kept from the client where it is
   one a log line can carry as written, and the answer, the log line and the
   ledger's `request` field carry it. `usage.WithRequest` names one for an

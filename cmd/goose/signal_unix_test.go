@@ -18,3 +18,10 @@ func raiseTerm(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func raiseHup(t *testing.T) {
+	t.Helper()
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+}

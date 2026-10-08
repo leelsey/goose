@@ -16,3 +16,8 @@ func raiseTerm(t *testing.T) {
 	t.Helper()
 	t.Fatal("a signal was raised on a platform that cannot deliver one")
 }
+
+func raiseHup(t *testing.T) {
+	t.Helper()
+	t.Skip("this platform has no signal a process can raise on itself")
+}
