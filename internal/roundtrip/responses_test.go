@@ -172,7 +172,8 @@ func itemField(item map[string]json.RawMessage, name string) string {
 }
 
 // emptyMessage says an item is a message that carries nothing: no content,
-// or only texts with no words and nothing but empty fields beside them.
+// or only refusals with no words, and texts with no words and nothing but
+// empty fields beside them.
 func emptyMessage(item map[string]json.RawMessage) bool {
 	if kind := itemField(item, "type"); kind != "" && kind != "message" {
 		return false
@@ -189,6 +190,13 @@ func emptyMessage(item map[string]json.RawMessage) bool {
 	for _, part := range parts {
 		switch itemField(part, "type") {
 		case "input_text", "output_text", "text":
+		case "refusal":
+			// A refusal that says nothing is read as nothing, whatever is
+			// written beside it.
+			if itemField(part, "refusal") != "" {
+				return false
+			}
+			continue
 		default:
 			return false
 		}

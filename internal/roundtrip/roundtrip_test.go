@@ -139,8 +139,9 @@ func compare(t testing.TB, sent string, got []byte, reported string) {
 	}
 
 	// The system turns a conversation leads with are its system prompt, which
-	// goes as one.
-	want, have := leadingSystemAsOne(roles(in["messages"])), leadingSystemAsOne(roles(out["messages"]))
+	// goes as one, and an assistant turn that follows one whose calls are not
+	// yet answered goes as part of it.
+	want, have := leadingSystemAsOne(joinedRoles(in["messages"])), leadingSystemAsOne(roles(out["messages"]))
 	if !reflect.DeepEqual(want, have) {
 		fail("messages", want, have)
 	}
@@ -158,6 +159,28 @@ func roles(v any) []string {
 			continue
 		}
 		role, _ := m["role"].(string)
+		out = append(out, role)
+	}
+	return out
+}
+
+// joinedRoles is roles with each assistant turn that follows an assistant turn
+// holding calls left out, as joined to it.
+func joinedRoles(v any) []string {
+	list, _ := v.([]any)
+	var out []string
+	calling := false
+	for _, entry := range list {
+		m, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		role, _ := m["role"].(string)
+		if role == "assistant" && calling {
+			continue
+		}
+		calls, _ := m["tool_calls"].([]any)
+		calling = role == "assistant" && len(calls) > 0
 		out = append(out, role)
 	}
 	return out
