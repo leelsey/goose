@@ -429,6 +429,7 @@ func Fold(s *llm.Stream, opts FoldOptions) (*llm.Response, error) {
 		f.Add(fr)
 	}
 	resp := f.Response(s.Meta(), s.Usage())
+	resp.Whole = s.Whole()
 	// The stream keeps every frame's notes as well as its own, so the answer
 	// takes those and what the folder noted itself. The folder's copy of the
 	// frames' notes as well counted each of them twice.

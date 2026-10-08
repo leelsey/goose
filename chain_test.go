@@ -1039,6 +1039,16 @@ func TestAnAnswerEndedShortOfTheBackendsEndIsNotTheBill(t *testing.T) {
 	if rows := partial.Records(); len(rows) != 1 || !cut(rows[0].Usage) {
 		t.Fatalf("rows = %+v: an answer handed back beside a failure was booked as the bill", rows)
 	}
+
+	// An agent that ran to its end and then said it failed, as one that ran
+	// out of turns does, reported what it used in full.
+	ended := usage.NewMemory()
+	c, _ = New(WithProvider(&stub{id: "p", err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "ran out of turns"},
+		resp: &llm.Response{Usage: llm.Usage{Prompt: 1000, Completion: 10, Reported: true}, Whole: true}}), WithUsage(ended))
+	_, _ = c.Chat(context.Background(), req())
+	if rows := ended.Records(); len(rows) != 1 || cut(rows[0].Usage) {
+		t.Fatalf("rows = %+v: an answer that ran to its end beside a failure was marked short", rows)
+	}
 }
 
 // unstreamed answers in one piece, as a backend that does not stream does.

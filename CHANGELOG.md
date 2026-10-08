@@ -1244,7 +1244,9 @@ were left alone.
   in another currency, one nobody measured, or one whose usage was not known in
   full, `input_unknown` or `output_unknown`, as an answer ended short of the
   backend's own end is marked, whether a failure, a policy's refusal or its
-  caller ended it.
+  caller ended it; one that ran to its end and then said it failed, as an
+  agent CLI out of turns does, is not, and `llm.Response.Whole` says so of an
+  answer handed back beside a failure.
   `goose.WithPricing`, which takes a `goose.Pricer`, and `usage.Prices`, a
   list of `usage.PriceRule` each holding a `usage.Price` whose `Of` prices one
   call's usage, do the same for an embedder.

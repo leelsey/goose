@@ -218,6 +218,30 @@ func TestFoldReturnsPartialWithError(t *testing.T) {
 	}
 }
 
+// A stream that ran to its end is folded into a whole answer, a failure it
+// said on the way notwithstanding; one that failed before its end is not.
+func TestFoldSaysTheAnswerRanToItsEnd(t *testing.T) {
+	said := llm.StaticStream(llm.StreamMeta{}, []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "done"}}},
+		{Stop: llm.StopEnd, TurnEnd: true, Usage: &llm.Usage{Prompt: 1, Completion: 1, Reported: true}},
+		{Err: &llm.Error{Kind: llm.KindUpstream, Message: "ran out of turns"}},
+	})
+	if resp, err := Fold(said, FoldOptions{}); err == nil || !resp.Whole {
+		t.Fatalf("whole = %v, err = %v: an answer that ran to its end read as cut short", resp.Whole, err)
+	}
+	i := 0
+	cut := llm.NewStream(llm.StreamMeta{}, func() (*llm.Frame, error) {
+		i++
+		if i == 1 {
+			return &llm.Frame{Delta: []llm.Part{&llm.Text{Text: "part"}}}, nil
+		}
+		return nil, errors.New("connection reset")
+	}, nil)
+	if resp, _ := Fold(cut, FoldOptions{}); resp.Whole {
+		t.Fatal("an answer cut short read as whole")
+	}
+}
+
 func TestFoldSurfacesInBandError(t *testing.T) {
 	s := llm.StaticStream(llm.StreamMeta{}, []*llm.Frame{
 		{Delta: []llm.Part{&llm.Text{Text: "start"}}},

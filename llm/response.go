@@ -49,7 +49,11 @@ type Response struct {
 	Stop    StopReason
 	Block   *Block
 
-	Usage       Usage
+	Usage Usage
+	// Whole says the backend's answer ran to its own end, for one handed
+	// back beside a failure, as a stream folded into an answer can be: what
+	// the backend said it used is then all it used.
+	Whole       bool
 	Attempts    []Attempted
 	Diagnostics Diagnostics
 	// Policy is the loss policy the answer was held to, so that whoever

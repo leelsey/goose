@@ -229,7 +229,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		rec.Started, rec.Elapsed, rec.Diagnostics = started, elapsed(started, c.now()), *pend.diags
 		if resp != nil {
 			// An answer handed back beside a failure is what came before it.
-			rec.Usage = cutShort(c.priced(p, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), cerr == nil)
+			rec.Usage = cutShort(c.priced(p, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), cerr == nil || resp.Whole)
 			resp.Usage = rec.Usage
 		}
 
