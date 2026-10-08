@@ -355,6 +355,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			out = append(out, &llm.ToolUse{ID: id, Name: p.FunctionCall.Name, Args: p.FunctionCall.Args, Signature: sig, Signer: signer})
 			diags = append(diags, besideLost(item, "call", "functionCall", "thoughtSignature")...)
+			diags = append(diags, insideLost(item, "functionCall", "call", "id", "name", "args")...)
 		case p.FunctionResponse != nil:
 			id := p.FunctionResponse.ID
 			if id == "" {
@@ -363,6 +364,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			out = append(out, &llm.ToolResult{ID: id, Name: p.FunctionResponse.Name,
 				Content: []llm.Part{&llm.Text{Text: string(p.FunctionResponse.Response)}}})
 			diags = append(diags, besideLost(item, "tool result", "functionResponse")...)
+			diags = append(diags, insideLost(item, "functionResponse", "tool result", "id", "name", "response")...)
 		case p.Thought && (p.InlineData != nil || p.FileData != nil):
 			// An image a model drew while it thought, as Gemini's image models
 			// do before the one they answer with, is not one of the answer's:
@@ -506,6 +508,20 @@ func beside(f *llm.File, item json.RawMessage, fields []string) *llm.File {
 		f.Extra, f.ExtraFrom = extra, Name
 	}
 	return f
+}
+
+// insideLost names what a call or its result says beyond what goose reads of
+// it, such as the images a result carries beside its response.
+func insideLost(item json.RawMessage, holder, what string, read ...string) llm.Diagnostics {
+	extra := wirecore.CarriedFolded(heldBy(item, holder), read...)
+	if len(extra) == 0 {
+		return nil
+	}
+	return llm.Diagnostics{{
+		Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+		Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(extra),
+		Detail: "what a " + what + " says beyond its name and its " + read[len(read)-1] + " has no place in goose, so it went without it",
+	}}
 }
 
 // besideLost names what a part said beside what it holds where no part goose

@@ -381,10 +381,12 @@ func TestARefusalFlattenedToTextIsReportedOnce(t *testing.T) {
 // and each is named.
 func TestWhatAPartSaysBesideWhatGooseHoldsNoPlaceForIsNamed(t *testing.T) {
 	for name, part := range map[string]string{
-		"thought": `{"text":"why","thought":true,"partMetadata":{"k":1}}`,
-		"call":    `{"functionCall":{"name":"f","args":{}},"partMetadata":{"k":1}}`,
-		"result":  `{"functionResponse":{"name":"f","response":{}},"partMetadata":{"k":1}}`,
-		"image":   `{"inlineData":{"mimeType":"image/png","data":"AAAA"},"partMetadata":{"k":1}}`,
+		"thought":         `{"text":"why","thought":true,"partMetadata":{"k":1}}`,
+		"call":            `{"functionCall":{"name":"f","args":{}},"partMetadata":{"k":1}}`,
+		"result":          `{"functionResponse":{"name":"f","response":{}},"partMetadata":{"k":1}}`,
+		"image":           `{"inlineData":{"mimeType":"image/png","data":"AAAA"},"partMetadata":{"k":1}}`,
+		"inside a result": `{"functionResponse":{"name":"shot","response":{"ok":true},"parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"}}]}}`,
+		"inside a call":   `{"functionCall":{"name":"f","args":{},"willContinue":true}}`,
 	} {
 		_, diags, err := DecodeParts([]json.RawMessage{json.RawMessage(part)})
 		if err != nil || !diags.Has(llm.DropExtraField) {
