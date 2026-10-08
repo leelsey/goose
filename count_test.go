@@ -6,7 +6,9 @@ package goose
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/route"
@@ -105,5 +107,56 @@ func TestATokenCountPassesOverALinkAStrictCallerRefuses(t *testing.T) {
 	req := llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{cited}}}}
 	if n, _, err := c.CountTokens(context.Background(), &req); err != nil || n != 7 {
 		t.Fatalf("n = %d, err = %v: what the first link would lose is refused, so the second counts", n, err)
+	}
+}
+
+// recovering failed its first call, and counts slowly.
+type recovering struct {
+	tallying
+	failed            atomic.Bool
+	counting, release chan struct{}
+}
+
+func (r *recovering) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response, error) {
+	if !r.failed.Swap(true) {
+		return nil, &llm.Error{Kind: llm.KindUpstream, Status: 503, Sent: true, Message: "down"}
+	}
+	return r.tallying.Complete(ctx, a)
+}
+
+func (r *recovering) CountTokens(context.Context, *llm.Attempt) (int, error) {
+	close(r.counting)
+	<-r.release
+	return 42, nil
+}
+
+// A count says nothing of how a backend answers, so it does not take the one
+// call a breaker lets through to find out whether the backend has recovered.
+func TestATokenCountLeavesTheBreakersProbeToACall(t *testing.T) {
+	p := &recovering{tallying: tallying{stub{id: "only"}}, counting: make(chan struct{}), release: make(chan struct{})}
+	c, err := New(WithProvider(p), WithBreaker(Breaker{Failures: 1, Cooldown: time.Millisecond}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := func() *llm.Request {
+		return &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}}
+	}
+	if _, err := c.Chat(context.Background(), req()); err == nil {
+		t.Fatal("the first call was meant to fail")
+	}
+	time.Sleep(10 * time.Millisecond)
+	counted := make(chan error, 1)
+	go func() {
+		_, _, err := c.CountTokens(context.Background(), req())
+		counted <- err
+	}()
+	<-p.counting
+	_, err = c.Chat(context.Background(), req())
+	close(p.release)
+	if err != nil {
+		t.Fatalf("err = %v: a count in flight held the call that would find the backend recovered", err)
+	}
+	if err := <-counted; err != nil {
+		t.Fatal(err)
 	}
 }

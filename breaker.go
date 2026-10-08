@@ -77,6 +77,18 @@ func (b *breakers) allow(provider string) (probe, bool) {
 	return s.probe, true
 }
 
+// open says the breaker would turn a call away now, without taking the probe
+// a call let through after the cooldown is owed.
+func (b *breakers) open(provider string) bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.state[provider]
+	return s != nil && s.failures >= b.policy.Failures && b.now().Sub(s.openedAt) < b.policy.Cooldown
+}
+
 func (b *breakers) abandoned(provider string, p probe) {
 	if b == nil {
 		return

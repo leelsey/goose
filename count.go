@@ -66,14 +66,12 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 	for _, d := range cc.noted {
 		diags.Note(a.Policy.Apply(d))
 	}
-	pr, ok := c.breaker.allow(target.Provider)
-	if !ok {
+	// A count says nothing of how the backend answers, so it takes no probe a
+	// call recovering the backend would be let through on.
+	if c.breaker.open(target.Provider) {
 		*skipped = append(*skipped, a.Policy.Apply(breakerOpen(target.Provider)))
 		return 0, nil, llm.Errorf(llm.KindOverloaded, "%s has been failing and was skipped", target.Provider), true
 	}
-	// A count says nothing of how the backend answers, so a probe it was let
-	// through on is given back for a call to take.
-	defer c.breaker.abandoned(target.Provider, pr)
 	refused := func(err error) (int, llm.Diagnostics, *llm.Error, bool) {
 		e := llm.AsError(err)
 		e.Provider, e.Model = target.Provider, a.Model
