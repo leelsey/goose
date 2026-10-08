@@ -219,7 +219,15 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 				if m.Role == llm.RoleAssistant {
 					kind = "output_text"
 				}
-				content = append(content, map[string]any{"type": kind, "text": v.Text})
+				text := map[string]any{"type": kind, "text": v.Text}
+				if v.ExtraFrom == openairesp.Name {
+					for k, raw := range v.Extra {
+						if _, taken := text[k]; !taken {
+							text[k] = raw
+						}
+					}
+				}
+				content = append(content, text)
 			case *llm.Refusal:
 				content = append(content, map[string]any{"type": "refusal", "refusal": v.Text})
 			case *llm.Image:

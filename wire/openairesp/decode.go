@@ -389,8 +389,14 @@ func decodeContent(raw json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
 		case "input_text", "output_text", "text":
 			var s string
 			_ = field(item, "text", &s)
-			if s != "" {
-				parts = append(parts, &llm.Text{Text: s})
+			t := &llm.Text{Text: s}
+			// What an answer wrote beside its text, its annotations among
+			// them, goes back with it when a client replays the answer.
+			if extra := wirecore.Carried(item, "type", "text"); len(extra) > 0 {
+				t.Extra, t.ExtraFrom = extra, Name
+			}
+			if s != "" || len(t.Extra) > 0 {
+				parts = append(parts, t)
 			}
 		case "refusal":
 			var s string
