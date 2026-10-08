@@ -504,3 +504,16 @@ func TestWhatAGeminiPartSaysBesideATextTravels(t *testing.T) {
 		t.Fatalf("diagnostics %q: what Gemini wrote beside its call went without a word", d)
 	}
 }
+
+// A file part whose type says it is an image is an image, which a backend that
+// reads no other file still reads.
+func TestAFilePartTypedAsAnImageGoesAsOne(t *testing.T) {
+	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, openaichat.New(openaichat.Options{}), "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"user","content":[{"type":"file","file":{"file_data":"data:image/png;base64,`+png+`"}},{"type":"text","text":"what?"}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"type":"image"`) {
+		t.Fatalf("status = %d, sent %s: an image sent as a file was refused by a backend that reads images", rec.Code, *sent)
+	}
+}

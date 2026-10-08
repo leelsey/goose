@@ -67,8 +67,9 @@ were left alone.
   anything is sent, and the chain walks on. `image/jpg` is sent as the
   `image/jpeg` these backends take, an image or a file whose type says only
   that it is bytes is sent as what its bytes say, to Gemini and to an MCP
-  client as well, and Bedrock is no longer handed a whole media type as an
-  image format.
+  client as well, a file whose type or bytes say it is an image is sent as
+  one, its name, which no image has a field for, named as lost, and Bedrock is
+  no longer handed a whole media type as an image format.
 - A route chain stopped at the first link that failed for a reason the next one
   might not have shared: a revoked key, a model that backend does not serve, a
   region that refused. It now walks on for those and stops only where walking on

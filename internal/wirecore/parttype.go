@@ -30,14 +30,10 @@ func ImageNameLost(format string) llm.Diagnostic {
 	}
 }
 
-// ImageBytes says bytes whose type was given only as bytes, or not at all, are
-// an image by what they show, and so travel as one: every wire has a part for
-// an image, and a backend that reads images may read no other file.
+// ImageBytes says bytes sent as a file are an image, by the type they were
+// given or, where that says only that they are bytes, by what they show, and so
+// travel as one: every wire has a part for an image, and a backend that reads
+// images may read no other file.
 func ImageBytes(mime string, data []byte) bool {
-	base, _, _ := strings.Cut(mime, ";")
-	switch strings.ToLower(strings.TrimSpace(base)) {
-	case "", "application/octet-stream":
-		return llm.IsImage((&llm.File{Data: data}).MediaType())
-	}
-	return false
+	return llm.IsImage((&llm.File{MIME: mime, Data: data}).MediaType())
 }
