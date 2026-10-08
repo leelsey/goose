@@ -727,3 +727,18 @@ func TestTheUnspecifiedModeIsTheDefault(t *testing.T) {
 		t.Fatalf("status = %d, body %s: a strict caller was refused for the default mode", rec.Code, rec.Body)
 	}
 }
+
+// A breakpoint written as null on a block carried as written is none, and
+// spends nothing of the budget.
+func TestANullBreakpointSpendsNothing(t *testing.T) {
+	cc := `"cache_control":{"type":"ephemeral"}`
+	body := `{"model":"m","max_tokens":16,"system":[{"type":"text","text":"s",` + cc + `}],"tools":[{"name":"f","input_schema":{"type":"object"},` + cc + `}],` +
+		`"messages":[{"role":"user","content":[{"type":"search_result","source":"s","title":"t","content":[],"cache_control":null},{"type":"text","text":"a",` + cc + `}]},` +
+		`{"role":"assistant","content":"b"},{"role":"user","content":[{"type":"text","text":"c",` + cc + `}]}]}`
+	cup, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
+	crec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
+	if d := crec.Header().Get(httpx.DiagnosticsHeader); strings.Count(*sent, `"cache_control":{`) != 4 || strings.Contains(d, llm.DropCacheHint) {
+		t.Fatalf("diagnostics %q, sent %s: a null breakpoint spent the budget", d, *sent)
+	}
+}

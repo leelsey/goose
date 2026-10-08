@@ -764,7 +764,7 @@ func trimCacheHints(req *llm.Request, caps llm.Capabilities) int {
 					if json.Unmarshal(r.JSON, &block) != nil {
 						continue
 					}
-					if _, marked := block["cache_control"]; !marked {
+					if marked, ok := block["cache_control"]; !ok || string(marked) == "null" {
 						continue
 					}
 					if left > 0 {
