@@ -609,3 +609,26 @@ func TestAPassthroughNamesAnthropicsOwnID(t *testing.T) {
 		t.Fatalf("headers = %v: what a backend put on goose's own headers is not what goose measured or noted", resp.Header)
 	}
 }
+
+// A forwarded call to a backend that refused the connection carried nothing,
+// and is booked as not sent rather than as a cost nobody measured.
+func TestAForwardedCallThatNeverConnectedWasNotSent(t *testing.T) {
+	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := gone.URL
+	gone.Close()
+	p, err := anthropic.New(anthropic.Options{ID: "a", BaseURL: url, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := New(c, Options{Passthrough: "a", Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/batches", strings.NewReader(`{}`)))
+	if rows := mem.Records(); len(rows) != 1 || rows[0].Sent {
+		t.Fatalf("rows = %+v: nothing reached the backend", rows)
+	}
+	if _, unmeasured := mem.Stats(); unmeasured != 0 {
+		t.Fatalf("unmeasured = %d: a call that never left cost nothing nobody counted", unmeasured)
+	}
+}

@@ -6,6 +6,7 @@ package httpcore
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -303,5 +304,30 @@ func TestARequestThatNeverConnectedWasNotSent(t *testing.T) {
 	_, err = (&Caller{Provider: "p"}).Do(context.Background(), Request{URL: hung.URL, Body: []byte(`{}`)})
 	if e := llm.AsError(err); e == nil || !e.Sent {
 		t.Fatalf("err = %+v: a request that reached the backend may have been billed", e)
+	}
+}
+
+// A connection that was never made carried nothing, whether a deadline or the
+// caller leaving ended the dial or the wait before trying again.
+func TestARequestEndedBeforeItConnectedWasNotSent(t *testing.T) {
+	hanging := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, &net.OpError{Op: "dial", Net: network, Err: ctx.Err()}
+	}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := (&Caller{Provider: "p", HTTP: hanging}).Do(ctx, Request{URL: "http://leelsey.com/", Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Kind != llm.KindTimeout || e.Sent {
+		t.Fatalf("err = %+v: a dial the deadline ended carried nothing", e)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	ctx, cancel = context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err = (&Caller{Provider: "p", MaxRetries: 3, Backoff: time.Second}).Do(ctx, Request{URL: url, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Sent {
+		t.Fatalf("err = %+v: the wait after a refused connection ended, and nothing had been sent", e)
 	}
 }

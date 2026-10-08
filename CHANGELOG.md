@@ -37,8 +37,11 @@ were left alone.
   `X-Goose-Diagnostics` headers, which a client reads as what goose measured
   or noted. They are no longer forwarded.
 - A backend that refused the connection was booked as a call sent and not
-  measured, as if it might have billed something nobody counted. A request
-  that never connected is booked as not sent.
+  measured, as if it might have billed something nobody counted. A request is
+  now booked as sent only once it was written to the backend, on the routed
+  path and the passthrough alike, whether the connection was refused, never
+  made before a deadline or the caller left, or the caller left while goose
+  waited to try again.
 - A backend's answer id or service tier holding a control character was put on
   the answer's `X-Goose-Session` or `X-Goose-Usage` header as it was, and a
   client that met it dropped the whole response. Header values are cleaned of

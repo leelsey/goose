@@ -12,9 +12,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/leelsey/goose/llm"
@@ -101,9 +103,12 @@ func (c *Caller) Do(ctx context.Context, req Request) (*http.Response, error) {
 		case <-ctx.Done():
 			// Not booked here: the caller's own error carries Sent, so this
 			// attempt is on the row the chain writes for it. Booking it again
-			// would put one upstream request on the ledger twice.
+			// would put one upstream request on the ledger twice. It was sent
+			// only if the attempt before the wait was.
 			timer.Stop()
-			return nil, cancelled(why(ctx), c.Provider)
+			e := cancelled(why(ctx), c.Provider)
+			e.Sent = last.Sent
+			return nil, e
 		case <-timer.C:
 		}
 		if last.Sent {
@@ -151,19 +156,9 @@ func (c *Caller) once(ctx context.Context, req Request) (*http.Response, *llm.Er
 	if client == nil {
 		client = http.DefaultClient
 	}
-	resp, err := client.Do(r)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, cancelled(why(ctx), c.Provider)
-		}
-		// A connection that was never made carried nothing to bill; any
-		// other failure may have come after the request went.
-		var op *net.OpError
-		dialled := errors.As(err, &op) && op.Op == "dial"
-		return nil, &llm.Error{
-			Kind: llm.KindTransport, Provider: c.Provider, Message: err.Error(),
-			Sent: !dialled, Retryable: true, Err: err,
-		}
+	resp, serr := Send(ctx, client, c.Provider, r)
+	if serr != nil {
+		return nil, serr
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if max := req.Limits.MaxResponseBytes; max > 0 {
@@ -176,6 +171,38 @@ func (c *Caller) once(ctx context.Context, req Request) (*http.Response, *llm.Er
 	if c.Refine != nil {
 		c.Refine(e)
 	}
+	return nil, e
+}
+
+// Send makes a request and names what went wrong: the caller leaving or a
+// deadline passing as such, anything else as the transport failing. Whether it
+// was sent is whether the request was written: one that never reached the
+// backend, on a connection never made or never used, carried nothing to bill.
+// A transport that says nothing of its connections, as one an embedder wrote
+// may not, is taken to have sent whatever did not fail to dial.
+func Send(ctx context.Context, client *http.Client, provider string, r *http.Request) (*http.Response, *llm.Error) {
+	var traced, wrote atomic.Bool
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+		GetConn: func(string) { traced.Store(true) },
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				wrote.Store(true)
+			}
+		},
+	}))
+	resp, err := client.Do(r)
+	if err == nil {
+		return resp, nil
+	}
+	var e *llm.Error
+	if ctx.Err() != nil {
+		e = cancelled(why(ctx), provider)
+	} else {
+		e = &llm.Error{Kind: llm.KindTransport, Provider: provider, Message: err.Error(), Retryable: true, Err: err}
+	}
+	var op *net.OpError
+	dialled := errors.As(err, &op) && op.Op == "dial"
+	e.Sent = wrote.Load() || !traced.Load() && !dialled
 	return nil, e
 }
 

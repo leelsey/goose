@@ -571,9 +571,9 @@ func (p *Provider) Pass(ctx context.Context, r *llm.PassRequest) (*llm.PassRespo
 	if client == nil {
 		client = http.DefaultClient
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, httpcore.ReadError(ctx, p.ID(), err)
+	resp, serr := httpcore.Send(ctx, client, p.ID(), req)
+	if serr != nil {
+		return nil, serr
 	}
 	return &llm.PassResponse{Status: resp.StatusCode, Header: resp.Header, Body: resp.Body}, nil
 }
