@@ -536,7 +536,11 @@ func outsideOf(a *llm.Attempt, among []string) bool {
 	if len(tools) == 0 {
 		tools = a.Request.Tools
 	}
-	return slices.ContainsFunc(tools, func(t llm.Tool) bool { return !slices.Contains(among, t.Name) })
+	narrowed := make(map[string]bool, len(among))
+	for _, name := range among {
+		narrowed[name] = true
+	}
+	return slices.ContainsFunc(tools, func(t llm.Tool) bool { return !narrowed[t.Name] })
 }
 
 // systemNamed says a system turn the conversation leads with names its

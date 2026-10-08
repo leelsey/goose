@@ -10,9 +10,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/openai"
@@ -190,5 +192,31 @@ func TestASessionAndAModelABackendNamedAreHeldToSoMuch(t *testing.T) {
 				t.Fatalf("a diagnostic named a model of %d bytes on the row", len(d.Model))
 			}
 		}
+	}
+}
+
+// A call narrowed to many functions is weighed against the tools a backend is
+// offered in time they take, not their number again for each.
+func TestANarrowingOfManyFunctionsIsWeighedInTimeTheyTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	var decls, names strings.Builder
+	for i := range 60000 {
+		if i > 0 {
+			decls.WriteString(",")
+			names.WriteString(",")
+		}
+		fmt.Fprintf(&decls, `{"name":"f%d"}`, i)
+		fmt.Fprintf(&names, `"f%d"`, i)
+	}
+	up, _ := recorder(t, gptAnswer)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	start := time.Now()
+	rec := proxyTo(t, p, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[`+decls.String()+`]}],`+
+			`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[`+names.String()+`]}}}`)
+	if took := time.Since(start); rec.Code != http.StatusOK || took > 2*time.Second {
+		t.Fatalf("status = %d, took %v: each tool was looked for among every name", rec.Code, took)
 	}
 }
