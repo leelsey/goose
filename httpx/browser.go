@@ -149,7 +149,7 @@ func (s *Server) foreignOrigin(r *http.Request) bool {
 var corsHeaders = []string{
 	"Authorization", "Content-Type", "x-api-key", "x-goog-api-key", "x-goog-api-client",
 	"anthropic-version", "anthropic-beta", "anthropic-dangerous-direct-browser-access",
-	ProviderHeader,
+	ProviderHeader, RequestIDHeader,
 }
 
 const stainless = "x-stainless-"

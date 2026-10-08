@@ -139,3 +139,20 @@ func TestKeysThatCannotBeToldApartAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// One tenant of a shared proxy is not told the others' names or spend.
+func TestTheMetricsAreTheOperatorsAlone(t *testing.T) {
+	srv, _, _ := keyed(t, Options{APIKey: "operator", Keys: []Key{{Name: "alice", Secret: "alice-secret"}}})
+	for key, want := range map[string]int{"operator": 200, "alice-secret": 403} {
+		req, _ := http.NewRequest("GET", srv.URL+"/metrics", nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s: status = %d, want %d", key, resp.StatusCode, want)
+		}
+	}
+}

@@ -556,3 +556,31 @@ func TestTheProxyKeyAndTheCallersMayBeOnEitherHeader(t *testing.T) {
 		})
 	}
 }
+
+// The request's id is this proxy's: it is not handed to the backend, and the
+// answer carries it once, with the backend's own beside it under its own name.
+func TestAPassthroughKeepsTheRequestIDItsOwn(t *testing.T) {
+	var seen []string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Values(RequestIDHeader)
+		w.Header().Set(RequestIDHeader, "req_upstream_123")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(up.Close)
+	p, err := anthropic.New(anthropic.Options{ID: "a", BaseURL: up.URL, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server(t, p, Options{Passthrough: "a", Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	resp := post(t, srv, "/v1/messages/batches", `{}`, http.Header{RequestIDHeader: {"client-trace-1"}})
+	defer resp.Body.Close()
+	if len(seen) != 0 {
+		t.Fatalf("the backend was handed %q", seen)
+	}
+	if ids := resp.Header.Values(RequestIDHeader); len(ids) != 1 || ids[0] != "client-trace-1" {
+		t.Fatalf("ids = %q: the answer is named once, by this proxy's id", ids)
+	}
+	if got := resp.Header.Get(UpstreamRequestIDHeader); got != "req_upstream_123" {
+		t.Fatalf("upstream id = %q", got)
+	}
+}

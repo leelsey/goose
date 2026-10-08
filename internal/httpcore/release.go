@@ -8,8 +8,16 @@ import "context"
 type releaseKey struct{}
 
 // WithRelease hands a request the means to give back whatever admitted it, for
-// a handler whose answer goes on long after its work is done.
+// a handler whose answer goes on long after its work is done. Each layer that
+// admitted the request adds its own, and Release gives back every one.
 func WithRelease(ctx context.Context, release func()) context.Context {
+	if outer, ok := ctx.Value(releaseKey{}).(func()); ok {
+		inner := release
+		release = func() {
+			inner()
+			outer()
+		}
+	}
 	return context.WithValue(ctx, releaseKey{}, release)
 }
 

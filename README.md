@@ -243,7 +243,8 @@ or `api_key_env`, and a variable held back is named on stderr. OpenAI's regional
 
 Every request is named by `X-Request-Id`: the one a client or a proxy in front sent, where it is
 letters, digits and `.`, `_`, `:` or `-`, up to 128 of them, or a fresh one. The answer, the log
-line and every ledger row the request books carry it, and it is not sent upstream.
+line and every ledger row the request books carry it, and it is not sent upstream; a forwarded
+call's answer carries the backend's own id as `X-Upstream-Request-Id`.
 `server.metrics` serves `GET /metrics` for a scraper, with the time each request took as a
 histogram by client format; `server.max_concurrent` and
 `server.max_per_minute` bound what callers can take. The allowance is keyed on what a caller has
@@ -255,7 +256,8 @@ or the connection's otherwise. A proxy several callers share gives each a key of
 `[[server.key]]`, by name: the usage ledger and `/metrics` say whose each call and each token was,
 one key can be rotated or turned away without the rest, and each has an allowance to itself, its
 own `max_per_minute` where it sets one. Keys are held as digests and compared in time that says
-nothing about which matched or how much of one did. A `subscriptions/listen` stream on `/mcp` gives its slot back once
+nothing about which matched or how much of one did. `/metrics`, which names every caller and what
+each spent, answers only `server.api_key`, the operator's. A `subscriptions/listen` stream on `/mcp` gives its slot back once
 it is acknowledged, since from then on it only waits; at most 256 are open at once, and one past
 that is refused with `503`. `server.tls_cert` and `server.tls_key` serve HTTPS: off loopback a
 plaintext listener hands every credential to anything on the path, and the binary says so at

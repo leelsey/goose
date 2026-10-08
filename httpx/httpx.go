@@ -163,7 +163,7 @@ func New(c *goose.Client, o Options) (*Server, error) {
 		s.routes = append(s.routes, "POST /mcp -> tool servers")
 	}
 	if o.Metrics != nil {
-		s.mux.Handle("GET /metrics", o.Metrics.Handler())
+		s.mux.Handle("GET /metrics", s.operatorOnly(o.Metrics.Handler()))
 		s.routes = append(s.routes, "GET /metrics -> counters")
 	}
 	s.mux.HandleFunc("GET /health", s.health)
@@ -386,7 +386,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Access-Control-Allow-Headers", allowedHeaders(r.Header.Get("Access-Control-Request-Headers")))
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Expose-Headers", strings.Join([]string{UsageHeader, SessionHeader, ProviderHeader, DiagnosticsHeader, RequestIDHeader, "Retry-After"}, ", "))
+		w.Header().Set("Access-Control-Expose-Headers", strings.Join([]string{UsageHeader, SessionHeader, ProviderHeader, DiagnosticsHeader, RequestIDHeader, UpstreamRequestIDHeader, "Retry-After"}, ", "))
 		if r.Method == http.MethodOptions {
 			w.Header().Add("Vary", "Access-Control-Request-Headers")
 			w.WriteHeader(http.StatusNoContent)
@@ -564,13 +564,17 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(DiagnosticsHeader, llm.PolicyKeyWithheld)
 	}
 	started := s.client.Env().Clock()
+	// The request's id is this proxy's, and stays here: it is not the
+	// backend's to log, least of all one goose would not log itself.
+	header := r.Header.Clone()
+	header.Del(RequestIDHeader)
 	resp, err := passer.Pass(r.Context(), &llm.PassRequest{
 		// The raw, still-escaped path: the decoded r.URL.Path turns an
 		// encoded "%2F" into a literal separator and an encoded "%3F" into a
 		// literal '?', either of which a string-joined, reparsed URL would
 		// then read as real path or query structure rather than opaque text.
 		Method: r.Method, Path: r.URL.EscapedPath(), Query: withoutCredentials(r.URL.RawQuery),
-		Header: r.Header, Body: r.Body, Key: key,
+		Header: header, Body: r.Body, Key: key,
 	})
 	// Nobody counts what a forwarded call used, which is not the same as it
 	// having used nothing; one that never left used nothing.
@@ -613,13 +617,18 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request) {
 	}
 	s.client.Record(context.WithoutCancel(r.Context()), rec, "passthrough")
 	defer resp.Body.Close()
-	var drop []string
+	// The answer is named by this proxy's id; the backend's own, which its
+	// support asks for, goes on a header of its own rather than beside it.
+	drop := []string{RequestIDHeader}
+	if id := resp.Header.Get(RequestIDHeader); id != "" {
+		w.Header().Set(UpstreamRequestIDHeader, id)
+	}
 	if s.opts.CORS {
 		// cors() already set these on w.Header() as the one answer this proxy
 		// gives; an upstream that answers CORS itself, such as Ollama or
 		// Anthropic's own browser access, must not add a second value beside
 		// them.
-		drop = corsResponseHeaders
+		drop = append(drop, corsResponseHeaders...)
 	}
 	httpcore.ForwardHeader(w.Header(), resp.Header, drop...)
 	w.WriteHeader(resp.Status)

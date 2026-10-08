@@ -1113,7 +1113,8 @@ were left alone.
   every vendor's answer crossing the proxy on its own wire, a stream from any
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
-  Azure and Workers AI, each only when its model is named.
+  Azure and Workers AI: the first three only when their model is named, since
+  their credentials are often set for other reasons.
 - `mcp.Manager.Version` and `mcp.Options.Version` say which version goose
   gives the tool servers it dials and the clients it serves, so two embedders
   in one process no longer share it through `mcp.SetVersion`, which is kept
@@ -1124,12 +1125,16 @@ were left alone.
   is. `goose.Client.CountTokens` and `llm.Counter` do the same for an
   embedder.
 - `SIGHUP` serves the configuration file again without closing the listener,
-  and closes the build it replaced once that build's calls are done. A file
+  and closes the build it replaced once that build's calls are done; a tool
+  server's notification stream, which only waits, is ended so that its client
+  listens to the new build. A file
   that does not check, or that changes what only a restart can, is refused and
   the running configuration keeps serving.
 - Every request is named by `X-Request-Id`, kept from the client where it is
   one a log line can carry as written, and the answer, the log line and the
-  ledger's `request` field carry it. `usage.WithRequest` names one for an
+  ledger's `request` field carry it. It is not forwarded upstream, and a
+  forwarded call's answer carries the backend's own id as
+  `X-Upstream-Request-Id`. `usage.WithRequest` names one for an
   embedder.
 - `/metrics` serves the time a request took as a histogram,
   `goose_request_duration_seconds`, whose `_sum` and `_count` are the series
@@ -1142,8 +1147,8 @@ were left alone.
   `goose.WithPricing` and `usage.Prices` do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
-  tokens by it, and each key has an allowance to itself or its own
-  `max_per_minute`. `httpx.Options.Keys` and `usage.WithCaller` do the same for
+  tokens by it and answers only the operator's `server.api_key`, and each key
+  has an allowance to itself or its own `max_per_minute`. `httpx.Options.Keys` and `usage.WithCaller` do the same for
   an embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
   `llm.Capabilities.FileTypes`, `llm.Renders.Files` and `drop.file` beside it.

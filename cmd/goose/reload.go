@@ -12,11 +12,13 @@ import (
 	"os"
 	"reflect"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/mcp"
 	"github.com/leelsey/goose/usage"
 )
@@ -67,7 +69,13 @@ func assemble(cfg *Config, f flags, logger *slog.Logger, sinks []usage.Sink, met
 		if f.stdio && f.verbose {
 			own = logged(own, logger)
 		}
-		if err := g.tools.Serve("goose", g.calls.tools(own)...); err != nil {
+		// Over a pipe a call is counted here; over HTTP the request that
+		// carries it was counted already, and counting it again would turn it
+		// away from a build being replaced after it had been let in.
+		if f.stdio {
+			own = g.calls.tools(own)
+		}
+		if err := g.tools.Serve("goose", own...); err != nil {
 			g.close()
 			return nil, err
 		}
@@ -132,8 +140,14 @@ func (c *current) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
 		g := c.gen.Load()
 		if g.calls.enter() {
-			defer g.calls.leave()
-			g.srv.Handler().ServeHTTP(w, r)
+			// A request that goes on only waiting, as a tool server's
+			// notification stream does, gives its build back once it says
+			// so, or a reload would keep the build it replaced for as long
+			// as the client listens.
+			var once sync.Once
+			leave := func() { once.Do(g.calls.leave) }
+			defer leave()
+			g.srv.Handler().ServeHTTP(w, r.WithContext(httpcore.WithRelease(r.Context(), leave)))
 			return
 		}
 		// Only a generation already replaced turns a call away, so the one

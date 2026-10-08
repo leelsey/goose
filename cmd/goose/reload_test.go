@@ -4,6 +4,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +16,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/leelsey/goose"
+	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/internal/httpcore"
+	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/ollama"
+	"github.com/leelsey/goose/wire"
+	"github.com/leelsey/goose/wire/openaichat"
 )
 
 // ollamaNamed is a backend that answers every chat with its own name.
@@ -195,3 +205,82 @@ base_url = "`+base+`"
 }
 
 func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// A request that goes on only waiting, as a tool server's notification stream
+// does, gives its build back once it says so, so a reload closes the build it
+// replaced rather than keeping it for as long as the client listens.
+func TestAWaitingStreamDoesNotHoldTheBuildItReached(t *testing.T) {
+	c, err := goose.New(goose.WithProvider(mustOllama(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, done := make(chan struct{}), make(chan struct{})
+	listen := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpcore.Release(r.Context())
+		close(started)
+		<-done
+	})
+	srv, err := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openaichat.New(openaichat.Options{})}, MCP: listen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &generation{client: c, srv: srv, calls: &inflight{}}
+	cur := &current{}
+	cur.gen.Store(g)
+	front := httptest.NewServer(cur)
+	t.Cleanup(front.Close)
+	// Let go before the server is closed, which waits for the handler.
+	t.Cleanup(func() { close(done) })
+	go func() {
+		resp, err := http.Post(front.URL+"/mcp", "application/json", strings.NewReader(`{}`))
+		if err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+	retired := make(chan struct{})
+	go func() { g.retire(10*time.Second, discard()); close(retired) }()
+	select {
+	case <-retired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a stream that only waits held the replaced build open")
+	}
+}
+
+// A call goose's own tools take over HTTP was counted when its request was let
+// in, and is not turned away once a reload has begun retiring that build.
+func TestAToolCallLetInIsNotTurnedAwayByARetiringBuild(t *testing.T) {
+	cfg, _, err := load(writeConfig(t, `
+formats = ["openai"]
+[server]
+host = "127.0.0.1"
+port = 11234
+mcp_tools = true
+[[provider]]
+id = "local"
+kind = "ollama"
+base_url = "`+ollamaNamed(t, "x")+`"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := assemble(cfg, flags{}, discard(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.close)
+	g.calls.drain(0)
+	res, err := g.tools.Call(context.Background(), "models", json.RawMessage(`{}`))
+	if err != nil || res.IsError {
+		t.Fatalf("result = %+v, err = %v: a call already let in was turned away", res, err)
+	}
+}
+
+func mustOllama(t *testing.T) llm.Provider {
+	t.Helper()
+	p, err := ollama.New(ollama.Options{ID: "local", BaseURL: ollamaNamed(t, "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

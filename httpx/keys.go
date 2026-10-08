@@ -113,3 +113,23 @@ func (s *Server) keyLimited() bool {
 	}
 	return false
 }
+
+// operatorOnly keeps what every caller's use adds up to, such as the metrics,
+// from a caller who holds only a named key: one tenant of a shared proxy is not
+// told the others' names or what they spent. The shared key is the operator's.
+func (s *Server) operatorOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operator, named := false, false
+		for _, credential := range presentedAll(r) {
+			if k, ok := s.match(credential); ok {
+				operator = operator || k.name == ""
+				named = named || k.name != ""
+			}
+		}
+		if named && !operator {
+			s.refuse(w, r, llm.Errorf(llm.KindPermission, "this is the operator's, and a named key is a caller's"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

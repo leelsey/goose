@@ -15,6 +15,10 @@ import (
 // can be matched. It is not sent upstream.
 const RequestIDHeader = "X-Request-Id"
 
+// UpstreamRequestIDHeader carries the backend's own id for a forwarded call,
+// which its support asks for.
+const UpstreamRequestIDHeader = "X-Upstream-Request-Id"
+
 const maxRequestID = 128
 
 // identify gives a request its id: the one a client or a proxy in front sent,
