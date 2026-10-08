@@ -267,18 +267,21 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 		return nil, diags, llm.Errorf(llm.KindInvalidRequest, "input: %v", err)
 	}
 
-	var msgs []llm.Message
-	appendTo := func(role llm.Role, parts ...llm.Part) {
-		if n := len(msgs); n > 0 && msgs[n-1].Role == role {
-			msgs[n-1].Content = append(msgs[n-1].Content, parts...)
-			return
-		}
-		msgs = append(msgs, llm.Message{Role: role, Content: parts})
-	}
 	// A message is a turn of its own, as it is on the chat wire, so one is not
-	// gathered into a message just before it: where a backend takes a turn as
-	// one text, the two's texts would run together.
-	message := false
+	// gathered into a turn that already holds one: where a backend takes a
+	// turn as one text, the two's texts would run together. What another item
+	// holds joins the turn of its role before it.
+	var msgs []llm.Message
+	held := false
+	appendTo := func(role llm.Role, message bool, parts ...llm.Part) {
+		if n := len(msgs); n > 0 && msgs[n-1].Role == role && !(message && held) {
+			msgs[n-1].Content = append(msgs[n-1].Content, parts...)
+		} else {
+			msgs = append(msgs, llm.Message{Role: role, Content: parts})
+			held = false
+		}
+		held = held || message
+	}
 
 	for _, item := range items {
 		var kind string
@@ -295,13 +298,7 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 				return nil, diags, err
 			}
 			diags = append(diags, d...)
-			if message {
-				msgs = append(msgs, llm.Message{Role: llm.Role(role), Content: parts})
-			} else {
-				appendTo(llm.Role(role), parts...)
-			}
-			message = true
-			continue
+			appendTo(llm.Role(role), true, parts...)
 		case "function_call":
 			var fc struct {
 				CallID    string `json:"call_id"`
@@ -310,7 +307,7 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 			}
 			b, _ := json.Marshal(item)
 			_ = json.Unmarshal(b, &fc)
-			appendTo(llm.RoleAssistant, &llm.ToolUse{ID: fc.CallID, Name: fc.Name, Args: json.RawMessage(fc.Arguments)})
+			appendTo(llm.RoleAssistant, false, &llm.ToolUse{ID: fc.CallID, Name: fc.Name, Args: json.RawMessage(fc.Arguments)})
 		case "function_call_output":
 			var callID string
 			_ = field(item, "call_id", &callID)
@@ -319,7 +316,7 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 				return nil, diags, err
 			}
 			diags = append(diags, d...)
-			appendTo(llm.RoleTool, &llm.ToolResult{ID: callID, Content: parts})
+			appendTo(llm.RoleTool, false, &llm.ToolResult{ID: callID, Content: parts})
 		case "reasoning":
 			var r struct {
 				ID      string `json:"id"`
@@ -342,18 +339,17 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 				sb.WriteString(s.Text)
 			}
 			th.Text = sb.String()
-			appendTo(llm.RoleAssistant, th)
+			appendTo(llm.RoleAssistant, false, th)
 		case "input_file":
 			return nil, diags, llm.Errorf(llm.KindUnsupported, "input_file has no analogue on other providers")
 		default:
 			b, _ := json.Marshal(item)
-			appendTo(llm.RoleUser, &llm.Raw{Vendor: Name, Type: kind, JSON: b})
+			appendTo(llm.RoleUser, false, &llm.Raw{Vendor: Name, Type: kind, JSON: b})
 			diags = append(diags, llm.Diagnostic{
 				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
 				Severity: llm.SeverityInfo, Format: Name, Field: kind, Detail: "input item carried verbatim",
 			})
 		}
-		message = false
 	}
 	return msgs, diags, nil
 }

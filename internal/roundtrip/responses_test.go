@@ -285,4 +285,23 @@ func TestResponsesMessagesStayTurnsOfTheirOwn(t *testing.T) {
 		chat.Messages[0].Content != "be brief\n\nx\n\ny" || chat.Messages[1].Content != "a" || chat.Messages[2].Content != "b" {
 		t.Fatalf("sent %s (%v): the turns ran together", *sent, err)
 	}
+
+	// An item between two messages joins the turn before it, and the second
+	// message is still a turn of its own.
+	for _, c := range []struct{ role, between string }{
+		{"assistant", `{"type":"reasoning","id":"rs_1","summary":[]}`},
+		{"user", `{"type":"item_reference","id":"msg_0"}`},
+	} {
+		proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+			`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"`+c.role+`","content":"First."},`+c.between+`,{"role":"`+c.role+`","content":"Second."},{"role":"user","content":"go on"}]}`)
+		if strings.Contains(*sent, "First.Second.") || !strings.Contains(*sent, `"content":"Second."`) {
+			t.Fatalf("%s between: sent %s: the turns ran together", c.between, *sent)
+		}
+	}
+	// A reasoning item and the message it led to are one turn.
+	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"type":"reasoning","id":"rs_1","summary":[]},{"role":"assistant","content":"Answer."},{"role":"user","content":"go on"}]}`)
+	if err := json.Unmarshal([]byte(*sent), &chat); err != nil || len(chat.Messages) != 3 {
+		t.Fatalf("sent %s (%v): the reasoning was a turn apart from what it led to", *sent, err)
+	}
 }
