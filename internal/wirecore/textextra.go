@@ -66,6 +66,19 @@ func GatherExtra(into, add map[string]json.RawMessage) (gathered map[string]json
 	return into, replaced
 }
 
+// Replaces names the fields of add whose value GatherExtra would put in place
+// of a different one into holds, without gathering anything: a loss an
+// encoder weighs before it writes what it lost.
+func Replaces(into, add map[string]json.RawMessage) []string {
+	var out []string
+	for k, raw := range add {
+		if prior, ok := into[k]; ok && !lists(prior, raw) && !sameJSON(prior, raw) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // Replaced names the fields GatherExtra replaced: texts written as one keep
 // one value of a field each wrote beside it.
 func Replaced(fields []string, stage llm.Stage) llm.Diagnostic {
@@ -80,6 +93,12 @@ func Replaced(fields []string, stage llm.Stage) llm.Diagnostic {
 	}
 }
 
+// lists says both values are lists, so the one grows by the other.
+func lists(prior, more json.RawMessage) bool {
+	p, m := bytes.TrimSpace(prior), bytes.TrimSpace(more)
+	return len(p) >= 2 && p[0] == '[' && p[len(p)-1] == ']' && len(m) >= 2 && m[0] == '[' && m[len(m)-1] == ']' && json.Valid(m)
+}
+
 func sameJSON(a, b json.RawMessage) bool {
 	if bytes.Equal(a, b) {
 		return true
@@ -91,10 +110,10 @@ func sameJSON(a, b json.RawMessage) bool {
 // joinLists appends the items of one JSON list to another. prior is one
 // GatherExtra holds, so it is valid and its own to grow.
 func joinLists(prior, more json.RawMessage) (json.RawMessage, bool) {
-	p, m := bytes.TrimSpace(prior), bytes.TrimSpace(more)
-	if len(p) < 2 || p[0] != '[' || p[len(p)-1] != ']' || len(m) < 2 || m[0] != '[' || m[len(m)-1] != ']' || !json.Valid(m) {
+	if !lists(prior, more) {
 		return nil, false
 	}
+	p, m := bytes.TrimSpace(prior), bytes.TrimSpace(more)
 	items := bytes.TrimSpace(m[1 : len(m)-1])
 	if len(items) == 0 {
 		return prior, true

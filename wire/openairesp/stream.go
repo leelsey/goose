@@ -250,6 +250,15 @@ func (s *streamer) notePart(p llm.Part) {
 		if d, lost := unlistedAnnotations(t); lost {
 			s.diags = s.diags.Add(d)
 		}
+		// Texts written as one part keep one value of a field each wrote
+		// beside it, which is weighed before this one is written.
+		if ownExtra(t) {
+			if lost := wirecore.Replaces(s.textExtra, outputText(t).extra); len(lost) > 0 {
+				d := wirecore.Replaced(lost, llm.StageEncode)
+				d.Format = Name
+				s.diags = s.diags.Add(d)
+			}
+		}
 	}
 	switch v := p.(type) {
 	case *llm.Thinking:
@@ -344,12 +353,7 @@ func (s *streamer) writePart(p llm.Part) {
 				if !s.charge(len(raw)) {
 					break
 				}
-				var lost []string
-				if s.textExtra, lost = wirecore.GatherExtra(s.textExtra, map[string]json.RawMessage{k: raw}); len(lost) > 0 {
-					d := wirecore.Replaced(lost, llm.StageEncode)
-					d.Format = Name
-					s.diags = s.diags.Add(d)
-				}
+				s.textExtra, _ = wirecore.GatherExtra(s.textExtra, map[string]json.RawMessage{k: raw})
 			}
 		}
 	case *llm.Refusal:

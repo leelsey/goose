@@ -313,3 +313,20 @@ func TestFieldsStreamedTextsWroteDifferentlyAreNamed(t *testing.T) {
 		}
 	}
 }
+
+// A field whose earlier value a text would replace is weighed before the text
+// is written, so a policy that will not take the loss is not served the text.
+func TestAFieldATextWouldReplaceIsWeighedBeforeTheText(t *testing.T) {
+	s := llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "Alpha", Extra: map[string]json.RawMessage{"seed": json.RawMessage(`"a"`)}, ExtraFrom: Name}}},
+		{Delta: []llm.Part{&llm.Text{Text: "Bravo", Extra: map[string]json.RawMessage{"seed": json.RawMessage(`"b"`)}, ExtraFrom: Name}}},
+		{Stop: llm.StopEnd},
+	})
+	_ = s.Prime()
+	s.Enforce(llm.LossPolicy{Deny: []string{llm.DropExtraField}}, llm.Renders{})
+	var w wire.BufferWriter
+	_, err := New(Options{}).EncodeStream(context.Background(), s, wire.Options{}, &w)
+	if err == nil || strings.Contains(w.Body.String(), "Bravo") {
+		t.Fatalf("err = %v: the text was written before the loss it carried was weighed:\n%s", err, w.Body.String())
+	}
+}
