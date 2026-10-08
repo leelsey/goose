@@ -98,7 +98,7 @@ were left alone.
   the values that did not travel are named. A
   streamed Anthropic delta of a kind goose does not read is named
   `drop.unknown_block` rather than dropped without a word. A call, streamed or
-  not, its ledger row and an answer's encoder hold 256 diagnostics and, past
+  not, its ledger row and a stream's encoder hold 256 diagnostics and, past
   them, one of each kind for the rest, so a client's request or a backend's
   answer naming blocks, deltas or events a new way each time no longer grows
   them, and what a summary keeps, by one for every one; the signatures a
