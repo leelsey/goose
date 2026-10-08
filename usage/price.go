@@ -41,7 +41,8 @@ func (p Price) Of(u llm.Usage) llm.Cost {
 	amount := float64(fresh)*p.Input +
 		float64(u.CacheRead)*read +
 		float64(u.CacheWrite5m)*write5m +
-		float64(u.CacheWrite1h+unsplit)*max(write5m, write1h) +
+		float64(u.CacheWrite1h)*write1h +
+		float64(unsplit)*max(write5m, write1h) +
 		float64(u.Completion)*p.Output
 	currency := p.Currency
 	if currency == "" {

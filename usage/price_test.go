@@ -29,6 +29,10 @@ func TestAPriceChargesEachTokenOnceAtItsOwnRate(t *testing.T) {
 	if want := (7*4 + 3*4) / 1e6; math.Abs(unsplit.Amount-want) > 1e-12 {
 		t.Fatalf("cost = %+v, want %v: a write whose lifetime was not said is charged at the dearer one", unsplit, want)
 	}
+	cheaper := Price{Input: 1, CacheWrite5m: 10, CacheWrite1h: 6}.Of(llm.Usage{Prompt: 10, CacheWrite: 10, CacheWrite1h: 10})
+	if want := 10 * 6 / 1e6; math.Abs(cheaper.Amount-want) > 1e-12 {
+		t.Fatalf("cost = %+v, want %v: a one-hour write is charged at the one-hour price, whichever is dearer", cheaper, want)
+	}
 }
 
 func TestThePriceListIsReadTopToBottom(t *testing.T) {
