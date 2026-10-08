@@ -653,6 +653,17 @@ func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
 		!strings.Contains(*csent, `"properties":{"a"`) || !strings.Contains(d, llm.DropExtraField) {
 		t.Fatalf("status = %d, diagnostics %q, sent %s", rec.Code, d, *csent)
 	}
+	// A kind of tool written as null, as a generated client writes one it
+	// leaves unset, is no tool at all.
+	unset := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"tools":[{"functionDeclarations":[{"name":"f"}],"googleSearch":null}]}`
+	rec = proxyTo(t, cp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", unset)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q: a tool left unset was named as lost", rec.Code, d)
+	}
+	rec = proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", unset)
+	if rec.Code != http.StatusOK || strings.Contains(*sent, "googleSearch") {
+		t.Fatalf("status = %d, sent %s: a tool left unset was sent as one", rec.Code, *sent)
+	}
 
 	// A call narrowed to every function the request declares is narrowed to
 	// nothing, where nothing else is offered, and what the settings say

@@ -227,11 +227,14 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			}
 			// A tool of another kind, such as Google's search, travels as
 			// written to a Gemini backend and is named anywhere else. Empty,
-			// as a search asking nothing more is, it is still a tool.
+			// as a search asking nothing more is, it is still a tool; null,
+			// as a client writes one it left unset, it is none.
 			rest := map[string]json.RawMessage{}
 			for k, v := range entries[i] {
 				if !strings.EqualFold(k, "functionDeclarations") {
-					rest[k] = v
+					if string(v) != "null" {
+						rest[k] = v
+					}
 					continue
 				}
 				var decls []map[string]json.RawMessage
