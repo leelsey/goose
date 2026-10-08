@@ -270,11 +270,12 @@ func decodeInput(raw json.RawMessage) ([]llm.Message, llm.Diagnostics, error) {
 	// A message is a turn of its own, as it is on the chat wire, so one is not
 	// gathered into a turn that already holds one: where a backend takes a
 	// turn as one text, the two's texts would run together. What another item
-	// holds joins the turn of its role before it.
+	// holds joins the turn of its role before it, as an empty message does,
+	// which carries nothing a turn of its own would.
 	var msgs []llm.Message
 	held := false
 	appendTo := func(role llm.Role, message bool, parts ...llm.Part) {
-		if n := len(msgs); n > 0 && msgs[n-1].Role == role && !(message && held) {
+		if n := len(msgs); n > 0 && msgs[n-1].Role == role && !(message && held && len(parts) > 0) {
 			msgs[n-1].Content = append(msgs[n-1].Content, parts...)
 		} else {
 			msgs = append(msgs, llm.Message{Role: role, Content: parts})

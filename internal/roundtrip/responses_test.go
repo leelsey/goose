@@ -16,6 +16,8 @@ import (
 
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/llm"
+	"github.com/leelsey/goose/provider/anthropic"
 	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/wire"
 	"github.com/leelsey/goose/wire/openairesp"
@@ -362,5 +364,24 @@ func TestResponsesMessageBetweenCallsStaysInTheirTurn(t *testing.T) {
 	}
 	if err := json.Unmarshal(*seen, &out); err != nil || len(out.Input) != 9 {
 		t.Fatalf("sent %s (%v): a Responses backend was not sent each item", *seen, err)
+	}
+}
+
+// An empty message after one of its role carries nothing, so it adds nothing
+// to that turn rather than standing as an empty turn a backend would drop.
+func TestAnEmptyResponsesMessageLosesNothing(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"user","content":""}]}`,
+		`{"model":"m","input":[{"role":"user","content":"hi"},{"role":"assistant","content":"a"},{"role":"assistant","content":[]},{"role":"user","content":"next"}]}`,
+	} {
+		up, _ := recorder(t, claudeAnswer)
+		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		c, _ := goose.New(goose.WithProvider(cp), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s: an empty message was taken for a lost turn", body, rec.Code, rec.Body)
+		}
 	}
 }
