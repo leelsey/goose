@@ -1066,7 +1066,7 @@ func TestOneKeysSessionIsNotAnothersToResume(t *testing.T) {
 	p := provider(t, Claude, "fake-claude.sh", nil)
 	a := usage.WithCaller(context.Background(), "tenant-a")
 	b := usage.WithCaller(context.Background(), "tenant-b")
-	p.remember("sess-42", ownerOf(a, llm.Credential{}))
+	p.remember("sess-42", ownerOf(a, llm.Credential{Key: "dummy"}))
 	for _, c := range []struct {
 		ctx     context.Context
 		session string
@@ -1074,6 +1074,8 @@ func TestOneKeysSessionIsNotAnothersToResume(t *testing.T) {
 	}{{b, "sess-42", false}, {b, "someone-elses", false}, {a, "sess-42", true}} {
 		at := attempt(hello())
 		at.Session = c.session
+		// A credential both send, such as a placeholder, makes them no one.
+		at.Credential = llm.Credential{Key: "dummy"}
 		in, _, err := p.prepare(c.ctx, at)
 		if err != nil {
 			t.Fatal(err)

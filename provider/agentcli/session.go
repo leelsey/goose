@@ -63,17 +63,15 @@ func owner(c llm.Credential) string {
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
-// ownerOf is who a session belongs to: the credential a caller brought, or,
-// where it brought none, the key the proxy knew it by, so that callers a proxy
-// tells apart by their keys do not take up each other's conversations.
+// ownerOf is who a session belongs to: the credential a caller brought and the
+// key the proxy knew it by, so that callers a proxy tells apart by their keys
+// do not take up each other's conversations, whatever credential they share.
 func ownerOf(ctx context.Context, c llm.Credential) string {
-	if by := owner(c); by != "" {
-		return by
-	}
+	by := owner(c)
 	if name := usage.CallerOf(ctx); name != "" {
-		return "key:" + name
+		return "key:" + name + "/" + by
 	}
-	return ""
+	return by
 }
 
 // remember records which caller a session was issued to. Past the cap the
