@@ -379,3 +379,14 @@ func TestADefaultTransportReplacedIsReadAsWhatItIs(t *testing.T) {
 		t.Fatalf("err = %+v: what a transport that says nothing may have sent was booked as not sent", e)
 	}
 }
+
+// A caller gone before the request was made sent nothing, whatever the
+// transport would have said of it.
+func TestARequestForACallerAlreadyGoneWasNotSent(t *testing.T) {
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := (&Caller{Provider: "p", HTTP: &http.Client{Transport: failing{}}}).Do(gone, Request{URL: "http://leelsey.com/", Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Sent {
+		t.Fatalf("err = %+v: nothing was made for a caller already gone", e)
+	}
+}
