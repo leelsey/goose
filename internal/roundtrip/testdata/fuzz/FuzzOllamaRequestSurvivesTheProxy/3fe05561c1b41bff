@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"messages\":[{\"role\":\"system\",\"Content\":\"0\"},{\"role\":\"system\"}],\"stream\":false}")

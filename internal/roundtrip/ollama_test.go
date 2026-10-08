@@ -111,7 +111,9 @@ func compareOllama(t testing.TB, sent string, got []byte, reported string) {
 			fail("tools", names, have)
 		}
 	}
-	if want, have := roles(in["messages"]), roles(out["messages"]); !reflect.DeepEqual(want, have) {
+	// The system turns a conversation leads with are its system prompt, which
+	// goes as one: their text travels, and where one ends is no turn of its own.
+	if want, have := leadingSystemAsOne(roles(in["messages"])), leadingSystemAsOne(roles(out["messages"])); !reflect.DeepEqual(want, have) {
 		fail("messages", want, have)
 	}
 }
@@ -138,4 +140,15 @@ func TestOllamaNativeOptionsReachTheBackend(t *testing.T) {
 			t.Fatalf("options[%q] = %v, want %v (sent %s)", k, out.Options[k], want, *seen)
 		}
 	}
+}
+
+func leadingSystemAsOne(roles []string) []string {
+	lead := 0
+	for lead < len(roles) && (roles[lead] == "system" || roles[lead] == "developer") {
+		lead++
+	}
+	if lead < 2 {
+		return roles
+	}
+	return append([]string{"system"}, roles[lead:]...)
 }
