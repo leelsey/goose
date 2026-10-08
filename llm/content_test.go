@@ -54,15 +54,14 @@ func TestAFileTypeIsReadByItsFamilyOrByAnyType(t *testing.T) {
 	}
 }
 
-func TestARepeatedDiagnosticAddsItsCountToTheOneItRepeats(t *testing.T) {
+func TestARepeatedDiagnosticStandsForTheOneItRepeats(t *testing.T) {
 	var d Diagnostics
 	for range 5 {
-		d = d.Add(Diagnostic{Code: DropSignature, Count: 1})
+		d = d.Add(Diagnostic{Code: DropExtraField, Field: "bar,foo", Count: 2})
 	}
 	d = d.Add(Diagnostic{Code: DropUnknownBlock})
-	d = d.Add(Diagnostic{Code: DropUnknownBlock})
-	if len(d) != 2 || d[0].Count != 5 || d[1].Count != 0 {
-		t.Fatalf("diagnostics = %+v: five losses of one kind are one diagnostic counting five", d)
+	if len(d) != 2 || d[0].Count != 2 {
+		t.Fatalf("diagnostics = %+v: two fields repeated are still two fields", d)
 	}
 }
 

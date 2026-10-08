@@ -487,3 +487,27 @@ func TestFieldsHeldBackAreBoundedAndTheCeilingIsSaid(t *testing.T) {
 		t.Error("fields were left behind and nothing said so")
 	}
 }
+
+// Every signature a stream could not carry is counted, however many frames
+// they came on, on the one diagnostic that says so.
+func TestEverySignatureAStreamLosesIsCounted(t *testing.T) {
+	var frames []*llm.Frame
+	for range 5 {
+		frames = append(frames, &llm.Frame{Delta: []llm.Part{&llm.Text{Text: "a", Signature: "s", Signer: llm.FamilyGoogle}}})
+	}
+	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
+	_, diags, err := streamOf(t, wire.Options{Stream: true}, frames...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, n := 0, 0
+	for _, d := range diags {
+		if d.Code == llm.DropSignature {
+			total += d.Count
+			n++
+		}
+	}
+	if n != 1 || total != 5 {
+		t.Fatalf("%d diagnostics counting %d: five signatures went", n, total)
+	}
+}

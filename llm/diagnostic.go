@@ -135,18 +135,17 @@ type Diagnostics []Diagnostic
 
 func (d *Diagnostics) Note(x Diagnostic) { *d = append(*d, x) }
 
-// Add adds diagnostics to d, a repeat of one of the latest it holds adding
-// its Count to that one rather than standing beside it: a loss a stream repeats
-// on every chunk is otherwise a copy for every token, in memory and on the row
-// the call books. Only the latest are looked at, so adding costs the same
-// however long d grows.
+// Add adds diagnostics to d, a repeat of one of the latest it holds standing
+// for that one rather than beside it: a loss a stream repeats on every chunk is
+// otherwise a copy for every token, in memory and on the row the call books.
+// Only the latest are looked at, so adding costs the same however long d grows.
+// What a Count counts is the diagnostic's own, so a repeat adds nothing to it:
+// one that counts what a stream lost keeps its own total.
 func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	for _, x := range more {
-		if i := d.recent(x); i >= 0 {
-			d[i].Count += x.Count
-			continue
+		if !d.recent(x) {
+			d = append(d, x)
 		}
-		d = append(d, x)
 	}
 	return d
 }
@@ -154,16 +153,13 @@ func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 // recentDiagnostics is how far back Add looks for the one a diagnostic repeats.
 const recentDiagnostics = 32
 
-func (d Diagnostics) recent(x Diagnostic) int {
-	x.Count = 0
+func (d Diagnostics) recent(x Diagnostic) bool {
 	for i := len(d) - 1; i >= 0 && i >= len(d)-recentDiagnostics; i-- {
-		y := d[i]
-		y.Count = 0
-		if y == x {
-			return i
+		if d[i] == x {
+			return true
 		}
 	}
-	return -1
+	return false
 }
 
 func (d Diagnostics) Worst() Severity {

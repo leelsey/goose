@@ -1229,7 +1229,7 @@ were left alone.
 - `llm.Stream.Whole` says a backend's answer ran to its end, `llm.TextOnly`
   keeps the texts among parts for a field that holds nothing else and names the
   rest, and `llm.Diagnostics.Add` adds diagnostics, a repeat of a recent one
-  adding its count to it, as a stream's own notes now are.
+  standing for it rather than beside it, as a stream's own notes now are.
 - `llm.Capabilities.ImageTypes` says which image media types a backend reads,
   and `llm.Image.MediaType` gives the type as a backend reads it.
 - `server.attempt_timeout` and `server.max_response_mb` bound one attempt and

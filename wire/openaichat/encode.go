@@ -338,6 +338,8 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	calls := callOrder{}
 	var streamErr error
 	checked := 0
+	// The one diagnostic every unsigned part the stream carries is counted on.
+	unsignedAt := -1
 
 	for fr := range s.Frames() {
 		if err := ctx.Err(); err != nil {
@@ -359,8 +361,12 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 				unsigned++
 			}
 		}
-		if unsigned > 0 {
-			diags = diags.Add(unsignedParts(unsigned))
+		switch {
+		case unsigned > 0 && unsignedAt >= 0:
+			diags[unsignedAt].Count += unsigned
+		case unsigned > 0:
+			unsignedAt = len(diags)
+			diags = append(diags, unsignedParts(unsigned))
 		}
 		delta, d := c.delta(fr.Delta, calls, idx)
 		reason, clean := finishReason(fr.Stop)
