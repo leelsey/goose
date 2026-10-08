@@ -21,8 +21,8 @@ Ollama app     ─┘                  │  └─→ Ollama, or anything speaki
 |--------------------|-----------------------------------------------------------------|-----------|----------------------|
 | OpenAI             | `POST /v1/chat/completions`                                     | SSE       | `GET /v1/models`     |
 | OpenAI (Responses) | `POST /v1/responses`                                            | SSE       | `GET /v1/models`     |
-| Anthropic          | `POST /v1/messages`                                             | SSE       | `GET /v1/models`     |
-| Google             | `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent` | SSE | `GET /v1beta/models` |
+| Anthropic          | `POST /v1/messages`, `/v1/messages/count_tokens`                | SSE       | `GET /v1/models`     |
+| Google             | `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens` | SSE | `GET /v1beta/models` |
 | Ollama             | `POST /api/chat`, `POST /api/generate`                          | NDJSON    | `GET /api/tags`      |
 
 A client populates its picker from the list endpoint its own wire defines, so each is served in that
@@ -536,7 +536,10 @@ The point of it is that nothing goes missing between the two ends.
   `llm.Capabilities` is consulted by the router or by the adapter that owns it; none is decoration. A
   vendor verb that is not generation — Gemini puts the verb in the path — is refused rather than
   answered with a completion nobody asked for, or forwarded to `server.passthrough` where one is
-  configured.
+  configured. A token count is the one that is answered: it is asked of the backend the route would
+  send the request to first, as that backend counts, since another vendor's tokeniser gives another
+  number. Claude on its own API and Gemini on its own or on Vertex count; a route whose first link
+  cannot is refused, or forwarded to the passthrough. A count is neither billed nor booked.
 - **A failed call is reported as one.** An upstream that generated something and then failed is not
   served as a 200 with a short answer. What it cost still reaches the client on the usage header,
   because no error body in any served format has a field for it.

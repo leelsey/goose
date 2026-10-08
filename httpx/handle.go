@@ -87,12 +87,47 @@ func (s *Server) handle(codec wire.Codec) http.HandlerFunc {
 			}))
 		}
 
-		if opts.Stream {
+		switch {
+		case opts.Count:
+			s.serveCount(w, r, codec, req, opts, callOpts, body)
+		case opts.Stream:
 			s.serveStream(w, r, codec, req, opts, callOpts)
+		default:
+			s.serveUnary(w, r, codec, req, opts, callOpts)
+		}
+	}
+}
+
+// serveCount answers how many tokens a request is, as the backend it would go
+// to first counts them. Nothing is generated, billed or booked.
+func (s *Server) serveCount(w http.ResponseWriter, r *http.Request, codec wire.Codec,
+	req *llm.Request, opts wire.Options, callOpts []goose.CallOption, body []byte) {
+
+	counted, ok := codec.(wire.Counted)
+	if !ok {
+		s.fail(w, codec, opts, llm.Errorf(llm.KindNotFound, "this wire has no way to ask for a count"))
+		return
+	}
+	n, err := s.client.CountTokens(r.Context(), req, callOpts...)
+	if err != nil {
+		// A count the route's backend cannot give goes where it went before
+		// goose counted at all, where the operator says it should.
+		if e := llm.AsError(err); e.Kind == llm.KindUnsupported && s.opts.Passthrough != "" {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			s.passthrough(w, r)
 			return
 		}
-		s.serveUnary(w, r, codec, req, opts, callOpts)
+		s.fail(w, codec, opts, llm.AsError(err))
+		return
 	}
+	out, err := counted.EncodeCount(n, opts)
+	if err != nil {
+		s.fail(w, codec, opts, llm.AsError(err))
+		return
+	}
+	overlay(w.Header(), out.Header)
+	w.WriteHeader(out.Status)
+	_, _ = w.Write(out.Body)
 }
 
 func (s *Server) serveUnary(w http.ResponseWriter, r *http.Request, codec wire.Codec,

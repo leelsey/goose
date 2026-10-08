@@ -80,6 +80,14 @@ func (g *garden) Pass(ctx context.Context, r *llm.PassRequest) (*llm.PassRespons
 	return passer.Pass(ctx, r)
 }
 
+// CountTokens is the publisher's own count, where it has one goose speaks.
+func (g *garden) CountTokens(ctx context.Context, a *llm.Attempt) (int, error) {
+	if c, ok := g.Provider.(llm.Counter); ok {
+		return c.CountTokens(ctx, a)
+	}
+	return 0, &llm.Error{Kind: llm.KindUnsupported, Provider: g.ID(), Message: "this publisher's models do not count tokens here"}
+}
+
 func (g *garden) request(query string) httpcore.Request {
 	return httpcore.Request{
 		Method: http.MethodGet, URL: g.list + "?" + query, Header: g.header, Sign: g.sign,

@@ -533,3 +533,14 @@ func TestAdaptiveThinkingReachesTheBackendAsNamed(t *testing.T) {
 		t.Fatalf("diagnostics = %+v: nothing the client said was set aside", resp.Diagnostics)
 	}
 }
+
+func TestAClaudeReachedByAPathOfItsOwnIsNotAskedToCount(t *testing.T) {
+	p, err := New(Options{ID: "v", BaseURL: "https://example.invalid", APIKey: "k",
+		Path: func(*llm.Attempt, bool) string { return "/rawPredict" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.CountTokens(context.Background(), attempt(&llm.Request{Model: "m"})); llm.AsError(err).Kind != llm.KindUnsupported {
+		t.Fatalf("err = %v", err)
+	}
+}

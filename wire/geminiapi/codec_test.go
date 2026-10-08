@@ -190,7 +190,7 @@ func TestStreamAlwaysEndsWithAFinishChunk(t *testing.T) {
 }
 
 func TestAnActionThisProxyDoesNotServeIsRefused(t *testing.T) {
-	for _, action := range []string{"countTokens", "embedContent", "batchEmbedContents", "predict"} {
+	for _, action := range []string{"embedContent", "batchEmbedContents", "predict"} {
 		_, _, _, err := New(Options{}).Decode(&wire.Inbound{
 			Method: "POST", Path: "/v1beta/models/gemini-2.5-pro:" + action,
 			Body: []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`),

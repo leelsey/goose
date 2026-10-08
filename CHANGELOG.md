@@ -1110,6 +1110,11 @@ were left alone.
   upstream on each backend that streams, the tool-server endpoint and pipe,
   and the agent CLIs' output. The conformance suite reaches Bedrock, Vertex,
   Azure and Workers AI, each only when its model is named.
+- A token count is answered on the Anthropic wire's `/v1/messages/count_tokens`
+  and the Gemini wire's `:countTokens`, by the backend the route would send the
+  request to first, in the asking wire's shape, whatever vendor that backend
+  is. `goose.Client.CountTokens` and `llm.Counter` do the same for an
+  embedder.
 - `SIGHUP` serves the configuration file again without closing the listener,
   and closes the build it replaced once that build's calls are done. A file
   that does not check, or that changes what only a restart can, is refused and

@@ -56,6 +56,12 @@ type Lister interface {
 	Models(ctx context.Context) ([]Model, error)
 }
 
+// Counter says how many tokens a request's input is, as the backend counts
+// them, without generating anything.
+type Counter interface {
+	CountTokens(ctx context.Context, a *Attempt) (int, error)
+}
+
 type Prober interface {
 	Probe(ctx context.Context) error
 }

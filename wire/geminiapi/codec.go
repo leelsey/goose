@@ -5,6 +5,7 @@
 package geminiapi
 
 import (
+	"net/http"
 	"strings"
 	"time"
 
@@ -111,4 +112,11 @@ type idMinters struct{ calls, results *idMinter }
 
 func newIDMinters() *idMinters {
 	return &idMinters{calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter()}
+}
+
+func (c *Codec) EncodeCount(tokens int, _ wire.Options) (*wire.Outbound, error) {
+	return &wire.Outbound{
+		Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: mustJSON(map[string]any{"totalTokens": tokens}),
+	}, nil
 }

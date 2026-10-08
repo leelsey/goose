@@ -523,7 +523,7 @@ func TestAVerbTheFormatDoesNotServeGoesToThePassthrough(t *testing.T) {
 
 func TestAVerbTheFormatDoesNotServeIsRefused(t *testing.T) {
 	srv := server(t, &stub{}, Options{Codecs: []wire.Codec{geminiapi.New(geminiapi.Options{})}})
-	resp := post(t, srv, "/v1beta/models/gemini-2.5-pro:countTokens",
+	resp := post(t, srv, "/v1beta/models/gemini-2.5-pro:embedContent",
 		`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, nil)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {

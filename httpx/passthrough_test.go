@@ -205,10 +205,10 @@ func TestAQueryKeyIsACredentialOnPassthrough(t *testing.T) {
 }
 
 // A key's header says which vendor minted it, and the passthrough holds it to
-// that as the routed path does. A Gemini client's countTokens is forwarded as
+// that as the routed path does. A Gemini client's embedContent is forwarded as
 // it came, and its own key must not reach Anthropic with it.
 func TestAPassthroughHandsACallersKeyOnlyToItsOwnVendor(t *testing.T) {
-	count := "/v1beta/models/gemini-2.5-flash:countTokens"
+	count := "/v1beta/models/gemini-2.5-flash:embedContent"
 	for _, c := range []struct {
 		name, path string
 		header     http.Header
@@ -216,7 +216,7 @@ func TestAPassthroughHandsACallersKeyOnlyToItsOwnVendor(t *testing.T) {
 	}{
 		{"a Google key in the query", count + "?key=google-key", nil, ""},
 		{"a Google key in its header", count, http.Header{"X-Goog-Api-Key": {"google-key"}}, ""},
-		{"an Anthropic key", "/v1/messages/count_tokens", http.Header{"X-Api-Key": {"anthropic-key"}}, "anthropic-key"},
+		{"an Anthropic key", "/v1/messages/batches", http.Header{"X-Api-Key": {"anthropic-key"}}, "anthropic-key"},
 		{"a bearer, which names no vendor", "/v1/files", http.Header{"Authorization": {"Bearer own-key"}}, "own-key"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -260,7 +260,7 @@ func TestAQueryTheProxyCannotReadIsTheCallersMistake(t *testing.T) {
 	}{
 		{"a semicolon", http.MethodGet, "/v1/files?q=a;b", "type", "invalid_request"},
 		{"a bad escape", http.MethodGet, "/v1/files?q=%zz", "type", "invalid_request"},
-		{"on a verb the Gemini wire forwards", http.MethodPost, "/v1beta/models/m:countTokens?q=%zz", "status", "INVALID_ARGUMENT"},
+		{"on a verb the Gemini wire forwards", http.MethodPost, "/v1beta/models/m:embedContent?q=%zz", "status", "INVALID_ARGUMENT"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up := newBackend(t)

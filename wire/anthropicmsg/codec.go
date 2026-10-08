@@ -5,6 +5,7 @@
 package anthropicmsg
 
 import (
+	"net/http"
 	"time"
 
 	"github.com/leelsey/goose/llm"
@@ -34,6 +35,8 @@ func (c *Codec) Routes() []wire.Route {
 	return []wire.Route{
 		{Method: "POST", Pattern: "/v1/messages"},
 		{Method: "POST", Pattern: "/messages"},
+		{Method: "POST", Pattern: "/v1/messages/count_tokens"},
+		{Method: "POST", Pattern: "/messages/count_tokens"},
 	}
 }
 
@@ -135,4 +138,11 @@ func encodeUsage(u llm.Usage) wireUsage {
 		}{Ephemeral5m: u.CacheWrite5m, Ephemeral1h: u.CacheWrite1h}
 	}
 	return out
+}
+
+func (c *Codec) EncodeCount(tokens int, _ wire.Options) (*wire.Outbound, error) {
+	return &wire.Outbound{
+		Status: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}},
+		Body: mustJSON(map[string]any{"input_tokens": tokens}),
+	}, nil
 }

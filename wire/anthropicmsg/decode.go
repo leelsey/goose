@@ -46,6 +46,8 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	if err := json.Unmarshal(in.Body, &top); err != nil {
 		return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "malformed JSON body: %v", err)
 	}
+	// Counting a request's tokens asks for no answer, so it names no ceiling.
+	opts.Count = strings.HasSuffix(in.Path, "/count_tokens")
 
 	req := &llm.Request{}
 	if err := field(top, "model", &req.Model); err != nil {
@@ -93,10 +95,12 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	if err := field(top, "max_tokens", &maxTokens); err != nil {
 		return nil, opts, diags, err
 	}
-	if maxTokens <= 0 {
+	switch {
+	case maxTokens > 0:
+		req.MaxOutputTokens = &maxTokens
+	case !opts.Count:
 		return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "max_tokens is required")
 	}
-	req.MaxOutputTokens = &maxTokens
 
 	if err := field(top, "stream", &opts.Stream); err != nil {
 		return nil, opts, diags, err

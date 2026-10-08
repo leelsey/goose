@@ -54,10 +54,23 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	case "generateContent":
 	case "streamGenerateContent":
 		opts.Stream = true
+	case "countTokens":
+		opts.Count = true
+		// Counted whole, the request rides inside one of its own, which names
+		// the model the path already does.
+		var wrapped struct {
+			Request map[string]json.RawMessage `json:"generateContentRequest"`
+		}
+		if json.Unmarshal(in.Body, &wrapped) == nil && wrapped.Request != nil {
+			delete(wrapped.Request, "model")
+			inner := *in
+			inner.Body = mustJSON(wrapped.Request)
+			in = &inner
+		}
 	default:
 		return nil, opts, diags, &llm.Error{
 			Kind:    llm.KindNotFound,
-			Message: "this proxy serves generateContent and streamGenerateContent; " + action + " is not one of them",
+			Message: "this proxy serves generateContent, streamGenerateContent and countTokens; " + action + " is not one of them",
 		}
 	}
 	if in.Query != nil && in.Query.Get("alt") == "sse" {

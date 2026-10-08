@@ -77,6 +77,9 @@ type Outbound struct {
 }
 
 type Options struct {
+	// Count asks how many tokens the request's input is rather than for an
+	// answer to it.
+	Count        bool
 	Stream       bool
 	StreamUsage  bool
 	Session      string
@@ -92,6 +95,11 @@ type Route struct {
 }
 
 type Renders = llm.Renders
+
+// Counted is a codec whose wire can ask how many tokens a request is.
+type Counted interface {
+	EncodeCount(tokens int, opts Options) (*Outbound, error)
+}
 
 type Writer interface {
 	Open(status int, header http.Header) error
