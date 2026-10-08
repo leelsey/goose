@@ -165,7 +165,8 @@ func roles(v any) []string {
 }
 
 // joinedRoles is roles with each assistant turn that follows an assistant turn
-// holding calls left out, as joined to it.
+// holding calls, or the one call the older wire wrote, left out, as joined to
+// it.
 func joinedRoles(v any) []string {
 	list, _ := v.([]any)
 	var out []string
@@ -180,7 +181,8 @@ func joinedRoles(v any) []string {
 			continue
 		}
 		calls, _ := m["tool_calls"].([]any)
-		calling = role == "assistant" && len(calls) > 0
+		legacy, _ := m["function_call"].(map[string]any)
+		calling = role == "assistant" && (len(calls) > 0 || legacy != nil)
 		out = append(out, role)
 	}
 	return out
@@ -394,7 +396,7 @@ func normalise(body map[string]any) {
 	body["messages"] = msgs
 	known := map[string]bool{
 		"role": true, "content": true, "name": true,
-		"tool_calls": true, "tool_call_id": true, "refusal": true,
+		"tool_calls": true, "tool_call_id": true, "refusal": true, "function_call": true,
 	}
 	for _, entry := range msgs {
 		m, ok := entry.(map[string]any)
