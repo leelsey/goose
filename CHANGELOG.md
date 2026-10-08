@@ -14,11 +14,12 @@ were left alone.
   a Gemini client sent inline read as an image of that type. A file is now one
   of the parts: it crosses to another vendor's wire as that wire's document or
   file, and goes only to a backend that reads its type, a document's own cache
-  breakpoint spending the backend's budget as a turn's does. One that reads none
-  of it is passed over before anything is sent, so the next link answers; one
-  that reads its type but not the form it came in, an address where it takes
-  only bytes, is sent the request without it and the loss named, unless the
-  caller is strict. A
+  breakpoint spending the backend's budget as a turn's does, one carried as
+  written, as a document Anthropic's Files API holds is, among them. One that
+  reads none of it is passed over before anything is sent, so the next link
+  answers; one that reads its type but not the form it came in, an address
+  where it takes only bytes, is sent the request without it and the loss
+  named, unless the caller is strict. A
   title a wire has no field for, or Bedrock takes only part of, is named, and
   what a Gemini part says of its file, such as the clip of a video to watch,
   goes back to Gemini with it, as does what one says beside a text; what one

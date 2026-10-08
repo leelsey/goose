@@ -554,20 +554,26 @@ func TestASystemPromptsMediaIsLeftOutWhateverItsType(t *testing.T) {
 // A document's own breakpoint spends the backend's budget as a turn's does, so
 // one past it is dropped and said rather than sent to be refused with a 400.
 func TestADocumentsBreakpointSpendsTheBudget(t *testing.T) {
-	doc := `{"type":"document","cache_control":{"type":"ephemeral"},"source":{"type":"base64","media_type":"application/pdf","data":"` + base64.StdEncoding.EncodeToString(pdfBytes) + `"}}`
-	cc := `"cache_control":{"type":"ephemeral"}`
-	body := `{"model":"m","max_tokens":16,"system":[{"type":"text","text":"s",` + cc + `}],` +
-		`"tools":[{"name":"f","input_schema":{"type":"object"},` + cc + `}],` +
-		`"messages":[{"role":"user","content":[{"type":"text","text":"a",` + cc + `}]},{"role":"assistant","content":[{"type":"text","text":"b",` + cc + `}]},` +
-		`{"role":"user","content":[` + doc + `,{"type":"text","text":"summarise"}]}]}`
-	up, sent := recorder(t, claudeAnswer)
-	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
-	rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
-	if n := strings.Count(*sent, `"cache_control"`); rec.Code != http.StatusOK || n > 4 {
-		t.Fatalf("status = %d, %d breakpoints sent: the backend takes four", rec.Code, n)
-	}
-	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropCacheHint) {
-		t.Fatalf("diagnostics %q: the breakpoint past the budget went without a word", d)
+	for name, doc := range map[string]string{
+		"by its bytes": `{"type":"document","cache_control":{"type":"ephemeral"},"source":{"type":"base64","media_type":"application/pdf","data":"` + base64.StdEncoding.EncodeToString(pdfBytes) + `"}}`,
+		// Held by Anthropic's Files API, the document is carried as written,
+		// breakpoint and all.
+		"carried as written": `{"type":"document","cache_control":{"type":"ephemeral"},"source":{"type":"file","file_id":"file_1"}}`,
+	} {
+		cc := `"cache_control":{"type":"ephemeral"}`
+		body := `{"model":"m","max_tokens":16,"system":[{"type":"text","text":"s",` + cc + `}],` +
+			`"tools":[{"name":"f","input_schema":{"type":"object"},` + cc + `}],` +
+			`"messages":[{"role":"user","content":[{"type":"text","text":"a",` + cc + `}]},{"role":"assistant","content":[{"type":"text","text":"b",` + cc + `}]},` +
+			`{"role":"user","content":[` + doc + `,{"type":"text","text":"summarise"}]}]}`
+		up, sent := recorder(t, claudeAnswer)
+		cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+		rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages", body)
+		if n := strings.Count(*sent, `"cache_control"`); rec.Code != http.StatusOK || n > 4 {
+			t.Fatalf("%s: status = %d, %d breakpoints sent: the backend takes four", name, rec.Code, n)
+		}
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropCacheHint) {
+			t.Fatalf("%s: diagnostics %q: the breakpoint past the budget went without a word", name, d)
+		}
 	}
 }
 

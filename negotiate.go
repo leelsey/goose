@@ -4,6 +4,7 @@
 package goose
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -281,7 +282,7 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 			Detail: "this backend cannot express a cache breakpoint, so the whole prompt is billed fresh",
 		})
 		clearCacheHints(req)
-	} else if dropped := trimCacheHints(req, caps.CacheBreakpoints); dropped > 0 {
+	} else if dropped := trimCacheHints(req, caps); dropped > 0 {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StagePlan,
 			Severity: llm.SeverityLoss, Provider: a.Provider, Count: dropped,
@@ -731,11 +732,11 @@ func clearCacheHints(req *llm.Request) {
 	}
 }
 
-func trimCacheHints(req *llm.Request, budget int) int {
-	if budget <= 0 {
+func trimCacheHints(req *llm.Request, caps llm.Capabilities) int {
+	if caps.CacheBreakpoints <= 0 {
 		return 0
 	}
-	left, dropped := budget, 0
+	left, dropped := caps.CacheBreakpoints, 0
 	take := func(h **llm.CacheHint) {
 		if *h == nil {
 			return
@@ -748,7 +749,9 @@ func trimCacheHints(req *llm.Request, budget int) int {
 		dropped++
 	}
 	// A document keeps its own breakpoint where the backend writes it back,
-	// and each spends the budget as a turn's does, where it stands.
+	// and each spends the budget as a turn's does, where it stands; so does a
+	// block carried as written to a backend on its wire, which sends its
+	// breakpoint with it.
 	documents := func(parts []llm.Part) {
 		for _, p := range parts {
 			files := []llm.Part{p}
@@ -756,6 +759,25 @@ func trimCacheHints(req *llm.Request, budget int) int {
 				files = tr.Content
 			}
 			for _, q := range files {
+				if r, ok := q.(*llm.Raw); ok && caps.Takes(r.Vendor) && bytes.Contains(r.JSON, []byte(`"cache_control"`)) {
+					var block map[string]json.RawMessage
+					if json.Unmarshal(r.JSON, &block) != nil {
+						continue
+					}
+					if _, marked := block["cache_control"]; !marked {
+						continue
+					}
+					if left > 0 {
+						left--
+						continue
+					}
+					delete(block, "cache_control")
+					if b, err := json.Marshal(block); err == nil {
+						r.JSON = b
+						dropped++
+					}
+					continue
+				}
 				f, ok := q.(*llm.File)
 				if !ok {
 					continue
