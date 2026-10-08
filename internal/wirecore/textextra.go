@@ -54,7 +54,8 @@ func RequestExtraLost(parts []llm.Part, wire, provider string) (llm.Diagnostic, 
 // A field whose value that replaced with a different one is named in replaced,
 // since what it held is gone. A list grows in place, without either side being
 // read again, so one that grows a delta at a time costs what the deltas do:
-// into is an accumulator whose values only GatherExtra put there, and add is
+// into is an accumulator whose values only GatherExtra put there, compacted,
+// so a newer value is weighed against one in what the newer costs, and add is
 // left as it was.
 func GatherExtra(into, add map[string]json.RawMessage) (gathered map[string]json.RawMessage, replaced []string) {
 	if into == nil {
@@ -70,7 +71,7 @@ func GatherExtra(into, add map[string]json.RawMessage) (gathered map[string]json
 				replaced = append(replaced, k)
 			}
 		}
-		into[k] = append(json.RawMessage(nil), raw...)
+		into[k] = compacted(raw)
 	}
 	return into, replaced
 }
@@ -108,22 +109,34 @@ func lists(prior, more json.RawMessage) bool {
 	return len(p) >= 2 && p[0] == '[' && p[len(p)-1] == ']' && len(m) >= 2 && m[0] == '[' && m[len(m)-1] == ']' && json.Valid(m)
 }
 
-func sameJSON(a, b json.RawMessage) bool {
-	if bytes.Equal(a, b) {
+// sameJSON says more holds the value held does. held is one GatherExtra holds,
+// compacted, so more is compacted to be weighed against it, and one shorter
+// cannot hold it: held is not read again however often it is weighed.
+func sameJSON(held, more json.RawMessage) bool {
+	if bytes.Equal(held, more) {
 		return true
 	}
-	var ca, cb bytes.Buffer
-	return json.Compact(&ca, a) == nil && json.Compact(&cb, b) == nil && bytes.Equal(ca.Bytes(), cb.Bytes())
+	return len(more) >= len(held) && bytes.Equal(held, compacted(more))
+}
+
+// compacted is a copy of raw without the space between its tokens, or as it
+// was where it is not JSON.
+func compacted(raw json.RawMessage) json.RawMessage {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return append(json.RawMessage(nil), raw...)
+	}
+	return b.Bytes()
 }
 
 // joinLists appends the items of one JSON list to another. prior is one
-// GatherExtra holds, so it is valid and its own to grow.
+// GatherExtra holds, so it is valid, compacted and its own to grow.
 func joinLists(prior, more json.RawMessage) (json.RawMessage, bool) {
 	if !lists(prior, more) {
 		return nil, false
 	}
-	p, m := bytes.TrimSpace(prior), bytes.TrimSpace(more)
-	items := bytes.TrimSpace(m[1 : len(m)-1])
+	p, m := bytes.TrimSpace(prior), compacted(more)
+	items := m[1 : len(m)-1]
 	if len(items) == 0 {
 		return prior, true
 	}

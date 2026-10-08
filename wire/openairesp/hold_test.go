@@ -5,11 +5,14 @@ package openairesp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire"
 )
@@ -87,5 +90,28 @@ func TestHeldTextClosesWhole(t *testing.T) {
 		if got[k] != v {
 			t.Fatalf("%s = %q, want %q (all: %s)", k, got[k], v, strings.Join(names(evs), ","))
 		}
+	}
+}
+
+// A field a text wrote beside it is weighed against the one held in what the
+// newer costs, so a large value held once the stream's room is spent is not
+// read again for every text after it.
+func TestAHeldFieldIsNotReadAgainForEveryTextAfterIt(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	big := "[" + strings.TrimSuffix(strings.Repeat("1,", 4<<20), ",") + "]"
+	frames := []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{"foo": json.RawMessage(big)}, ExtraFrom: Name}}},
+		{Delta: []llm.Part{&llm.Text{Text: strings.Repeat("x", DefaultMaxBuffer-len(big))}}},
+	}
+	for range 200 {
+		frames = append(frames, &llm.Frame{Delta: []llm.Part{&llm.Text{Extra: map[string]json.RawMessage{"foo": json.RawMessage(`1`)}, ExtraFrom: Name}}})
+	}
+	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
+	start := time.Now()
+	_, _ = New(Options{}).EncodeStream(context.Background(), llm.StaticStream(llm.StreamMeta{Provider: "up"}, frames), wire.Options{Stream: true}, discard{})
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("took %v: the held value was read again for every text", took)
 	}
 }
