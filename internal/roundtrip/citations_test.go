@@ -4,6 +4,7 @@
 package roundtrip
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -661,5 +662,35 @@ func TestWhatAChatTextPartSaysBesideItsTextIsNamed(t *testing.T) {
 		`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`)
 	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropExtraField) {
 		t.Fatalf("diagnostics %q: a part with nothing beside its text was said to lose something", d)
+	}
+}
+
+// What an embedder replays beside a text goes to an OpenAI endpoint only where
+// that endpoint writes it back, the Responses API its own wire's and chat
+// completions none; the rest is named, and a strict caller is refused.
+func TestWhatAnEndpointDoesNotWriteBesideATextIsNamed(t *testing.T) {
+	for _, c := range []struct{ from, model, answer string }{
+		{openairesp.Name, "gpt-4o", gptAnswer},
+		{openaichat.Name, "gpt-4o", gptAnswer},
+		{openaichat.Name, "gpt-image-1", respAnswer},
+	} {
+		up, sent := recorder(t, c.answer)
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		req := func() *llm.Request {
+			return &llm.Request{Model: c.model, Messages: []llm.Message{
+				{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}},
+				{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "See.", Extra: map[string]json.RawMessage{"annotations": json.RawMessage(`[` + annotation + `]`)}, ExtraFrom: c.from}}},
+				{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "more"}}},
+			}}
+		}
+		gc, _ := goose.New(goose.WithProvider(p))
+		resp, err := gc.Chat(t.Context(), req())
+		if err != nil || strings.Contains(*sent, "url_citation") || !resp.Diagnostics.Has(llm.DropExtraField) {
+			t.Fatalf("%s to %s: err = %v, sent %s: the annotations went without a word", c.from, c.model, err, *sent)
+		}
+		strict, _ := goose.New(goose.WithProvider(p), goose.WithLossPolicy(llm.LossPolicy{Strict: true}))
+		if _, err := strict.Chat(t.Context(), req()); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindUnsupported && llm.AsError(err).Kind != llm.KindLoss {
+			t.Fatalf("%s to %s: err = %v: a strict caller was served the loss", c.from, c.model, err)
+		}
 	}
 }

@@ -40,6 +40,15 @@ func ExtraLost(parts []llm.Part, wire string) (llm.Diagnostic, bool) {
 	}, true
 }
 
+// RequestExtraLost is ExtraLost said of a request a provider builds, which
+// writes back only what wire's vendor wrote beside a text, or nothing where
+// wire is empty.
+func RequestExtraLost(parts []llm.Part, wire, provider string) (llm.Diagnostic, bool) {
+	d, lost := ExtraLost(parts, wire)
+	d.Stage, d.Format, d.Provider = llm.StageRequest, "", provider
+	return d, lost
+}
+
 // GatherExtra adds a delta's fields to what came before: a list grows by the
 // list the delta carries, and anything else is replaced by its newer value.
 // A field whose value that replaced with a different one is named in replaced,

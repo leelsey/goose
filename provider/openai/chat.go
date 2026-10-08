@@ -260,6 +260,11 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 		if m.Name != "" {
 			msg["name"] = m.Name
 		}
+		// This endpoint writes a text as its words alone, whichever wire's
+		// vendor wrote beside it.
+		if d, lost := wirecore.RequestExtraLost(m.Content, "", provider); lost {
+			diags = diags.Add(d)
+		}
 		var content []any
 		var text strings.Builder
 		var toolCalls []map[string]any

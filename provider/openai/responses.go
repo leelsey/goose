@@ -210,6 +210,11 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 				Detail: "this backend has no field to name a participant, so the name was not sent",
 			})
 		}
+		// This endpoint writes back beside a text only what its own wire
+		// wrote there.
+		if d, lost := wirecore.RequestExtraLost(m.Content, openairesp.Name, provider); lost {
+			diags = diags.Add(d)
+		}
 		before := len(out)
 		var content []any
 		for _, part := range m.Content {

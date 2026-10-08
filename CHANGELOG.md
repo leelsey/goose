@@ -93,7 +93,8 @@ were left alone.
   among them, whose fields beside what goose reads, on a message or beside a
   text part's text, no backend takes back, and
   a text sent where a backend takes its words alone, as the Responses API's
-  instructions and a tool's output are. Texts written as one, as a streamed
+  instructions and a tool's output are, or replayed by an embedder to an
+  OpenAI endpoint that writes back only its own wire's fields, or none. Texts written as one, as a streamed
   message's parts are, keep one value of a field each wrote beside it, and
   the values that did not travel are named. A
   streamed Anthropic delta of a kind goose does not read is named
