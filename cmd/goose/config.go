@@ -32,8 +32,8 @@ type Config struct {
 }
 
 // Price is what the models it names cost per million tokens, for a backend
-// that does not price its own calls. A cache price left out is charged as
-// input, and a one-hour write as a five-minute one.
+// that does not price its own calls. A cache price left out is guessed high, as
+// usage.Price says.
 type Price struct {
 	Provider     string   `toml:"provider"`
 	Models       []string `toml:"models"`
@@ -443,8 +443,8 @@ func (c *Config) validate(serving bool) error {
 		}
 	}
 	for i, p := range c.Prices {
-		if len(p.Models) == 0 {
-			return fmt.Errorf("price %d names no models; write models = [\"*\"] to price everything", i+1)
+		if len(p.Models) == 0 || slices.Contains(p.Models, "") {
+			return fmt.Errorf("price %d names no models, or names one as nothing; write models = [\"*\"] to price everything", i+1)
 		}
 		for _, v := range []float64{p.Input, p.Output, p.CacheRead, p.CacheWrite, p.CacheWrite1h} {
 			if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {

@@ -168,11 +168,14 @@ func WithPricing(p Pricer) Option {
 }
 
 // priced is u with what it cost, where the backend did not say and the
-// pricing can.
-func (c *Client) priced(provider, model string, u llm.Usage) llm.Usage {
-	if c.pricer == nil || u.Cost != nil || !u.Reported {
+// pricing can. A backend that prices its own calls is the only one that knows
+// what they cost, so one that left a call unpriced is left that way and said
+// to have.
+func (c *Client) priced(p llm.Provider, model string, u llm.Usage) llm.Usage {
+	if c.pricer == nil || u.Cost != nil || !u.Reported || p.Capabilities().Usage.Cost {
 		return u
 	}
+	provider := p.ID()
 	if cost := c.pricer(provider, model, u); cost != nil {
 		priced := *cost
 		u.Cost = &priced

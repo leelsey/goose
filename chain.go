@@ -225,7 +225,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		rec := pend.base
 		rec.Started, rec.Elapsed, rec.Diagnostics = started, elapsed(started, c.now()), *pend.diags
 		if resp != nil {
-			rec.Usage = c.priced(rec.Provider, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+			rec.Usage = c.priced(p, rec.Model, resp.Usage).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
 			resp.Usage = rec.Usage
 		}
 
@@ -364,7 +364,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			case s != nil:
 				// Read the same way a row that succeeded is read: what a
 				// backend did not count is uncounted, not nothing.
-				rec.Usage = c.priced(rec.Provider, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+				rec.Usage = c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
 			case e.Sent:
 				rec.Usage = rec.Usage.Unmeasured()
 			}
@@ -461,7 +461,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			rec := base
 			rec.Sent, rec.Outcome = true, llm.OutcomeOK
 			rec.Started, rec.Elapsed = started, elapsed(started, c.now())
-			rec.Usage = c.priced(rec.Provider, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
+			rec.Usage = c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost)
 			done.Settle(rec.Usage)
 			rec.Diagnostics = done.Diagnostics()
 			if e != nil {

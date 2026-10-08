@@ -187,6 +187,9 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, codec wire.
 	// so it is answered as the failed call it is rather than as a 200 carrying
 	// only the failure.
 	if e := llm.AsError(stream.Err()); e != nil && !stream.Committed() {
+		// Ended first, so the usage is the one its row was booked with,
+		// priced and settled, rather than what had been counted so far.
+		_ = stream.Close()
 		refused, u := *e, stream.Usage()
 		refused.Usage = &u
 		refused.Diagnostics = append(append(llm.Diagnostics{}, stream.Diagnostics()...), e.Diagnostics...)

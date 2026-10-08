@@ -631,3 +631,33 @@ func TestACallIsPricedWhereTheBackendDidNotSay(t *testing.T) {
 		}
 	}
 }
+
+type selfPriced struct{ measured }
+
+func (s *selfPriced) Capabilities() llm.Capabilities {
+	caps := s.measured.Capabilities()
+	caps.Usage.Cost = true
+	return caps
+}
+
+// A backend that prices its own calls knows what they cost; one it left
+// unpriced is left that way, and the row says so.
+func TestABackendThatPricesItselfIsNotPricedFromTheList(t *testing.T) {
+	price := func(string, string, llm.Usage) *llm.Cost { return &llm.Cost{Amount: 1, Currency: "USD"} }
+	p := &selfPriced{measured{stub: stub{id: "cli"}, usage: llm.Usage{Prompt: 3, Completion: 2, Reported: true}}}
+	cl, err := New(WithProvider(p), WithPricing(price))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := cl.Chat(context.Background(), req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := false
+	for _, a := range resp.Usage.Anomalies {
+		missing = missing || a.Code == llm.AnomalyPriceMissing
+	}
+	if resp.Usage.Cost != nil || !missing {
+		t.Fatalf("usage = %+v: a call the backend left unpriced is not given the list's price", resp.Usage)
+	}
+}

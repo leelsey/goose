@@ -18,13 +18,16 @@ func TestAPriceChargesEachTokenOnceAtItsOwnRate(t *testing.T) {
 	if want := (700*3 + 200*0.3 + 60*3.75 + 40*6 + 500*15) / 1e6; math.Abs(got.Amount-want) > 1e-12 || got.Currency != "USD" {
 		t.Fatalf("cost = %+v, want %v USD", got, want)
 	}
-	unpriced := Price{Input: 3, Output: 15, Currency: "EUR"}.Of(u)
-	if want := (1000*3 + 500*15) / 1e6; math.Abs(unpriced.Amount-want) > 1e-12 || unpriced.Currency != "EUR" {
-		t.Fatalf("cost = %+v, want %v EUR: a cache price left out is charged as input", unpriced, want)
+	guessed := Price{Input: 3, Output: 15, Currency: "EUR"}.Of(u)
+	if want := (700*3 + 200*3 + 60*6 + 40*6 + 500*15) / 1e6; math.Abs(guessed.Amount-want) > 1e-12 || guessed.Currency != "EUR" {
+		t.Fatalf("cost = %+v, want %v EUR: a read left out is charged as input and a write at twice it", guessed, want)
+	}
+	if real := (Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite5m: 3.75, CacheWrite1h: 6}).Of(u); guessed.Amount < real.Amount {
+		t.Fatalf("guessed %v under the real %v: a guess comes in high, never low", guessed.Amount, real.Amount)
 	}
 	unsplit := Price{Input: 1, CacheWrite5m: 2, CacheWrite1h: 4}.Of(llm.Usage{Prompt: 10, CacheWrite: 10, CacheWrite1h: 3})
-	if want := (7*2 + 3*4) / 1e6; math.Abs(unsplit.Amount-want) > 1e-12 {
-		t.Fatalf("cost = %+v, want %v: a write the backend did not split is charged as a five-minute one", unsplit, want)
+	if want := (7*4 + 3*4) / 1e6; math.Abs(unsplit.Amount-want) > 1e-12 {
+		t.Fatalf("cost = %+v, want %v: a write whose lifetime was not said is charged at the dearer one", unsplit, want)
 	}
 }
 

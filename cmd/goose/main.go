@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/leelsey/goose/httpx"
+	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/mcp"
 	"github.com/leelsey/goose/usage"
 	"github.com/leelsey/goose/wire"
@@ -462,9 +463,26 @@ func summary(out *os.File, mem *usage.Memory) {
 	fmt.Fprintf(out, "\nusage: %d upstream attempts, %d unmeasured\n", attempts, unmeasured)
 	fmt.Fprintf(out, "       prompt %d (cache read %d, write %d), completion %d (reasoning %d)\n",
 		total.Prompt, total.CacheRead, total.CacheWrite, total.Completion, total.Reasoning)
-	if total.Cost != nil {
-		fmt.Fprintf(out, "       cost %.4f %s\n", total.Cost.Amount, total.Cost.Currency)
+	if total.Cost == nil {
+		return
 	}
+	fmt.Fprintf(out, "       cost %.4f %s", total.Cost.Amount, total.Cost.Currency)
+	// A total that left calls out is not the bill, and a figure printed bare
+	// reads as the whole of one.
+	var short []string
+	for _, a := range total.Anomalies {
+		switch a.Code {
+		case llm.AnomalyPriceMissing:
+			short = append(short, "some calls had no price")
+		case llm.AnomalyCurrencyMixed:
+			short = append(short, "some were priced in another currency ("+a.Detail+")")
+		}
+	}
+	if len(short) > 0 {
+		slices.Sort(short)
+		fmt.Fprintf(out, ", not the whole bill: %s", strings.Join(slices.Compact(short), "; "))
+	}
+	fmt.Fprintln(out)
 }
 
 const usageText = `goose - LLM proxy and provider bridge

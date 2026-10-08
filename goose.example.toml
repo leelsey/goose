@@ -229,8 +229,10 @@ summary = true
 # What a model costs per million tokens, for a backend that does not price its
 # own calls: every row of the ledger and the usage a client is handed then say
 # what the call cost. The first entry naming a call prices it. provider narrows
-# an entry to one [[provider]]; a cache price left out is charged as input, and
-# cache_write_1h as cache_write, so a guess comes in high rather than low.
+# an entry to one [[provider]]. A cache price left out is guessed high rather
+# than low: a read at the input price, a write at twice it, and a one-hour write
+# at the dearer of the two. A backend that prices its own calls, as an agent CLI
+# does, is never priced from here.
 # These are illustrations, not anybody's current prices.
 # [[price]]
 # provider = "claude"

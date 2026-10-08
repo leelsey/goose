@@ -23,6 +23,7 @@ import (
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/route"
+	"github.com/leelsey/goose/usage"
 )
 
 func write(t *testing.T, body string) string {
@@ -826,6 +827,15 @@ id = "claude"
 kind = "anthropic"
 
 [[price]]
+input = 1.0
+`},
+		{"a price for a model named as nothing", `
+[[provider]]
+id = "claude"
+kind = "anthropic"
+
+[[price]]
+models = [""]
 input = 1.0
 `},
 		{"a negative price", `
@@ -1646,5 +1656,28 @@ func TestThePriceListKeepsTheFilesOrder(t *testing.T) {
 	if len(prices) != 2 || prices[0].Provider != "claude" || prices[0].Price.CacheWrite5m != 3.75 || prices[0].Price.CacheWrite1h != 6 ||
 		prices[1].Price.Currency != "EUR" {
 		t.Fatalf("prices = %+v", prices)
+	}
+}
+
+func TestTheSummarySaysWhenItsCostIsNotTheWholeBill(t *testing.T) {
+	mem := usage.NewMemory()
+	for _, u := range []llm.Usage{
+		{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 1, Currency: "USD"}},
+		{Prompt: 1, Reported: true, Cost: &llm.Cost{Amount: 5, Currency: "EUR"}},
+		{Prompt: 1, Reported: true},
+	} {
+		_ = mem.Record(context.Background(), usage.Record{Provider: "p", Sent: true, Usage: u})
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary(f, mem)
+	_ = f.Close()
+	got, _ := os.ReadFile(f.Name())
+	for _, want := range []string{"cost 1.0000 USD, not the whole bill", "some calls had no price", "another currency (USD+EUR)"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("summary does not say %q:\n%s", want, got)
+		}
 	}
 }

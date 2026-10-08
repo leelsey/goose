@@ -8,9 +8,10 @@ import (
 	"github.com/leelsey/goose/llm"
 )
 
-// Price is what a model costs per million tokens of each kind. A cache figure
-// left at zero is charged as fresh input, since a price that guesses low is a
-// bill that comes in higher than it said.
+// Price is what a model costs per million tokens of each kind. A cache price
+// left at zero is guessed high rather than low, since a price that guesses low
+// is a bill that comes in higher than it said: a read at the input price, a
+// write at twice it, and a one-hour write at the dearer of the two.
 type Price struct {
 	Input        float64
 	Output       float64
@@ -30,15 +31,17 @@ func (p Price) Of(u llm.Usage) llm.Cost {
 		return v
 	}
 	read := or(p.CacheRead, p.Input)
-	write5m := or(p.CacheWrite5m, p.Input)
-	write1h := or(p.CacheWrite1h, write5m)
+	write5m := or(p.CacheWrite5m, 2*p.Input)
+	write1h := or(p.CacheWrite1h, max(write5m, 2*p.Input))
 
+	// A write the backend did not say the lifetime of is charged at the
+	// dearer lifetime, for the same reason.
 	unsplit := max(u.CacheWrite-u.CacheWrite5m-u.CacheWrite1h, 0)
 	fresh := max(u.Prompt-u.CacheRead-u.CacheWrite, 0)
 	amount := float64(fresh)*p.Input +
 		float64(u.CacheRead)*read +
-		float64(u.CacheWrite5m+unsplit)*write5m +
-		float64(u.CacheWrite1h)*write1h +
+		float64(u.CacheWrite5m)*write5m +
+		float64(u.CacheWrite1h+unsplit)*max(write5m, write1h) +
 		float64(u.Completion)*p.Output
 	currency := p.Currency
 	if currency == "" {

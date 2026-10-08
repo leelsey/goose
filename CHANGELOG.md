@@ -1132,9 +1132,10 @@ were left alone.
   served before.
 - `[[price]]` prices the calls of a backend that does not price its own, from
   what it measured, each token at its own kind's rate: fresh input, cache reads,
-  five-minute and one-hour cache writes, and output. Every row and the usage a
-  client is handed carry the cost. `goose.WithPricing` and `usage.Prices` do
-  the same for an embedder.
+  five-minute and one-hour cache writes, and output. A cache price left out is
+  guessed high rather than low. Every row and the usage a client is handed carry
+  the cost, and the summary at exit says when its total is not the whole bill.
+  `goose.WithPricing` and `usage.Prices` do the same for an embedder.
 - `[[server.key]]` gives each caller of a shared proxy a key of its own, by
   name: the ledger's rows carry it as `caller`, `/metrics` counts requests and
   tokens by it, and each key has an allowance to itself or its own
