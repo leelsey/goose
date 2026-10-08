@@ -446,7 +446,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 		}
 		name, clean := finishName(stop[choice])
 		if !clean {
-			diags = append(diags, unknownStop(stop[choice]))
+			diags = diags.Add(unknownStop(stop[choice]))
 		}
 		tailParts[choice], tailNames[choice] = parts, name
 	}

@@ -124,3 +124,18 @@ func TestAFieldNameAClientChoseIsBookedOnlySoLong(t *testing.T) {
 		}
 	}
 }
+
+// A stream of candidates without end, each stopping for a reason a client's
+// wire has no name for, grows what its encoder holds only so far.
+func TestAStreamOfCandidatesWithoutEndIsHeldOnlySoFar(t *testing.T) {
+	var frames []*llm.Frame
+	for i := range 3000 {
+		idx := i
+		frames = append(frames, &llm.Frame{Choice: &idx, Delta: []llm.Part{&llm.Text{Text: "a"}}, Stop: llm.StopReason("weird")})
+	}
+	s := llm.StaticStream(llm.StreamMeta{ID: "x", Model: "m"}, frames)
+	diags, _ := geminiapi.New(geminiapi.Options{}).EncodeStream(context.Background(), s, wire.Options{Stream: true}, &wire.BufferWriter{})
+	if len(diags) > heldAtMost || !diags.Has(llm.DropUnknownBlock) {
+		t.Fatalf("held %d diagnostics: the backend grew them as far as it liked", len(diags))
+	}
+}
