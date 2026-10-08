@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -435,13 +436,48 @@ var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "though
 var textFields = []string{"text", "thought", "thoughtSignature"}
 
 // besides is what a part says beyond the fields goose reads of it, such as the
-// clip of a video it is to watch.
+// clip of a video it is to watch, and, of the data it holds, beyond its type
+// and its bytes or address, such as a name to show it by.
 func besides(item json.RawMessage, fields ...string) map[string]json.RawMessage {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(item, &obj) != nil {
 		return nil
 	}
-	return wirecore.CarriedFolded(obj, fields...)
+	extra := wirecore.CarriedFolded(obj, fields...)
+	for holder, read := range map[string][]string{"inlineData": {"mimeType", "data"}, "fileData": {"mimeType", "fileUri"}} {
+		if !slices.Contains(fields, holder) {
+			continue
+		}
+		var inner map[string]json.RawMessage
+		if json.Unmarshal(heldBy(obj, holder), &inner) != nil {
+			continue
+		}
+		if more := wirecore.CarriedFolded(inner, read...); len(more) > 0 {
+			raw, err := json.Marshal(more)
+			if err != nil {
+				continue
+			}
+			if extra == nil {
+				extra = map[string]json.RawMessage{}
+			}
+			extra[holder] = raw
+		}
+	}
+	return extra
+}
+
+// heldBy is the field of obj a decoder reads as name: spelled so, or else in
+// another case.
+func heldBy(obj map[string]json.RawMessage, name string) json.RawMessage {
+	if raw, ok := obj[name]; ok {
+		return raw
+	}
+	for k, raw := range obj {
+		if strings.EqualFold(k, name) {
+			return raw
+		}
+	}
+	return nil
 }
 
 // beside keeps what the part said of a file, for this wire to write back.

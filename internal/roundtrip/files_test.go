@@ -557,3 +557,19 @@ func TestADocumentsBreakpointSpendsTheBudget(t *testing.T) {
 		t.Fatalf("diagnostics %q: the breakpoint past the budget went without a word", d)
 	}
 }
+
+// What a Gemini part says of the data it holds, beyond its type and its bytes
+// or address, goes back to Gemini inside it.
+func TestWhatAGeminiPartSaysOfItsDataTravels(t *testing.T) {
+	pdf := base64.StdEncoding.EncodeToString(pdfBytes)
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"application/pdf","data":"`+pdf+`","displayName":"report.pdf"}},{"fileData":{"mimeType":"video/mp4","fileUri":"https://leelsey.com/a.mp4","displayName":"clip"}},{"text":"what?"}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"displayName":"report.pdf"`) || !strings.Contains(*sent, `"displayName":"clip"`) {
+		t.Fatalf("status = %d, sent %s: what the part said of its data went without it", rec.Code, *sent)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: what travelled is said not to have", d)
+	}
+}

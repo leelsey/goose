@@ -156,6 +156,18 @@ func carried(part map[string]any, from string, extra map[string]json.RawMessage)
 		return part
 	}
 	for k, raw := range extra {
+		// What was said of the data a part holds goes back inside it.
+		if held, ok := part[k].(map[string]any); ok {
+			var more map[string]json.RawMessage
+			if json.Unmarshal(raw, &more) == nil {
+				for mk, mv := range more {
+					if _, taken := held[mk]; !taken {
+						held[mk] = mv
+					}
+				}
+			}
+			continue
+		}
 		if _, taken := part[k]; !taken {
 			part[k] = raw
 		}
