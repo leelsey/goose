@@ -432,17 +432,23 @@ func TestABuildStillRetiringIsClosedAtExit(t *testing.T) {
 	if !g.calls.enter() {
 		t.Fatal("the call was not let in")
 	}
+	serving := &closing{Provider: mustOllama(t)}
+	sc, err := goose.New(goose.WithProvider(serving))
+	if err != nil {
+		t.Fatal(err)
+	}
 	cur := &current{}
+	cur.gen.Store(&generation{client: sc, calls: &inflight{}})
 	cur.retire(g, discard())
 	done := make(chan struct{})
-	go func() { cur.finish(); close(done) }()
+	go func() { cur.close(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("exit waited on a retiring build's call for as long as it is given")
 	}
-	if !p.closed.Load() {
-		t.Fatal("the build a reload replaced was left open as the process ended")
+	if !p.closed.Load() || !serving.closed.Load() {
+		t.Fatalf("replaced closed = %v, serving closed = %v: a build was left open as the process ended", p.closed.Load(), serving.closed.Load())
 	}
 }
 

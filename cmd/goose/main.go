@@ -198,10 +198,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	cur.gen.Store(gen)
 	// What a reload replaced and what serves now are closed before the ledger
 	// is, and before the process ends with them still open.
-	defer func() {
-		cur.finish()
-		cur.gen.Load().close()
-	}()
+	defer cur.close()
 	calls := &inflight{}
 	server := &http.Server{
 		Addr:              addr,

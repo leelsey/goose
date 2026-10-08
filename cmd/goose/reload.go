@@ -158,6 +158,13 @@ func (c *current) retire(g *generation, logger *slog.Logger) {
 	}()
 }
 
+// close closes what serves now and what a reload replaced, as the process
+// ends.
+func (c *current) close() {
+	c.finish()
+	c.gen.Load().close()
+}
+
 // finish closes every generation a reload replaced that is still waiting on
 // its calls and waits until it has: the process is ending, and what they hold,
 // a tool server's processes or a file a backend wrote its prompt to, must not
