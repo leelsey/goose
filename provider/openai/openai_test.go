@@ -6,6 +6,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -743,5 +744,25 @@ func TestAnItemOfManyPartsClosesInTimeItsPartsTake(t *testing.T) {
 	f := (&responsesParser{}).tail(item)
 	if took := time.Since(start); took > time.Second || f == nil {
 		t.Fatalf("took %v: each part copied the text so far", took)
+	}
+}
+
+// A message spelled many times over is read at the cost of its spellings.
+func TestAMessageSpelledManyTimesIsReadInTimeItsSpellingsTake(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"message":{"role":"assistant","content":"hi"}`)
+	for i := range 40000 {
+		fmt.Fprintf(&b, `,"message":{"k%d":1}`, i)
+	}
+	b.WriteString(`}`)
+	var m chatMessageOut
+	start := time.Now()
+	if err := json.Unmarshal([]byte(b.String()), &struct {
+		Message *chatMessageOut `json:"message"`
+	}{&m}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 2*time.Second || len(m.extra) != 40000 {
+		t.Fatalf("took %v for %d fields: each spelling copied all before it", took, len(m.extra))
 	}
 }

@@ -404,14 +404,14 @@ func (m *chatMessageOut) UnmarshalJSON(b []byte) error {
 }
 
 // overlay is what a value spelled twice carries beside its modelled fields:
-// the first's, with the second's in place of any it repeats.
+// the first's, with the second's in place of any it repeats. was is the
+// value's own, so it grows in place, at the cost of what each spelling adds.
 func overlay(was, more map[string]json.RawMessage) map[string]json.RawMessage {
 	if len(was) == 0 {
 		return more
 	}
-	out := maps.Clone(was)
-	maps.Copy(out, more)
-	return out
+	maps.Copy(was, more)
+	return was
 }
 
 func (m *chatMessageOut) streamParts(st *choiceTools) []llm.Part {
