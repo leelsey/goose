@@ -55,6 +55,11 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	if err != nil {
 		return nil, opts, diags, err
 	}
+	if body, respelt := jsonNames(in.Body); respelt {
+		named := *in
+		named.Body = body
+		in = &named
+	}
 	switch action {
 	case "generateContent":
 	case "streamGenerateContent":
@@ -123,9 +128,6 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	}
 
 	sys := top["systemInstruction"]
-	if len(sys) == 0 {
-		sys = top["system_instruction"]
-	}
 	if len(sys) > 0 && string(sys) != "null" {
 		var block struct {
 			Parts []json.RawMessage `json:"parts"`
@@ -142,9 +144,6 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	}
 
 	cfgRaw := top["generationConfig"]
-	if len(cfgRaw) == 0 {
-		cfgRaw = top["generation_config"]
-	}
 	if len(cfgRaw) > 0 && string(cfgRaw) != "null" {
 		var cfg genConfig
 		if err := json.Unmarshal(cfgRaw, &cfg); err != nil {
@@ -215,9 +214,6 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	}
 
 	tc := top["toolConfig"]
-	if len(tc) == 0 {
-		tc = top["tool_config"]
-	}
 	if len(tc) > 0 && string(tc) != "null" {
 		var cfg struct {
 			FunctionCallingConfig struct {

@@ -39,6 +39,15 @@ were left alone.
   a blank line. A Responses client's messages one after another were gathered
   into one turn, whose texts ran together the same way; each message is now a
   turn of its own, as it is on the chat wire.
+- A Gemini request written with the proto names Gemini's own documentation
+  uses, such as `inline_data` and `mime_type`, `function_declarations` or
+  `max_output_tokens`, was read only where it spelled `system_instruction`,
+  `generation_config` or `tool_config` so: an image or a file in it reached
+  another vendor as a block nobody knew and was dropped, a ceiling or a stop
+  went unread, and its tools were dropped even on the way to Gemini. Every
+  field whose place goose knows is now read under either name, and what a
+  client wrote inside its own values, a call's arguments or a schema's
+  property names, keeps the names it was given.
 - A field a backend spelled in another case, such as `Usage` beside `usage`,
   was read as the field it spells and passed on beside it as well, so a client
   reading the answer as its own decoder does could take the other value. A
