@@ -93,7 +93,10 @@ func (f *inflight) settle(within time.Duration, logger *slog.Logger) {
 
 // drain turns away any call that arrives from now on and waits for the ones
 // running to finish, for no longer than within. It says whether they did.
-func (f *inflight) drain(within time.Duration) bool {
+func (f *inflight) drain(within time.Duration) bool { return f.drainOr(within, nil) }
+
+// drainOr is drain that also stops waiting once stop is closed.
+func (f *inflight) drainOr(within time.Duration, stop <-chan struct{}) bool {
 	f.mu.Lock()
 	f.closing = true
 	f.mu.Unlock()
@@ -109,6 +112,8 @@ func (f *inflight) drain(within time.Duration) bool {
 	case <-done:
 		return true
 	case <-timer.C:
+		return false
+	case <-stop:
 		return false
 	}
 }

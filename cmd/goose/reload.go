@@ -123,9 +123,9 @@ func (g *generation) close() {
 }
 
 // retire closes a generation a reload replaced once the calls it took on are
-// done, or once within has passed.
-func (g *generation) retire(within time.Duration, logger *slog.Logger) {
-	if !g.calls.drain(within) {
+// done, once within has passed, or once stop is closed.
+func (g *generation) retire(within time.Duration, stop <-chan struct{}, logger *slog.Logger) {
+	if !g.calls.drainOr(within, stop) {
 		logger.Warn("the configuration a reload replaced was closed with calls still running", "waited", within)
 	}
 	g.close()
@@ -134,7 +134,38 @@ func (g *generation) retire(within time.Duration, logger *slog.Logger) {
 // current is the generation serving now. A request is held by the one it
 // reached until it is answered, so the one a reload replaces is never closed
 // under it.
-type current struct{ gen atomic.Pointer[generation] }
+type current struct {
+	gen atomic.Pointer[generation]
+
+	// retiring are the generations a reload replaced that are still waiting
+	// on their calls; ending tells them the process is going.
+	retiring sync.WaitGroup
+	once     sync.Once
+	ending   chan struct{}
+}
+
+func (c *current) end() chan struct{} {
+	c.once.Do(func() { c.ending = make(chan struct{}) })
+	return c.ending
+}
+
+// retire closes a generation a reload replaced once its calls are done.
+func (c *current) retire(g *generation, logger *slog.Logger) {
+	c.retiring.Add(1)
+	go func() {
+		defer c.retiring.Done()
+		g.retire(retireWithin, c.end(), logger)
+	}()
+}
+
+// finish closes every generation a reload replaced that is still waiting on
+// its calls and waits until it has: the process is ending, and what they hold,
+// a tool server's processes or a file a backend wrote its prompt to, must not
+// outlive it. The calls they waited on were given their time by the shutdown.
+func (c *current) finish() {
+	close(c.end())
+	c.retiring.Wait()
+}
 
 func (c *current) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for {
@@ -199,8 +230,7 @@ func reload(ctx context.Context, f flags, running *Config, logger *slog.Logger, 
 	if err != nil {
 		return nil, err
 	}
-	old := cur.gen.Swap(g)
-	go old.retire(retireWithin, logger)
+	cur.retire(cur.gen.Swap(g), logger)
 	logger.Info("configuration reloaded", "from", origin, "routes", len(g.srv.Routes()))
 	return cfg, nil
 }

@@ -318,7 +318,7 @@ base_url = "`+base+`"
 
 	cur.gen.Swap(build(ollamaNamed(t, "new")))
 	retired := make(chan struct{})
-	go func() { old.retire(10*time.Second, discard()); close(retired) }()
+	go func() { old.retire(10*time.Second, nil, discard()); close(retired) }()
 	select {
 	case <-retired:
 		t.Fatal("the replaced configuration was closed under a call it was still answering")
@@ -371,7 +371,7 @@ func TestAWaitingStreamDoesNotHoldTheBuildItReached(t *testing.T) {
 	}()
 	<-started
 	retired := make(chan struct{})
-	go func() { g.retire(10*time.Second, discard()); close(retired) }()
+	go func() { g.retire(10*time.Second, nil, discard()); close(retired) }()
 	select {
 	case <-retired:
 	case <-time.After(5 * time.Second):
@@ -409,6 +409,40 @@ base_url = "`+ollamaNamed(t, "x")+`"
 	res, err := g.tools.Call(g.calls.admit(context.Background()), "models", json.RawMessage(`{}`))
 	if err != nil || res.IsError {
 		t.Fatalf("result = %+v, err = %v: a call already let in was turned away", res, err)
+	}
+}
+
+// closing is a backend that says when it was closed.
+type closing struct {
+	llm.Provider
+	closed atomic.Bool
+}
+
+func (c *closing) Close(context.Context) error { c.closed.Store(true); return nil }
+
+// A build a reload replaced that is still waiting on a call when the process
+// ends is closed before it does, so what it holds does not outlive goose.
+func TestABuildStillRetiringIsClosedAtExit(t *testing.T) {
+	p := &closing{Provider: mustOllama(t)}
+	c, err := goose.New(goose.WithProvider(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &generation{client: c, calls: &inflight{}}
+	if !g.calls.enter() {
+		t.Fatal("the call was not let in")
+	}
+	cur := &current{}
+	cur.retire(g, discard())
+	done := make(chan struct{})
+	go func() { cur.finish(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("exit waited on a retiring build's call for as long as it is given")
+	}
+	if !p.closed.Load() {
+		t.Fatal("the build a reload replaced was left open as the process ended")
 	}
 }
 
