@@ -36,8 +36,7 @@ vet:
 	go vet -tags conformance ./internal/conformance/
 
 vuln:
-	@command -v govulncheck >/dev/null 2>&1 || go install golang.org/x/vuln/cmd/govulncheck@latest
-	govulncheck ./...
+	go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
 
 clean:
 	rm -rf $(BIN) $(DIST) coverage.out

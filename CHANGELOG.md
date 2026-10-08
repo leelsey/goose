@@ -1160,6 +1160,8 @@ were left alone.
 
 ### Changed
 
+- The CI actions are pinned to the commits their tags named, and `make vuln`
+  and CI run the same pinned `govulncheck`.
 - A tool call that ran and failed is answered `-32603` rather than `-32602`,
   which now means only that no server offers a tool by that name.
 - `mcp.ServerStatus.Refused` names each refusal quoted, and a name too long to
