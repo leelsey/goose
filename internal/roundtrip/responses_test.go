@@ -62,6 +62,7 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 		`{"model":"m","input":[{"role":"developer","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","instructions":"be brief","input":[{"role":"system","content":"x"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","input":[{"Role":"developer","content":"x"},{"role":"user","content":"hi"}]}`,
+		`{"model":"m","instruCtions":"0","input":[{"role":"system","content":"1"},{"role":"user","content":"hi"}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"function","name":"f","description":"d","parameters":{"type":"object"}}]}`,
 		`{"model":"m","input":"hi","tools":[{"type":"custom","name":"a"},{"type":"function","name":"f"}],"tool_choice":"required"}`,
 		`{"model":"m","input":"hi","reasoning":{"effort":"high"}}`,
@@ -91,17 +92,24 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 
 func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
-	// Read as the decoder reads it, whose keys fold as Unicode folds them.
 	if spelledTwice([]byte(sent)) {
 		return
 	}
-	in, ok := foldRead([]byte(sent))
-	if !ok {
+	// Read as the decoder reads it: the request's own fields, and an input
+	// item's, by the names they were written with, the last of two landing,
+	// and a tool in any case, as a struct is read.
+	var in, out map[string]json.RawMessage
+	if json.Unmarshal([]byte(sent), &in) != nil || json.Unmarshal(got, &out) != nil {
 		return
 	}
-	out, ok := foldRead(got)
-	if !ok {
-		return
+	value := func(raw json.RawMessage) any {
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
+	folded := func(raw json.RawMessage) any {
+		v, _ := foldValue(json.NewDecoder(bytes.NewReader(raw)))
+		return v
 	}
 	fail := func(what string, want, have any) {
 		t.Helper()
@@ -110,25 +118,25 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 		}
 	}
 	for _, field := range []string{"temperature", "top_p", "max_output_tokens"} {
-		want, had := in[field]
-		if !had || empty(want) {
+		want := value(in[field])
+		if empty(want) {
 			continue
 		}
-		if have, kept := out[field]; !kept || !reflect.DeepEqual(want, have) {
+		if have := value(out[field]); !reflect.DeepEqual(want, have) {
 			fail(field, want, have)
 		}
 	}
-	if names := responsesToolNames(in["tools"]); len(names) > 0 {
-		if have := responsesToolNames(out["tools"]); !reflect.DeepEqual(names, have) {
+	if names := responsesToolNames(folded(in["tools"])); len(names) > 0 {
+		if have := responsesToolNames(folded(out["tools"])); !reflect.DeepEqual(names, have) {
 			fail("tools", names, have)
 		}
 	}
 	// The system turns the input leads with join the instructions, after
 	// what the instructions already said.
-	items, text := inputItems([]byte(sent))
+	items, text := inputItems(in["input"])
 	lead := leadingSystemItems(items)
-	if want, ok := in["instructions"].(string); ok && want != "" {
-		if have, _ := out["instructions"].(string); have != want && (lead == 0 || !strings.HasPrefix(have, want)) {
+	if want, _ := value(in["instructions"]).(string); want != "" {
+		if have, _ := value(out["instructions"]).(string); have != want && (lead == 0 || !strings.HasPrefix(have, want)) {
 			fail("instructions", want, have)
 		}
 	}
@@ -136,34 +144,14 @@ func compareResponses(t testing.TB, sent string, got []byte, reported string) {
 	if text {
 		want = []string{"message"}
 	}
-	if sentItems, _ := inputItems(got); !slices.Equal(want, itemKinds(sentItems)) {
+	if sentItems, _ := inputItems(out["input"]); !slices.Equal(want, itemKinds(sentItems)) {
 		fail("input", want, itemKinds(sentItems))
 	}
 }
 
-// inputItems reads a body's input as the decoder reads it: the field in any
-// case, its last spelling landing, and each item's fields by the names they
-// were written with, since the decoder looks those up as written. text says
-// the input was a text alone.
-func inputItems(raw []byte) (items []map[string]json.RawMessage, text bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil, false
-	}
-	var input json.RawMessage
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return nil, false
-		}
-		var v json.RawMessage
-		if err := dec.Decode(&v); err != nil {
-			return nil, false
-		}
-		if name, _ := key.(string); foldKey(name) == "input" {
-			input = v
-		}
-	}
+// inputItems reads an input as the decoder reads it, each item's fields by
+// the names they were written with. text says the input was a text alone.
+func inputItems(input json.RawMessage) (items []map[string]json.RawMessage, text bool) {
 	var s string
 	if json.Unmarshal(input, &s) == nil {
 		return nil, true
