@@ -6,7 +6,9 @@ package geminiapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	neturl "net/url"
 	"strconv"
+	"strings"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -366,6 +368,13 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			} else {
 				out = append(out, &llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
 			}
+		case p.FileData != nil && held(p.FileData.FileURI):
+			out = append(out, &llm.Raw{Vendor: Name, Type: "fileData", JSON: item})
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
+				Severity: llm.SeverityInfo, Format: Name, Field: "fileData",
+				Detail: "a file Google holds is a name only Google resolves, so it is carried verbatim",
+			})
 		case p.FileData != nil:
 			if media(p.FileData.MimeType) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
@@ -389,6 +398,16 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 
 func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 	return wirecore.Field(m, key, dst)
+}
+
+// held says a file is one Google holds for its callers, in the Files API or
+// in Cloud Storage, rather than one at an address anybody can read.
+func held(uri string) bool {
+	u, err := neturl.Parse(uri)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, "gs") || strings.EqualFold(u.Hostname(), "generativelanguage.googleapis.com")
 }
 
 // media says inline data is an image, which every wire has a part for; any

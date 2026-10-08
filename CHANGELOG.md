@@ -15,7 +15,11 @@ were left alone.
   of the parts: it crosses to another vendor's wire as that wire's document or
   file, and goes only to a backend that reads its type. One that reads none
   of it is passed over before anything is sent, so the next link answers. An
-  audio result from a tool server is a file rather than an image.
+  audio result from a tool server is a file rather than an image. A file Google
+  holds, in its Files API or in Cloud Storage, is a name only Google resolves:
+  it travels whole on the Gemini wire, as a file another vendor holds does on
+  its own, where it used to be handed to other vendors as an address they
+  could not read.
 - A backend's answer id or service tier holding a control character was put on
   the answer's `X-Goose-Session` or `X-Goose-Usage` header as it was, and a
   client that met it dropped the whole response. Header values are cleaned of

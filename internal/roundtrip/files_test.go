@@ -284,3 +284,22 @@ func TestAPartDeclaredAsBytesGoesToGeminiAsWhatItIs(t *testing.T) {
 		t.Fatalf("status = %d, sent %s: the bytes said what they were", rec.Code, *sent)
 	}
 }
+
+// A file Google holds is a name only Google resolves: another vendor handed it
+// as an address would fetch it, be refused, and end the chain on a 400.
+func TestAFileGoogleHoldsGoesOnlyToGoogle(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"application/pdf","fileUri":"https://generativelanguage.googleapis.com/v1beta/files/abc"}},{"fileData":{"mimeType":"image/png","fileUri":"gs://bucket/a.png"}},{"text":"summarise"}]}]}`
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	if rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body); rec.Code != http.StatusOK ||
+		!strings.Contains(*sent, `"fileUri":"https://generativelanguage.googleapis.com/v1beta/files/abc"`) || !strings.Contains(*sent, `"fileUri":"gs://bucket/a.png"`) {
+		t.Fatalf("status = %d, sent %s: Google's own files go to Google as they came", rec.Code, *sent)
+	}
+	cup, csent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body)
+	if rec.Code != http.StatusOK || strings.Contains(*csent, "googleapis") || strings.Contains(*csent, "gs://") ||
+		!strings.Contains(rec.Header().Get("X-Goose-Diagnostics"), string(llm.DropUnknownBlock)) {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: a name only Google resolves went elsewhere as an address", rec.Code, rec.Header().Get("X-Goose-Diagnostics"), *csent)
+	}
+}
