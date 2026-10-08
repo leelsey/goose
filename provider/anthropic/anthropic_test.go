@@ -569,3 +569,27 @@ func TestUnknownDeltasWithoutEndAreHeldOnlySoFar(t *testing.T) {
 		t.Fatalf("held %d diagnostics: the backend grew them as far as it liked", len(d))
 	}
 }
+
+// A block that has stopped leaves nothing of itself behind, however many a
+// stream opens, and a call opened after them is still counted after them.
+func TestAStoppedBlockLeavesNothingBehind(t *testing.T) {
+	p := &parser{provider: "up", blocks: map[int]*blockState{}}
+	for i := range 1000 {
+		if _, err := p.event("content_block_start", fmt.Appendf(nil, `{"type":"content_block_start","index":%d,"content_block":{"type":"text","text":""}}`, i)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.event("content_block_stop", fmt.Appendf(nil, `{"type":"content_block_stop","index":%d}`, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(p.blocks) != 0 {
+		t.Fatalf("held %d blocks that had stopped", len(p.blocks))
+	}
+	f, err := p.event("content_block_start", []byte(`{"type":"content_block_start","index":1000,"content_block":{"type":"tool_use","id":"t","name":"f"}}`))
+	if err != nil || f == nil || len(f.Delta) != 1 {
+		t.Fatalf("frame = %+v, err = %v", f, err)
+	}
+	if call, _ := f.Delta[0].(*llm.ToolUse); call == nil || call.Index == nil || *call.Index != 1000 {
+		t.Fatalf("call = %+v: it was not counted after the blocks before it", f.Delta[0])
+	}
+}

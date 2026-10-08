@@ -55,9 +55,12 @@ type parser struct {
 	ctx      context.Context
 	provider string
 	sc       *wirecore.Scanner
-	blocks   map[int]*blockState
-	done     bool
-	attempt  *llm.Attempt
+	// blocks are the blocks open now, by their index; opened counts every
+	// block the stream has opened, so a stopped one's state is not kept.
+	blocks  map[int]*blockState
+	opened  int
+	done    bool
+	attempt *llm.Attempt
 
 	// last is how the stream ends, kept back while the blocks it ended inside
 	// go out ahead of it.
@@ -147,7 +150,9 @@ func (p *parser) event(name string, data []byte) (*llm.Frame, error) {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, p.malformed(name, err)
 		}
-		if st := p.blocks[m.Index]; st != nil && st.raw != nil {
+		st := p.blocks[m.Index]
+		delete(p.blocks, m.Index)
+		if st != nil && st.raw != nil {
 			return p.release(st, false), nil
 		}
 		return nil, nil
@@ -195,7 +200,8 @@ func (p *parser) event(name string, data []byte) (*llm.Frame, error) {
 		if err := json.Unmarshal(m.Block, &b); err != nil {
 			return nil, p.malformed(name, err)
 		}
-		st := &blockState{kind: b.Type, id: b.ID, name: b.Name, idx: len(p.blocks)}
+		st := &blockState{kind: b.Type, id: b.ID, name: b.Name, idx: p.opened}
+		p.opened++
 		p.blocks[m.Index] = st
 		switch b.Type {
 		case "tool_use":
