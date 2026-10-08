@@ -88,6 +88,14 @@ func TestARespeltBodyKeepsWhatItDoesNotRespell(t *testing.T) {
 	if out, _ := jsonNames(escaped); string(out) != `{"contents":[{"parts":[{"inlineData":{"mimeType":"image/png","data":"x"}}]}]}` {
 		t.Fatalf("respelt %s: names spelled only with escaped underscores were left", out)
 	}
+	for _, body := range []string{
+		`{"contents":[{"parts":[{"text":"hi"}]}],"generation_config":{}} trailing`,
+		`{"contents":[{"parts":[{"text":"hi"}]}],"generation_config":{}}{}`,
+	} {
+		if _, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)}); err == nil {
+			t.Fatalf("%s: a body with more than one value was read as a request", body)
+		}
+	}
 	if out, changed := jsonNames([]byte(`{"contents":[{"parts":[{"text":"a_b"}]}`)); changed || string(out) != `{"contents":[{"parts":[{"text":"a_b"}]}` {
 		t.Fatalf("respelt %s: a body that is not JSON was changed", out)
 	}
