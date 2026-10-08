@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/leelsey/goose/internal/race"
 )
 
 func TestGatheredListsGrowAndOtherFieldsAreReplaced(t *testing.T) {
@@ -39,6 +41,9 @@ func TestGatheredListsGrowAndOtherFieldsAreReplaced(t *testing.T) {
 // A list a backend grows one item at a time, however long, costs what its
 // items do rather than what each of them makes the list so far cost again.
 func TestAListGrownAnItemAtATimeCostsWhatItsItemsDo(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
 	item := map[string]json.RawMessage{"logprobs": json.RawMessage(`[{"token":"a","logprob":-0.1}]`)}
 	start := time.Now()
 	var into map[string]json.RawMessage

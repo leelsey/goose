@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leelsey/goose/internal/race"
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
@@ -735,6 +736,9 @@ func TestAMessageSpelledTwiceKeepsWhatTheSecondLeavesOut(t *testing.T) {
 
 // An item that closes with a great many parts costs what its parts do.
 func TestAnItemOfManyPartsClosesInTimeItsPartsTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
 	var item responsesItem
 	item.ID, item.Type = "msg_1", "message"
 	for range 40000 {
@@ -749,6 +753,9 @@ func TestAnItemOfManyPartsClosesInTimeItsPartsTake(t *testing.T) {
 
 // A message spelled many times over is read at the cost of its spellings.
 func TestAMessageSpelledManyTimesIsReadInTimeItsSpellingsTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
 	var b strings.Builder
 	b.WriteString(`{"message":{"role":"assistant","content":"hi"}`)
 	for i := range 40000 {
