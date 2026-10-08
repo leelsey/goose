@@ -106,6 +106,8 @@ type Client struct {
 	dial    func(context.Context) (Transport, error)
 	dialing turn
 	closed  bool
+	// stop is closed with the client, and ends a dial in progress.
+	stop chan struct{}
 
 	seq     atomic.Int64
 	mu      sync.Mutex
@@ -144,6 +146,7 @@ func newClient(name string, t Transport, o Options) *Client {
 	return &Client{
 		name: name, transport: t, timeout: o.Timeout, probe: o.Probe,
 		handshakeOnly: o.Handshake, mirrors: o.Mirrors, version: o.Version, dialing: make(turn, 1),
+		stop: make(chan struct{}),
 	}
 }
 
@@ -157,10 +160,16 @@ func (c *Client) Info() ServerInfo {
 
 func (c *Client) Close() error {
 	c.mu.Lock()
-	c.closed = true
-	t := c.transport
+	if !c.closed {
+		c.closed = true
+		close(c.stop)
+	}
 	c.mu.Unlock()
-	return t.Close()
+	// A server a call is dialling afresh is let go of by that call, which
+	// the stop ends, and is waited for, so none outlives the client.
+	_ = c.dialing.take(context.Background())
+	defer c.dialing.give()
+	return c.current().Close()
 }
 
 func (c *Client) current() Transport {
@@ -206,6 +215,15 @@ func (c *Client) redial(ctx context.Context, was Transport) error {
 	case now != was:
 		return nil
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-c.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	t, err := c.dial(ctx)
 	if err != nil {
 		return fmt.Errorf("mcp %s: %w", c.name, err)

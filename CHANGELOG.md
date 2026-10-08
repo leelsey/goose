@@ -82,8 +82,8 @@ were left alone.
   or, for the proxy, during a reload, killed goose with the servers it had
   started still running, or was not acted on until they had connected. It now
   ends the start, or the reload, and closes what had connected. A tool server
-  the background refresh was starting again as goose stopped is stopped with
-  it too, where it was left running.
+  the background refresh, or a call, was starting again as goose stopped is
+  stopped with it too, where it was left running.
 - goose writing to a client that had gone, `goose mcp`'s answer to the last
   call or either mode's summary, was killed by the broken pipe before it booked
   what was billed, stopped its tool servers or removed the file an agent CLI's

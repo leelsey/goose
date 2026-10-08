@@ -782,3 +782,44 @@ func TestASessionOpenedAgainGivesTheManagersVersion(t *testing.T) {
 		t.Fatalf("versions = %q: each greeting names the manager's", versions)
 	}
 }
+
+// slowGreeting is a server dialled afresh that has not yet answered its
+// greeting, and says when it is let go of.
+type slowGreeting struct{ closed chan struct{} }
+
+func (s *slowGreeting) Call(ctx context.Context, _ Outbound) (*response, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+func (s *slowGreeting) Notify(context.Context, Outbound) error { return nil }
+func (s *slowGreeting) Close() error                           { close(s.closed); return nil }
+
+// endedServer is a transport whose server has ended.
+type endedServer struct{}
+
+func (endedServer) Call(context.Context, Outbound) (*response, error) { return nil, errGone }
+func (endedServer) Notify(context.Context, Outbound) error            { return errGone }
+func (endedServer) Close() error                                      { return nil }
+
+// A client closed while a call is dialling its server afresh lets go of the
+// server being dialled before it returns, so none outlives the client.
+func TestClosingLetsGoOfAServerBeingDialledAfresh(t *testing.T) {
+	fresh := &slowGreeting{closed: make(chan struct{})}
+	dialled := make(chan struct{})
+	c := newClient("flaky", endedServer{}, Options{Timeout: time.Minute})
+	c.dial = func(context.Context) (Transport, error) { close(dialled); return fresh, nil }
+	go func() { _, _ = c.Call(context.Background(), "run", nil) }()
+	<-dialled
+	done := make(chan struct{})
+	go func() { _ = c.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("closing waited out the greeting of a server dialled afresh")
+	}
+	select {
+	case <-fresh.closed:
+	default:
+		t.Fatal("the client closed with a server it was dialling still running")
+	}
+}
