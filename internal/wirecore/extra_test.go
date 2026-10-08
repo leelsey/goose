@@ -5,6 +5,8 @@ package wirecore
 
 import (
 	"encoding/json"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +27,19 @@ func TestASpellingTheDecoderReadsIsNotCarriedOrNamed(t *testing.T) {
 	}
 	if extra := Carried(obj, "tool_calls"); len(extra) != 3 {
 		t.Errorf("carried = %v: an object read by its exact keys carries every other spelling", extra)
+	}
+}
+
+// A field a client fills with whitespace is read without copying it.
+func TestAnEmptyValueIsToldWithoutCopyingIt(t *testing.T) {
+	filler := json.RawMessage(`"` + strings.Repeat("a ", 1<<20) + `"`)
+	obj := map[string]json.RawMessage{"x": filler, "e": json.RawMessage(" [ \n ] "), "n": json.RawMessage("null")}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	extra := Carried(obj)
+	runtime.ReadMemStats(&after)
+	// The one value carried is copied once; nothing else need be.
+	if grew := after.TotalAlloc - before.TotalAlloc; len(extra) != 1 || grew > 2*uint64(len(filler)) {
+		t.Fatalf("carried %d, allocating %d bytes for %d: telling an empty value copied the others", len(extra), grew, len(filler))
 	}
 }

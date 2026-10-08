@@ -80,6 +80,19 @@ func joinLists(prior, more json.RawMessage) (json.RawMessage, bool) {
 	return append(out, ']'), true
 }
 
+// carriesNothing says a value is null, or an empty list or object, read
+// without copying it: a field a client fills with whitespace costs nothing.
+func carriesNothing(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	switch {
+	case len(t) == 0, string(t) == "null":
+		return true
+	case len(t) >= 2 && (t[0] == '[' && t[len(t)-1] == ']' || t[0] == '{' && t[len(t)-1] == '}'):
+		return len(bytes.TrimSpace(t[1:len(t)-1])) == 0
+	}
+	return false
+}
+
 // CarriedFolded is Carried for an object decoded as encoding/json decodes a
 // struct, which reads a field in any case as the modelled field it spells: such
 // a spelling was read, and carried beside it as well it would be written back
@@ -104,11 +117,7 @@ func CarriedFolded(obj map[string]json.RawMessage, modelled ...string) map[strin
 func Carried(obj map[string]json.RawMessage, modelled ...string) map[string]json.RawMessage {
 	var out map[string]json.RawMessage
 	for k, raw := range obj {
-		if slices.Contains(modelled, k) {
-			continue
-		}
-		switch strings.Join(strings.Fields(string(raw)), "") {
-		case "", "null", "[]", "{}":
+		if slices.Contains(modelled, k) || carriesNothing(raw) {
 			continue
 		}
 		if out == nil {
