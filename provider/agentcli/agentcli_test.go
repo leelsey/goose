@@ -1141,3 +1141,23 @@ func TestWhatTheFoldNotesStaysOnTheAnswerWithoutARecorder(t *testing.T) {
 		t.Fatalf("answer = %+v: what folding noted went nowhere", resp)
 	}
 }
+
+// Each turn framed as Anthropic's says why it stopped, not only the first.
+func TestEveryAnthropicFramedTurnKeepsItsStop(t *testing.T) {
+	p := provider(t, Codex, "fake-codex.sh", nil)
+	st := &state{}
+	var stops []llm.StopReason
+	for _, line := range []string{
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}`,
+	} {
+		frames, err := copilotParse(p, []byte(line), st)
+		if err != nil || len(frames) != 1 {
+			t.Fatalf("frames = %+v (%v)", frames, err)
+		}
+		stops = append(stops, frames[0].Stop)
+	}
+	if stops[0] != llm.StopToolUse || stops[1] != llm.StopEnd {
+		t.Fatalf("stops = %v: a later turn's stop was not the one it said", stops)
+	}
+}

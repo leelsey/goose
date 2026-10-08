@@ -280,12 +280,12 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		}
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
 		f.Stop = st.ending()
-		// Framed as Anthropic's, the turn says why it stopped, which is
-		// taken over the one made up for it.
+		// Framed as Anthropic's, each turn says why it stopped, which is
+		// taken over the one made up for the run.
 		var said struct {
 			StopReason string `json:"stop_reason"`
 		}
-		if f.Stop != llm.StopNone && json.Unmarshal(evt.Delta, &said) == nil && said.StopReason != "" {
+		if !st.failed && json.Unmarshal(evt.Delta, &said) == nil && said.StopReason != "" {
 			f.Stop = claudeStop(said.StopReason)
 		}
 		return []*llm.Frame{f}, nil
