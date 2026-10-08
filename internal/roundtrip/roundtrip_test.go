@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/httpx"
@@ -175,13 +176,27 @@ func foldRead(raw []byte) (map[string]any, bool) {
 // landed is not something this can say.
 func lower(m map[string]any) {
 	for k, v := range m {
-		if folded := strings.ToLower(k); folded != k {
+		if folded := foldKey(k); folded != k {
 			if _, taken := m[folded]; !taken {
 				m[folded] = v
 			}
 			delete(m, k)
 		}
 	}
+}
+
+// foldKey spells a key as the decoders match it: encoding/json folds case by
+// Unicode's simple folding, under which "ſ" is an "s" and the Kelvin sign a "k".
+func foldKey(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			low = min(low, f)
+		}
+		b.WriteRune(unicode.ToLower(low))
+	}
+	return b.String()
 }
 
 func foldValue(dec *json.Decoder) (any, error) {
@@ -206,7 +221,13 @@ func foldValue(dec *json.Decoder) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			body[strings.ToLower(name)] = v
+			// A null leaves a decoded field as it was or empties it, as its
+			// type has it; either way nothing is known of it to compare.
+			if v == nil {
+				delete(body, foldKey(name))
+				continue
+			}
+			body[foldKey(name)] = v
 		}
 		_, err := dec.Token()
 		return body, err
