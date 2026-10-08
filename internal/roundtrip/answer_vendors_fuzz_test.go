@@ -74,11 +74,15 @@ func sameAnswer(t *testing.T, sent string, got []byte, reported string, read fun
 // Anthropic's decoder does, and the rest of the answer as folded.
 func readAnthropic(raw []byte, body map[string]any) answered {
 	var a answered
+	// Each block is read whole and on its own, as the decoder reads it: a
+	// list spelled twice replaces the first rather than merging into it.
 	var msg struct {
-		Content []map[string]json.RawMessage `json:"content"`
+		Content []json.RawMessage `json:"content"`
 	}
 	_ = json.Unmarshal(raw, &msg)
-	for _, b := range msg.Content {
+	for _, block := range msg.Content {
+		var b map[string]json.RawMessage
+		_ = json.Unmarshal(block, &b)
 		var kind, s string
 		_ = json.Unmarshal(b["type"], &kind)
 		switch kind {
@@ -149,6 +153,7 @@ func FuzzAnthropicAnswerSurvivesTheProxy(f *testing.F) {
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a","TEXT":"b"}],"usage":{"input_tokens":3,"output_tokens":1}}`,
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"tool_use","id":"t1","name":"f","nAme":"g","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":1}}`,
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"uſage":{"input_tokens":5,"output_tokens":1},"usage":{"input_tokens":3,"output_tokens":1}}`,
+		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"content":[{"type":"text"}],"usage":{"input_tokens":3,"output_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}
