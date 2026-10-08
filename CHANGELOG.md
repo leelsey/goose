@@ -1162,7 +1162,7 @@ were left alone.
   and the Gemini wire's `:countTokens`, by the backend a call would be sent
   to, in the asking wire's shape, whatever vendor that backend is, with what
   did not reach that backend named on `X-Goose-Diagnostics` as beside an
-  answer. Links a call would pass over before sending are passed over; the one
+  answer. Links a call's preparation would pass over are passed over; the one
   asked answers alone, its count or its failure, and one that cannot count is
   refused with `cap.no_count`, or forwarded to the passthrough.
   `goose.Client.CountTokens`, `llm.Counter` and `llm.CapNoCount` do the same

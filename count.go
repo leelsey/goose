@@ -13,10 +13,13 @@ import (
 
 // CountTokens asks the backend a call would be sent to how many tokens the
 // request's input is, as that backend counts them. The links are taken in the
-// order a call takes them, and one is passed over where a call would pass it
-// over before sending anything: one that cannot carry the request whole, one
-// that would refuse it once built, and one behind an open breaker, which is
-// said. The link that is asked answers alone, its count or its failure: another
+// order a call takes them, and one is passed over where a call's preparation
+// would pass it over: one that cannot carry the request whole, as negotiation,
+// the policy and the backend's own precheck find, one whose count refuses the
+// request it builds before sending, and one behind an open breaker, which is
+// said. A refusal only building the request for an answer would find is not
+// foreseen, so a backend that cannot count is the answer even where a call
+// would have been passed over at that point. The link that is asked answers alone, its count or its failure: another
 // vendor counts with another tokeniser, and its count passed off as this one's
 // would be wrong. A backend that cannot count is refused as unsupported with
 // llm.CapNoCount, and nothing is billed or booked either way. What the request
