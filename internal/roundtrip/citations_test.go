@@ -502,3 +502,34 @@ func TestAnnotationsGivenTwiceAreNamed(t *testing.T) {
 		t.Fatalf("diagnostics = %q: one spelling went without a word", resp.Header.Get(httpx.DiagnosticsHeader))
 	}
 }
+
+// A loss a backend repeats on every chunk is said once, not once for every
+// token, in memory or on the row the call books.
+func TestALossRepeatedOnEveryChunkIsSaidOnce(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	events := []string{
+		"event: message_start\ndata: " + `{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","model":"m","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n",
+		"event: content_block_start\ndata: " + `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n",
+	}
+	for range 2000 {
+		events = append(events, "event: content_block_delta\ndata: "+`{"type":"content_block_delta","index":0,"delta":{"type":"x_delta","x":1}}`+"\n\n")
+	}
+	events = append(events,
+		"event: content_block_stop\ndata: "+`{"type":"content_block_stop","index":0}`+"\n\n",
+		"event: message_delta\ndata: "+`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`+"\n\n",
+		"event: message_stop\ndata: "+`{"type":"message_stop"}`+"\n\n")
+	emit(events)
+	p, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"m","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)))
+	if rows := mem.Records(); len(rows) != 1 || len(rows[0].Diags) > 5 {
+		n := 0
+		if len(rows) > 0 {
+			n = len(rows[0].Diags)
+		}
+		t.Fatalf("rows = %d, diagnostics on the row = %d: a loss repeated on every chunk was kept for every token", len(rows), n)
+	}
+}

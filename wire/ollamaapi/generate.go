@@ -284,7 +284,7 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 			diags = append(diags, unsignedParts(NameGenerate, n))
 		}
 		if d, lost := wirecore.ExtraLost(fr.Delta, NameGenerate); lost {
-			diags = append(diags, d)
+			diags = diags.Add(d)
 		}
 		for _, p := range fr.Delta {
 			switch v := p.(type) {

@@ -212,7 +212,7 @@ func (s *streamer) notePart(p llm.Part) {
 			s.textAfterTool()
 		}
 		if d, lost := wirecore.ExtraLost([]llm.Part{v}, Name); lost {
-			s.diags = append(s.diags, d)
+			s.diags = s.diags.Add(d)
 		}
 		if late := unstreamable(v, s.open == "text"); len(late) > 0 {
 			s.note(llm.DropExtraField, "only citations can follow a text block once it has opened, so the rest of what was written beside it was not")

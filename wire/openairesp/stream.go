@@ -241,7 +241,7 @@ func (s *streamer) notePart(p llm.Part) {
 		s.diags = append(s.diags, unsignedParts(1))
 	}
 	if d, lost := wirecore.ExtraLost([]llm.Part{p}, Name); lost {
-		s.diags = append(s.diags, d)
+		s.diags = s.diags.Add(d)
 	}
 	if t, ok := p.(*llm.Text); ok {
 		if d, lost := unlistedAnnotations(t); lost {

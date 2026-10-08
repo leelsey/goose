@@ -400,7 +400,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 					}
 					refused = true
 				}
-				diags = append(diags, x)
+				diags = diags.Add(x)
 			}
 			// What a frame loses here is known before any of it is written, so
 			// a loss the stream's policy will not take is refused in its place.
@@ -439,7 +439,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 		if held := hold.flush(choice); held != nil {
 			p, d := encodeParts([]llm.Part{held}, true)
 			parts = append(parts, p...)
-			diags = append(diags, d...)
+			diags = diags.Add(d...)
 		}
 		for _, t := range tools[choice].Tools() {
 			parts = append(parts, functionCall(t, signatureFor(t, true), &diags))

@@ -352,7 +352,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 			diags = append(diags, unsignedParts(NameChat, n))
 		}
 		if d, lost := wirecore.ExtraLost(fr.Delta, NameChat); lost {
-			diags = append(diags, d)
+			diags = diags.Add(d)
 		}
 		for _, p := range fr.Delta {
 			switch v := p.(type) {

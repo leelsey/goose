@@ -135,6 +135,18 @@ type Diagnostics []Diagnostic
 
 func (d *Diagnostics) Note(x Diagnostic) { *d = append(*d, x) }
 
+// Add adds what d does not already hold, each once: a loss a stream repeats on
+// every chunk is otherwise a copy for every token, in memory and on the row
+// the call books.
+func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
+	for _, x := range more {
+		if !slices.Contains(d, x) {
+			d = append(d, x)
+		}
+	}
+	return d
+}
+
 func (d Diagnostics) Worst() Severity {
 	worst := SeverityInfo
 	for _, x := range d {

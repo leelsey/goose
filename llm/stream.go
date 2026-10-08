@@ -231,7 +231,7 @@ func (s *Stream) absorb(f *Frame) {
 		s.summary = s.summary.Cover(*f.Usage)
 	} else if f.Usage != nil {
 		if s.restated(*f.Usage) {
-			s.diags = append(s.diags, Diagnostic{
+			s.diags = s.diags.Add(Diagnostic{
 				Code: AcctTurnRestate, Class: ClassAccounting, Stage: StageResponse,
 				Severity: SeverityInfo, Provider: s.meta.Provider,
 				Detail: "a completed turn was announced again with identical counts",
@@ -261,7 +261,7 @@ func (s *Stream) absorb(f *Frame) {
 		s.bank()
 	}
 	if len(f.Diagnostics) > 0 {
-		s.diags = append(s.diags, f.Diagnostics...)
+		s.diags = s.diags.Add(f.Diagnostics...)
 	}
 	if f.Err != nil {
 		s.err = f.Err
@@ -373,7 +373,7 @@ func (s *Stream) refuse(ds Diagnostics, parts []Part) bool {
 	// sees it, so nothing else will ever note it: said here, it still reaches
 	// the diagnostics header and the ledger row rather than only the message.
 	for _, d := range lost {
-		s.diags = append(s.diags, s.policy.Apply(d))
+		s.diags = s.diags.Add(s.policy.Apply(d))
 	}
 	s.pending, s.done = nil, true
 	if s.err == nil {
@@ -520,7 +520,7 @@ func (s *Stream) Diagnostics() Diagnostics {
 func (s *Stream) Note(d Diagnostic) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.diags = append(s.diags, d)
+	s.diags = s.diags.Add(d)
 }
 
 func (s *Stream) Record(a Attempted) {

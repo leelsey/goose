@@ -360,7 +360,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 			}
 		}
 		if unsigned > 0 {
-			diags = append(diags, unsignedParts(unsigned))
+			diags = diags.Add(unsignedParts(unsigned))
 		}
 		delta, d := c.delta(fr.Delta, calls, idx)
 		reason, clean := finishReason(fr.Stop)
@@ -371,7 +371,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 				Detail: "stop reason has no spelling on this wire and was reported as stop",
 			})
 		}
-		diags = append(diags, d...)
+		diags = diags.Add(d...)
 		// What a frame loses here is known before any of it is written, so a
 		// loss the stream's policy will not take is refused in its place.
 		if streamErr = s.Check(diags[checked:]); streamErr != nil {
