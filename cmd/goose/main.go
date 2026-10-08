@@ -318,9 +318,18 @@ func apply(cfg *Config, f flags) error {
 		cfg.Providers = []Provider{{
 			ID: f.provider, Kind: f.provider, Model: f.model, BaseURL: f.baseURL, typed: true,
 		}}
-		// Both name the file's providers, which are no longer there.
+		// Both name the file's providers, which are no longer there, and so
+		// does a price narrowed to one of them; a price for any provider
+		// still prices the one -p names.
 		cfg.Routes = nil
 		cfg.Server.Passthrough = ""
+		kept := cfg.Prices[:0]
+		for _, p := range cfg.Prices {
+			if p.Provider == "" {
+				kept = append(kept, p)
+			}
+		}
+		cfg.Prices = kept
 	}
 	return nil
 }

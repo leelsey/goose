@@ -752,6 +752,23 @@ func TestATypedBaseURLStillTakesTheVendorsKey(t *testing.T) {
 	}
 }
 
+// -p replaces the file's providers, so a price narrowed to one of them has
+// nothing left to name, and one for any provider prices the one -p names.
+func TestAProviderFlagKeepsThePricesItCanStillUse(t *testing.T) {
+	cfg := defaults()
+	cfg.Providers = []Provider{{ID: "cl", Kind: "anthropic"}}
+	cfg.Prices = []Price{{Provider: "cl", Models: []string{"*"}, Input: 1}, {Models: []string{"*"}, Input: 2}}
+	if err := apply(cfg, flags{provider: "ollama"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.validate(true); err != nil {
+		t.Fatalf("err = %v: a price for a provider -p replaced stopped the proxy", err)
+	}
+	if len(cfg.Prices) != 1 || cfg.Prices[0].Input != 2 {
+		t.Fatalf("prices = %+v", cfg.Prices)
+	}
+}
+
 func TestAnArgumentAfterTheFlagsIsRefused(t *testing.T) {
 	// The port is held, so a run that drops the argument and serves anyway
 	// fails at once rather than listening.
