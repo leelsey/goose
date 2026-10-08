@@ -355,3 +355,24 @@ func TestBytesThatAreAnImageGoAsOne(t *testing.T) {
 		}
 	}
 }
+
+// What a Gemini part says of its file, such as the clip of a video to watch,
+// goes back to Gemini with it, and is named where it cannot go.
+func TestWhatAGeminiPartSaysOfItsFileTravels(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"fileData":{"mimeType":"video/mp4","fileUri":"https://leelsey.com/a.mp4"},"videoMetadata":{"startOffset":"10s","endOffset":"20s"}},{"text":"what happens?"}]}]}`
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"videoMetadata":{"startOffset":"10s","endOffset":"20s"}`) {
+		t.Fatalf("status = %d, sent %s: the clip went without its bounds", rec.Code, *sent)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: what travelled is said not to have", d)
+	}
+
+	image := `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"},"mediaResolution":{"level":"MEDIA_RESOLUTION_HIGH"}},{"text":"what?"}]}]}`
+	rec = proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", image)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q: what the part said of its image went without a word", rec.Code, d)
+	}
+}

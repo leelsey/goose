@@ -131,11 +131,11 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 			case mime == "":
 				diags = append(diags, drop(llm.DropFile, "a file whose type nobody can tell has no part on this wire, which names the type of every one"))
 			case len(v.Data) > 0:
-				out = append(out, signed(map[string]any{"inlineData": map[string]any{
+				out = append(out, signed(carried(map[string]any{"inlineData": map[string]any{
 					"mimeType": mime, "data": base64.StdEncoding.EncodeToString(v.Data),
-				}}, sig))
+				}}, v), sig))
 			case v.URL != "":
-				out = append(out, signed(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, sig))
+				out = append(out, signed(carried(map[string]any{"fileData": map[string]any{"mimeType": mime, "fileUri": v.URL}}, v), sig))
 			default:
 				diags = append(diags, drop(llm.DropFile, "the file carried neither bytes nor a reference, so there was nothing to send"))
 			}
@@ -148,6 +148,19 @@ func encodeParts(list []llm.Part, client bool) ([]json.RawMessage, llm.Diagnosti
 		}
 	}
 	return out, diags
+}
+
+// carried writes back onto a file's part what this wire said of it beside it.
+func carried(part map[string]any, v *llm.File) map[string]any {
+	if v.ExtraFrom != Name {
+		return part
+	}
+	for k, raw := range v.Extra {
+		if _, taken := part[k]; !taken {
+			part[k] = raw
+		}
+	}
+	return part
 }
 
 func signed(part map[string]any, signature string) json.RawMessage {

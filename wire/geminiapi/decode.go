@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	neturl "net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -365,8 +366,9 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			}
 			if media(p.InlineData.MimeType, b) {
 				out = append(out, &llm.Image{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
+				diags = append(diags, besideImage(item)...)
 			} else {
-				out = append(out, &llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer})
+				out = append(out, beside(&llm.File{MIME: p.InlineData.MimeType, Data: b, Signature: sig, Signer: signer}, item))
 			}
 		case p.FileData != nil && held(p.FileData.FileURI):
 			out = append(out, &llm.Raw{Vendor: Name, Type: "fileData", JSON: item})
@@ -378,8 +380,9 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 		case p.FileData != nil:
 			if media(p.FileData.MimeType, nil) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
+				diags = append(diags, besideImage(item)...)
 			} else {
-				out = append(out, &llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})
+				out = append(out, beside(&llm.File{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer}, item))
 			}
 		case p.Thought:
 			out = append(out, &llm.Thinking{Text: p.Text, Signature: sig, Signer: signer})
@@ -398,6 +401,47 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 
 func field[T any](m map[string]json.RawMessage, key string, dst *T) error {
 	return wirecore.Field(m, key, dst)
+}
+
+// mediaFields are what goose reads of a part holding an image or a file.
+var mediaFields = []string{"inlineData", "fileData", "thoughtSignature", "thought", "text"}
+
+// besides is what a part holding an image or a file says of it beyond the
+// fields goose reads, such as the clip of a video it is to watch.
+func besides(item json.RawMessage) map[string]json.RawMessage {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(item, &obj) != nil {
+		return nil
+	}
+	extra := wirecore.Carried(obj, mediaFields...)
+	for k := range extra {
+		if slices.ContainsFunc(mediaFields, func(f string) bool { return strings.EqualFold(f, k) }) {
+			delete(extra, k)
+		}
+	}
+	return extra
+}
+
+// beside keeps what the part said of a file, for this wire to write back.
+func beside(f *llm.File, item json.RawMessage) *llm.File {
+	if extra := besides(item); len(extra) > 0 {
+		f.Extra, f.ExtraFrom = extra, Name
+	}
+	return f
+}
+
+// besideImage names what the part said of an image, which no part goose
+// holds has a place for.
+func besideImage(item json.RawMessage) llm.Diagnostics {
+	extra := besides(item)
+	if len(extra) == 0 {
+		return nil
+	}
+	return llm.Diagnostics{{
+		Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+		Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(extra),
+		Detail: "what a part said of its image beside the image itself has no place in goose, so it went without it",
+	}}
 }
 
 // held says a file is one Google holds for its callers, in the Files API or

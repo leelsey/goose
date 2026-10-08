@@ -15,8 +15,11 @@ were left alone.
   of the parts: it crosses to another vendor's wire as that wire's document or
   file, and goes only to a backend that reads its type. One that reads none
   of it is passed over before anything is sent, so the next link answers. A
-  title a wire has no field for, or Bedrock takes only part of, is named. An
-  audio result from a tool server is a file rather than an image. A file Google
+  title a wire has no field for, or Bedrock takes only part of, is named, and
+  what a Gemini part says of its file, such as the clip of a video to watch,
+  goes back to Gemini with it; what one says of an image has no place in goose
+  and is named. An audio result from a tool server is a file rather than an
+  image. A file Google
   holds, in its Files API or in Cloud Storage, is a name only Google resolves:
   it travels whole on the Gemini wire, as a file another vendor holds does on
   its own, where it used to be handed to other vendors as an address they
