@@ -536,6 +536,7 @@ func TestAFlatteningNamesTheBackendThatDidIt(t *testing.T) {
 			"choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`))
 	})
 	req := &llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "t1", Name: "f"}}},
 		{Role: llm.RoleUser, Content: []llm.Part{&llm.ToolResult{
 			ID: "t1", Content: []llm.Part{&llm.Text{Text: "ok"}, &llm.Image{MIME: "image/png", Data: []byte("x")}},
 		}}},

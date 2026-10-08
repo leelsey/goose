@@ -92,6 +92,8 @@ func TestRolesAlternateStrictly(t *testing.T) {
 		_, _ = w.Write([]byte(`{"output":{"message":{"role":"assistant","content":[]}},"stopReason":"end_turn","usage":{}}`))
 	})
 	_, err := p.Complete(context.Background(), attempt(&llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "zero"}}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "t1", Name: "f"}}},
 		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "one"}}},
 		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "t1", Content: []llm.Part{&llm.Text{Text: "done"}}}}},
 		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "ok"}}},
@@ -108,7 +110,7 @@ func TestRolesAlternateStrictly(t *testing.T) {
 	if err := json.Unmarshal([]byte((*bodies)[0]), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if len(sent.Messages) != 2 || len(sent.Messages[0].Content) != 2 {
+	if len(sent.Messages) != 4 || len(sent.Messages[2].Content) != 2 {
 		t.Fatalf("messages = %+v: the tool result must join the user turn", sent.Messages)
 	}
 }

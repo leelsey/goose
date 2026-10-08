@@ -885,17 +885,32 @@ func TestAnEmptiedTurnDoesNotPartACallFromItsOutput(t *testing.T) {
 // response sends, is that backend's to carry: a link that needs the call it
 // answers passes it on rather than ending the chain.
 func TestAResultWhoseCallAnotherBackendHoldsGoesToIt(t *testing.T) {
-	gup, gsent := recorder(t, geminiAnswer)
-	rup, rsent := recorder(t, respAnswer)
-	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
-	rp, _ := openai.New(openai.Options{ID: "resp", BaseURL: rup.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
-	c, _ := goose.New(goose.WithProvider(gp), goose.WithProvider(rp), goose.WithRoutes(
-		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "gemini"}, {Provider: "resp"}}}))
-	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
-	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(
-		`{"model":"m","previous_response_id":"resp_0","input":[{"type":"function_call_output","call_id":"c1","output":"r"}]}`)))
-	if rec.Code != http.StatusOK || *gsent != "" || !strings.Contains(*rsent, "resp_0") {
-		t.Fatalf("status = %d %s, gemini sent %q: the backend holding the call was never asked", rec.Code, rec.Body, *gsent)
+	for name, first := range map[string]struct {
+		answer string
+		build  func(url string) (llm.Provider, error)
+	}{
+		"gemini": {geminiAnswer, func(url string) (llm.Provider, error) {
+			return google.New(google.Options{ID: "first", BaseURL: url, APIKey: "k"})
+		}},
+		"claude": {claudeAnswer, func(url string) (llm.Provider, error) {
+			return anthropic.New(anthropic.Options{ID: "first", BaseURL: url, APIKey: "k"})
+		}},
+		"chat": {gptAnswer, func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "first", BaseURL: url, APIKey: "k"})
+		}},
+	} {
+		fup, fsent := recorder(t, first.answer)
+		rup, rsent := recorder(t, respAnswer)
+		fp, _ := first.build(fup.URL)
+		rp, _ := openai.New(openai.Options{ID: "resp", BaseURL: rup.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		c, _ := goose.New(goose.WithProvider(fp), goose.WithProvider(rp), goose.WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "resp"}}}))
+		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openairesp.New(openairesp.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(
+			`{"model":"m","previous_response_id":"resp_0","input":[{"type":"function_call_output","call_id":"c1","output":"r"}]}`)))
+		if rec.Code != http.StatusOK || *fsent != "" || !strings.Contains(*rsent, "resp_0") {
+			t.Fatalf("%s: status = %d %s, first sent %q: the backend holding the call was never asked", name, rec.Code, rec.Body, *fsent)
+		}
 	}
 }

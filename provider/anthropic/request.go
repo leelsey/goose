@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire/anthropicmsg"
 )
@@ -36,6 +37,9 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 		model = req.Model
 	}
 
+	if err := wirecore.Unanswered(req.Messages, p.ID()); err != nil {
+		return nil, diags, err
+	}
 	body := map[string]any{"model": model, "stream": stream}
 
 	maxTokens, capped := defaultMaxTokens, false

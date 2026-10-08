@@ -39,6 +39,9 @@ func (p *Provider) chatBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostic
 	body := map[string]any{"model": model}
 
 	sentParallel := false
+	if err := wirecore.Unanswered(req.Messages, p.ID()); err != nil {
+		return nil, diags, err
+	}
 	msgs, d := chatMessages(req, p.ID(), p.Capabilities().Takes(openaichat.Name))
 	diags = append(diags, d...)
 	// A conversation of which only the system prompt survived is not one to

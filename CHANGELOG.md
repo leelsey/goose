@@ -116,9 +116,10 @@ were left alone.
   link was sent the turn it had emptied as one saying nothing, or the system
   prompt alone where every turn was dropped. Such a turn is now dropped and
   named, that link passed over, and the request refused as unsupported only
-  where no link can carry it. So is a Gemini link sent a
-  tool's result whose call another backend holds, as a client continuing a
-  stored response sends.
+  where no link can carry it. So is a Gemini, Claude, Bedrock or chat
+  completions link sent a tool's result whose call it is not sent, as a client
+  continuing a stored response sends, which only the backend holding that
+  response can take.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.

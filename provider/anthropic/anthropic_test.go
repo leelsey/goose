@@ -69,6 +69,8 @@ func TestRequestCoalescesConsecutiveUserTurns(t *testing.T) {
 	})
 	_, err := p.Complete(context.Background(), attempt(&llm.Request{
 		Messages: []llm.Message{
+			{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "zero"}}},
+			{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "t1", Name: "f"}}},
 			{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "one"}}},
 			{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "t1", Content: []llm.Part{&llm.Text{Text: "result"}}}}},
 			{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "ok"}}},
@@ -86,11 +88,11 @@ func TestRequestCoalescesConsecutiveUserTurns(t *testing.T) {
 	if err := json.Unmarshal([]byte((*bodies)[0]), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if len(sent.Messages) != 2 {
+	if len(sent.Messages) != 4 {
 		t.Fatalf("turns = %d: consecutive user items must coalesce", len(sent.Messages))
 	}
-	if len(sent.Messages[0].Content) != 2 {
-		t.Fatalf("first turn = %v: the tool result must join the user turn", sent.Messages[0].Content)
+	if len(sent.Messages[2].Content) != 2 {
+		t.Fatalf("third turn = %v: the tool result must join the user turn", sent.Messages[2].Content)
 	}
 }
 

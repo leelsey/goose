@@ -21,6 +21,7 @@ import (
 
 	"github.com/leelsey/goose/internal/cloudauth"
 	"github.com/leelsey/goose/internal/httpcore"
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -199,6 +200,9 @@ func (p *Provider) header() http.Header {
 func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	var diags llm.Diagnostics
 	req := a.Request
+	if err := wirecore.Unanswered(req.Messages, p.ID()); err != nil {
+		return nil, diags, err
+	}
 	body := map[string]any{}
 
 	tools := a.Tools
