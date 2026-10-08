@@ -6,6 +6,7 @@ package llm
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -310,10 +311,31 @@ func TextOnly(parts []Part, provider, detail string) ([]Part, Diagnostics) {
 			texts = append(texts, p)
 		}
 	}
-	return texts, Flattened(parts, provider, detail)
+	return texts, notText(parts, provider, detail)
 }
 
+// Flattened names what flattening parts into one text loses: every part that
+// is not a text, and what a vendor wrote beside a text, which goes as its
+// words alone.
 func Flattened(parts []Part, provider, detail string) Diagnostics {
+	beside := map[string]json.RawMessage{}
+	for _, p := range parts {
+		if t, ok := p.(*Text); ok {
+			maps.Copy(beside, t.Extra)
+		}
+	}
+	out := notText(parts, provider, detail)
+	if len(beside) > 0 {
+		out = append(out, Diagnostic{
+			Code: DropExtraField, Class: ClassContent, Stage: StageRequest,
+			Severity: SeverityLoss, Provider: provider, Field: ExtraFields(beside),
+			Detail: "this field takes a text as its words alone, so what was written beside it did not travel",
+		})
+	}
+	return out
+}
+
+func notText(parts []Part, provider, detail string) Diagnostics {
 	var out Diagnostics
 	seen := map[PartKind]bool{}
 	for _, p := range parts {

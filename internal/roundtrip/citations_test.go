@@ -583,3 +583,29 @@ func TestReplayedAnnotationsGoBackOrAreNamed(t *testing.T) {
 		t.Fatalf("status = %d, diagnostics %q: the replayed annotations went without a word", rec.Code, d)
 	}
 }
+
+// A field that takes a text as its words alone leaves behind what was written
+// beside it, and says so; a field that keeps the text whole says nothing.
+func TestWhatBesideATextFlattenedIsNamed(t *testing.T) {
+	text := `{"type":"input_text","text":"See.","annotations":[` + annotation + `]}`
+	for name, body := range map[string]string{
+		"instructions": `{"model":"m","input":[{"role":"developer","content":[` + text + `]},{"role":"user","content":"hi"}]}`,
+		"tool output": `{"model":"m","input":[{"type":"function_call","call_id":"1","name":"f","arguments":"{}"},` +
+			`{"type":"function_call_output","call_id":"1","output":[` + text + `]}]}`,
+	} {
+		up, sent := recorder(t, respAnswer)
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		rec := proxyTo(t, p, openairesp.New(openairesp.Options{}), "/v1/responses", body)
+		if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*sent, "url_citation") || !strings.Contains(d, llm.DropExtraField) {
+			t.Fatalf("%s: status = %d, diagnostics %q, sent %s: the annotations went without a word", name, rec.Code, d, *sent)
+		}
+	}
+
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, anthropicmsg.New(anthropicmsg.Options{}), "/v1/messages",
+		`{"model":"m","max_tokens":16,"system":[{"type":"text","text":"be brief","citations":[`+citation+`]}],"messages":[{"role":"user","content":"hi"}]}`)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || !strings.Contains(*sent, "char_location") || strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q, sent %s: a system text kept whole was said to lose what it kept", rec.Code, d, *sent)
+	}
+}

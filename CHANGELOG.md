@@ -66,7 +66,9 @@ were left alone.
   wire as the backend wrote them, a backend on that wire when a client replays
   them, Anthropic's and the Responses API's both, and anything else is told by
   `drop.extra_field` what it did not get, a chat client's replayed history
-  among them, whose fields beside what goose reads no backend takes back. A
+  among them, whose fields beside what goose reads no backend takes back, and
+  a text sent where a backend takes its words alone, as the Responses API's
+  instructions and a tool's output are. A
   streamed Anthropic delta of a kind goose does not read is named
   `drop.unknown_block` rather than dropped without a word. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
