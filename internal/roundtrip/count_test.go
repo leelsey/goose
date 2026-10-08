@@ -213,3 +213,23 @@ func TestATokenCountIsNotFittedToAnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A backend that can count some requests and not this one, as Claude reached
+// on Vertex cannot, is still the one a call would be answered by, so another
+// vendor's tokeniser does not answer for it.
+func TestATokenCountIsNotAnsweredForALinkThatCannotCountIt(t *testing.T) {
+	claudeUp, claudePath, _ := counting(t, `{"input_tokens":42}`)
+	geminiUp, geminiPath, _ := counting(t, `{"totalTokens":17}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "vclaude", BaseURL: claudeUp.URL, APIKey: "k",
+		Path: func(*llm.Attempt, bool) string { return "/rawPredict" }})
+	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: geminiUp.URL, APIKey: "k"})
+	c, _ := goose.New(goose.WithProvider(cp), goose.WithProvider(gp), goose.WithRoutes(
+		route.Rule{Name: "r", Match: route.Model("claude-*"), Chain: []route.Target{{Provider: "vclaude"}, {Provider: "gemini", Model: "gemini-x"}}},
+	))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(`{"model":"claude-x","messages":[{"role":"user","content":"hi"}]}`)))
+	if rec.Code == http.StatusOK || *claudePath != "" || *geminiPath != "" {
+		t.Fatalf("count = %d %s, claude asked %q, gemini asked %q: no backend that would answer counts", rec.Code, rec.Body, *claudePath, *geminiPath)
+	}
+}

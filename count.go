@@ -103,7 +103,9 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 	if err != nil {
 		e := llm.AsError(err)
 		e.Provider = target.Provider
-		return 0, nil, e, fallbackWorthy(e) && !queued(e)
+		// One that cannot count this request, as Claude on Vertex cannot, is
+		// the link a call would be answered by all the same.
+		return 0, nil, e, e.Kind != llm.KindUnsupported && fallbackWorthy(e) && !queued(e)
 	}
 	return n, *diags, nil, false
 }
