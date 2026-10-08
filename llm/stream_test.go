@@ -907,3 +907,31 @@ func TestAFailureBeforeTheEndIsNotUndoneByALaterStop(t *testing.T) {
 		t.Fatal("a stream that failed short read as whole once a stop followed")
 	}
 }
+
+// A failure the reader meets once the answer has run to its end, as an
+// agent's exit after its closing line is, leaves the answer whole; one it
+// meets before then does not.
+func TestAFailureTheReaderMeetsIsWeighedAgainstTheAnswer(t *testing.T) {
+	for _, c := range []struct {
+		frames []*Frame
+		whole  bool
+	}{
+		{[]*Frame{{Delta: []Part{&Text{Text: "done"}}}, {Stop: StopEnd, TurnEnd: true}}, true},
+		{[]*Frame{{Delta: []Part{&Text{Text: "do"}}}}, false},
+	} {
+		i := 0
+		s := NewStream(StreamMeta{}, func() (*Frame, error) {
+			if i < len(c.frames) {
+				i++
+				return c.frames[i-1], nil
+			}
+			return nil, errors.New("exit status 1")
+		}, nil)
+		for range s.Frames() {
+		}
+		_ = s.Close()
+		if s.Whole() != c.whole {
+			t.Fatalf("frames %d: whole = %v", len(c.frames), s.Whole())
+		}
+	}
+}

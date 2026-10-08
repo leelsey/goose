@@ -484,6 +484,13 @@ func (s *Stream) fail(err error) {
 	s.done = true
 	if s.err == nil {
 		s.err = err
+		// Said by the reader rather than on a frame, as an agent's exit is,
+		// a failure is weighed against the answer as one on a frame is.
+		if s.unfinished() {
+			s.failedShort = true
+		} else {
+			s.failedAtEnd = true
+		}
 	}
 	s.mu.Unlock()
 	s.finish()
