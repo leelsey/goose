@@ -204,3 +204,34 @@ summary = true
 		t.Fatalf("rows = %d: the call was sent and billed, and the ledger closed before its row", rows)
 	}
 }
+
+// A stop that arrived before goose mcp began serving, while it was still being
+// built, ends the serving it would otherwise begin and keep up for as long as
+// the client stays.
+func TestGooseMCPEndsOnAStopGivenBeforeItServes(t *testing.T) {
+	in, feed, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := os.Stdin
+	os.Stdin = in
+	t.Cleanup(func() {
+		os.Stdin = stdin
+		in.Close()
+		feed.Close()
+	})
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	done := make(chan error, 1)
+	go func() { done <- serveStdio(ctx, newToolManager(), null, null, "test") }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("goose mcp served on after the stop it was given")
+	}
+}
