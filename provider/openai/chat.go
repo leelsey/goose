@@ -340,6 +340,12 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 			// turn after them is one the model reads as the user saying
 			// nothing.
 			continue
+		case len(m.Content) > 0:
+			// A turn whose every part was dropped on the way is dropped with
+			// them, rather than sent as one that says nothing.
+			diags = append(diags, llm.DroppedMessage(m.Role, provider,
+				"nothing this turn carried has a shape on this endpoint, so the conversation arrives a turn shorter"))
+			continue
 		default:
 			msg["content"] = ""
 		}

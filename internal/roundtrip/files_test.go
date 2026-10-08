@@ -816,17 +816,49 @@ func TestANullSchemaGoesAsAnEmptyOneEverywhere(t *testing.T) {
 // another vendor keeps does, is that link's to pass over, and the next, which
 // reads it, answers.
 func TestARequestOneLinkCanSendNothingOfGoesToTheNext(t *testing.T) {
-	gup, gsent := recorder(t, geminiAnswer)
-	cup, csent := recorder(t, claudeAnswer)
-	gp, _ := google.New(google.Options{ID: "gemini", BaseURL: gup.URL, APIKey: "k"})
-	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
-	c, _ := goose.New(goose.WithProvider(gp), goose.WithProvider(cp), goose.WithRoutes(
-		route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "gemini"}, {Provider: "claude"}}}))
-	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
-	rec := httptest.NewRecorder()
-	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
-		`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}`)))
-	if rec.Code != http.StatusOK || *gsent != "" || !strings.Contains(*csent, "file_1") {
-		t.Fatalf("status = %d %s, gemini sent %q: the link that read the file was never asked", rec.Code, rec.Body, *gsent)
+	ollamaAnswer := `{"model":"m","created_at":"2024-01-01T00:00:00Z","message":{"role":"assistant","content":"ok"},"done":true,"done_reason":"stop","prompt_eval_count":1,"eval_count":1}`
+	for name, first := range map[string]struct {
+		answer string
+		build  func(url string) (llm.Provider, error)
+	}{
+		"gemini": {geminiAnswer, func(url string) (llm.Provider, error) {
+			return google.New(google.Options{ID: "first", BaseURL: url, APIKey: "k"})
+		}},
+		"chat": {gptAnswer, func(url string) (llm.Provider, error) {
+			return openai.New(openai.Options{ID: "first", BaseURL: url, APIKey: "k"})
+		}},
+		"ollama": {ollamaAnswer, func(url string) (llm.Provider, error) { return ollama.New(ollama.Options{ID: "first", BaseURL: url}) }},
+	} {
+		fup, fsent := recorder(t, first.answer)
+		cup, csent := recorder(t, claudeAnswer)
+		fp, _ := first.build(fup.URL)
+		cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+		c, _ := goose.New(goose.WithProvider(fp), goose.WithProvider(cp), goose.WithRoutes(
+			route.Rule{Name: "r", Match: route.Model("m"), Chain: []route.Target{{Provider: "first"}, {Provider: "claude"}}}))
+		s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(
+			`{"model":"m","max_tokens":16,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"file","file_id":"file_1"}}]}]}`)))
+		if rec.Code != http.StatusOK || *fsent != "" || !strings.Contains(*csent, "file_1") {
+			t.Fatalf("%s: status = %d %s, first sent %q: the link that read the file was never asked", name, rec.Code, rec.Body, *fsent)
+		}
+	}
+}
+
+// A turn emptied on its way to a chat backend, as one holding only an item it
+// cannot write is, does not stand between a call and its output.
+func TestAnEmptiedTurnDoesNotPartACallFromItsOutput(t *testing.T) {
+	up, sent := recorder(t, gptAnswer)
+	cp, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	proxyTo(t, cp, openairesp.New(openairesp.Options{}), "/v1/responses",
+		`{"model":"m","input":[{"role":"user","content":"q"},{"type":"function_call","call_id":"c1","name":"w","arguments":"{}"},`+
+			`{"type":"item_reference","id":"ws_9"},{"type":"function_call_output","call_id":"c1","output":"r"}]}`)
+	var chat struct {
+		Messages []struct {
+			Role string `json:"role"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte(*sent), &chat); err != nil || len(chat.Messages) != 3 || chat.Messages[2].Role != "tool" {
+		t.Fatalf("sent %s (%v): a call was kept from its output by a turn that said nothing", *sent, err)
 	}
 }

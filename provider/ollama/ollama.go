@@ -206,8 +206,17 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 				})
 			}
 		}
-		if results && content == "" && thinking == "" && len(images) == 0 && len(calls) == 0 {
-			continue
+		if content == "" && thinking == "" && len(images) == 0 && len(calls) == 0 {
+			if results {
+				continue
+			}
+			// A turn whose every part was dropped on the way is dropped with
+			// them, rather than sent as one that says nothing.
+			if len(m.Content) > 0 {
+				diags = append(diags, llm.DroppedMessage(m.Role, p.ID(),
+					"nothing this turn carried has a shape on this backend, so the conversation arrives a turn shorter"))
+				continue
+			}
 		}
 		entry["content"] = content
 		if thinking != "" {
