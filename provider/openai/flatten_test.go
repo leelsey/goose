@@ -375,3 +375,32 @@ func TestAFunctionCallDeliveredWholeKeepsItsArguments(t *testing.T) {
 		}
 	}
 }
+
+// A turn joined to the one whose calls it follows keeps what each said: their
+// refusals set apart, and a list of parts grown by the later turn's.
+func TestAJoinedTurnKeepsWhatEachSaid(t *testing.T) {
+	call := &llm.ToolUse{ID: "c1", Name: "w"}
+	req := &llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Refusal{Text: "first"}, &llm.Text{Text: "a"}, &llm.Image{URL: "https://leelsey.com/a.png"}, call}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Refusal{Text: "second"}, &llm.Text{Text: "b"}}},
+		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "c1", Content: []llm.Part{&llm.Text{Text: "sun"}}}}},
+	}}
+	out, _ := chatMessages(req, "p", false)
+	if len(out) != 3 {
+		t.Fatalf("sent %d messages: %v", len(out), out)
+	}
+	if out[1]["refusal"] != "first\n\nsecond" {
+		t.Fatalf("refusal = %q: the turns' refusals ran together or one was lost", out[1]["refusal"])
+	}
+	parts, _ := out[1]["content"].([]any)
+	if len(parts) != 3 {
+		t.Fatalf("content = %v: a turn's parts were lost in the join", out[1]["content"])
+	}
+	if first, _ := parts[0].(map[string]any); first["text"] != "a" {
+		t.Fatalf("content = %v: the earlier turn's words were not kept first", parts)
+	}
+	if last, _ := parts[2].(map[string]any); last["text"] != "b" {
+		t.Fatalf("content = %v: the later turn's words were not added", parts)
+	}
+}

@@ -289,6 +289,18 @@ func TestATokenCountPassesOverALinkThatWouldLeaveOutADeniedField(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "22") || *vpath != "" || !strings.Contains(*gsent, "cachedContent") {
 		t.Fatalf("count = %d %s, vertex asked %q: a loss known before sending was sent and refused after", rec.Code, rec.Body, *vpath)
 	}
+
+	// Anthropic's counting endpoint leaves out fields of its own the same way.
+	cup, cpath, _ := counting(t, `{"input_tokens":42}`)
+	cp, _ := anthropic.New(anthropic.Options{ID: "claude", BaseURL: cup.URL, APIKey: "k"})
+	cc, _ := goose.New(goose.WithProvider(cp), goose.WithLossPolicy(llm.LossPolicy{Deny: []string{llm.DropExtraField}}))
+	cs, _ := httpx.New(cc, httpx.Options{Codecs: []wire.Codec{anthropicmsg.New(anthropicmsg.Options{})}})
+	rec = httptest.NewRecorder()
+	cs.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(
+		`{"model":"claude-x","context_management":{"edits":[]},"messages":[{"role":"user","content":"hi"}]}`)))
+	if rec.Code == http.StatusOK || *cpath != "" {
+		t.Fatalf("count = %d %s, claude asked %q: a loss known before sending was sent and refused after", rec.Code, rec.Body, *cpath)
+	}
 }
 
 // The link a count is sent to answers alone: its failure is the answer, not a
