@@ -428,3 +428,20 @@ func TestAskReportsTheAnswerFormingWhereAnyoneIsWatching(t *testing.T) {
 		t.Fatalf("structured = %+v", structured)
 	}
 }
+
+// What a backend names its model and its tier reaches an ask's result, and a
+// log line written of it, only so long.
+func TestAskHoldsWhatTheBackendNamedToSoMuch(t *testing.T) {
+	long := strings.Repeat("x", 100000)
+	client := clientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"1","object":"chat.completion","model":"`+long+`","service_tier":"`+long+`","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}`)
+	})
+	result, err := gooseTools(client, &Config{}, nil)[0].Call(context.Background(), json.RawMessage(`{"prompt":"hi"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(result.Structured); n > 4096 {
+		t.Fatalf("result of %d bytes: the backend's names were carried whole", n)
+	}
+}

@@ -213,8 +213,8 @@ func ask(ctx context.Context, client *goose.Client, how asking, args json.RawMes
 		}
 	}
 	fields := map[string]any{
-		"text": text, "model": resp.Model, "provider": resp.Provider,
-		"stop": string(stop), "usage": resp.Usage,
+		"text": text, "model": llm.Clip(resp.Model), "provider": resp.Provider,
+		"stop": string(stop), "usage": resp.Usage.Clipped(),
 	}
 	if notes := details(resp.Diagnostics, false); len(notes) > 0 {
 		fields["notes"] = notes
@@ -261,8 +261,8 @@ func answerStreamed(ctx context.Context, client *goose.Client, how asking, req *
 
 	meta := stream.Meta()
 	fields := map[string]any{
-		"text": text.String(), "model": meta.Model, "provider": meta.Provider,
-		"stop": string(stop), "usage": stream.Usage(),
+		"text": text.String(), "model": llm.Clip(meta.Model), "provider": meta.Provider,
+		"stop": string(stop), "usage": stream.Usage().Clipped(),
 	}
 	if notes := details(stream.Diagnostics(), false); len(notes) > 0 {
 		fields["notes"] = notes
