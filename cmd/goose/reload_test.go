@@ -198,6 +198,55 @@ url = "`+slow.URL+`"
 	}
 }
 
+// A stop that arrives while the tool servers are still connecting ends the
+// start, rather than killing goose with whatever had connected still running.
+func TestAStopWhileStartingEndsTheStart(t *testing.T) {
+	needsSignal(t)
+	reached, gone := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		once.Do(func() { close(reached) })
+		select {
+		case <-r.Context().Done():
+		case <-gone:
+		}
+	}))
+	t.Cleanup(hung.Close)
+	t.Cleanup(func() { close(gone) })
+	path := writeConfig(t, `
+formats = ["openai"]
+[server]
+host = "127.0.0.1"
+port = `+strconv.Itoa(freePort(t))+`
+[[provider]]
+id = "local"
+kind = "ollama"
+base_url = "`+ollamaNamed(t, "x")+`"
+[[mcp]]
+name = "hung"
+url = "`+hung.URL+`"
+timeout = "60s"
+`)
+	dir := t.TempDir()
+	out, _ := os.Create(filepath.Join(dir, "out"))
+	errf, _ := os.Create(filepath.Join(dir, "err"))
+	defer out.Close()
+	defer errf.Close()
+	done := make(chan error, 1)
+	go func() { done <- run([]string{"-c", path}, out, errf) }()
+	<-reached
+	raiseTerm(t)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run returned %v: a stop asked for is not a failure", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("goose waited on its tool servers before it would stop")
+	}
+}
+
 // A stop that arrives while a reload is still connecting its tool servers is
 // not kept waiting on them.
 func TestAStopDuringAReloadIsNotKeptWaiting(t *testing.T) {

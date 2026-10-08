@@ -148,13 +148,22 @@ func run(args []string, stdout, stderr *os.File) error {
 	// A hang-up is how the proxy is told to read its file again, from the
 	// moment it starts: one that arrives while the tool servers are still
 	// connecting is answered once it serves, not by the default of exiting.
+	// A stop is listened for from then too: one that arrives while they are
+	// connecting ends the start, and closes what had connected, rather than
+	// killing the process with their children still running.
 	hup := make(chan os.Signal, 1)
+	ctx, stop := context.Background(), func() {}
 	if !f.stdio && !f.check {
 		signal.Notify(hup, syscall.SIGHUP)
 		defer signal.Stop(hup)
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
 	}
-	gen, err := assemble(context.Background(), cfg, f, logger, sinks, metrics)
+	gen, err := assemble(ctx, cfg, f, logger, sinks, metrics)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	// goose mcp binds no port and speaks no vendor wire, so what the listener
@@ -211,9 +220,6 @@ func run(args []string, stdout, stderr *os.File) error {
 		WriteTimeout: 60 * time.Minute,
 		IdleTimeout:  2 * time.Minute,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errs := make(chan error, 1)
 	go func() {
