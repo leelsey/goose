@@ -56,6 +56,7 @@ func FuzzOllamaRequestSurvivesTheProxy(f *testing.F) {
 		`{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":false,"tools":[{"type":"function","function":{"name":"f","description":"d","parameters":{"type":"object"}}}]}`,
 		`{"model":"m","messages":[{"role":"assistant","content":"","tool_calls":[{"function":{"name":"f","arguments":{}}}]},{"role":"tool","content":"42"}],"stream":false}`,
 		`{"model":"m","messages":[{"role":"user","content":"hi"}],"stream":false,"think":true}`,
+		`{"model":"m","messages":[{"role":"developer","content":"a"},{"role":"user","content":"b"}],"stream":false}`,
 	} {
 		f.Add(seed)
 	}
@@ -150,7 +151,7 @@ func leadingSystemAsOne(roles []string) []string {
 	for lead < len(roles) && (roles[lead] == "system" || roles[lead] == "developer") {
 		lead++
 	}
-	if lead < 2 {
+	if lead == 0 {
 		return roles
 	}
 	return append([]string{"system"}, roles[lead:]...)
