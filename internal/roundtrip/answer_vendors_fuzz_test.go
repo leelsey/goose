@@ -34,7 +34,7 @@ type answered struct {
 // sameAnswer holds an answer that crossed the proxy on its own wire to what
 // the backend said: the text, the calls and the counts arrive as sent, or the
 // diagnostics header says why not.
-func sameAnswer(t *testing.T, sent string, got []byte, reported string, read func(map[string]any) answered, counts ...string) {
+func sameAnswer(t *testing.T, sent string, got []byte, reported string, read func([]byte, map[string]any) answered, counts ...string) {
 	t.Helper()
 	in, ok := foldRead([]byte(sent))
 	if !ok {
@@ -50,7 +50,7 @@ func sameAnswer(t *testing.T, sent string, got []byte, reported string, read fun
 			t.Fatalf("%s changed and nothing said so\n backend: %v\n  client: %v\n    from: %s", what, want, have, sent)
 		}
 	}
-	want, have := read(in), read(out)
+	want, have := read([]byte(sent), in), read(got, out)
 	if want.text != "" && have.text != want.text {
 		fail("text", want.text, have.text)
 	}
@@ -70,25 +70,31 @@ func sameAnswer(t *testing.T, sent string, got []byte, reported string, read fun
 	}
 }
 
-func readAnthropic(body map[string]any) answered {
+// readAnthropic reads a content block by its keys as they are spelled, as
+// Anthropic's decoder does, and the rest of the answer as folded.
+func readAnthropic(raw []byte, body map[string]any) answered {
 	var a answered
-	blocks, _ := body["content"].([]any)
-	for _, entry := range blocks {
-		b, _ := entry.(map[string]any)
-		switch b["type"] {
+	var msg struct {
+		Content []map[string]json.RawMessage `json:"content"`
+	}
+	_ = json.Unmarshal(raw, &msg)
+	for _, b := range msg.Content {
+		var kind, s string
+		_ = json.Unmarshal(b["type"], &kind)
+		switch kind {
 		case "text":
-			s, _ := b["text"].(string)
+			_ = json.Unmarshal(b["text"], &s)
 			a.text += s
 		case "tool_use":
-			name, _ := b["name"].(string)
-			a.calls = append(a.calls, name)
+			_ = json.Unmarshal(b["name"], &s)
+			a.calls = append(a.calls, s)
 		}
 	}
 	a.usage, _ = body["usage"].(map[string]any)
 	return a
 }
 
-func readOllama(body map[string]any) answered {
+func readOllama(_ []byte, body map[string]any) answered {
 	var a answered
 	msg, _ := body["message"].(map[string]any)
 	a.text, _ = msg["content"].(string)
@@ -103,7 +109,7 @@ func readOllama(body map[string]any) answered {
 	return a
 }
 
-func readResponses(body map[string]any) answered {
+func readResponses(_ []byte, body map[string]any) answered {
 	var a answered
 	items, _ := body["output"].([]any)
 	for _, entry := range items {
@@ -138,6 +144,10 @@ func FuzzAnthropicAnswerSurvivesTheProxy(f *testing.F) {
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":3,"output_tokens":1,"input_tokens":null}}`,
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":3,"output_tokens":1},"uſage":{"input_tokens":5,"output_tokens":1}}`,
 		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":-3,"output_tokens":1}}`,
+		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":3,"output_tokens":1,"İnput_tokens":5}}`,
+		// A block's keys are read as they are spelled.
+		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"a","TEXT":"b"}],"usage":{"input_tokens":3,"output_tokens":1}}`,
+		`{"id":"m","type":"message","role":"assistant","model":"m","content":[{"type":"tool_use","id":"t1","name":"f","nAme":"g","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":1}}`,
 	} {
 		f.Add(seed)
 	}

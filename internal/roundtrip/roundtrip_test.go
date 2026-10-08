@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/leelsey/goose"
 	"github.com/leelsey/goose/httpx"
@@ -186,7 +187,8 @@ func lower(m map[string]any) {
 }
 
 // foldKey spells a key as the decoders match it: encoding/json folds case by
-// Unicode's simple folding, under which "ſ" is an "s" and the Kelvin sign a "k".
+// Unicode's simple folding, under which "ſ" is an "s" and the Kelvin sign a "k",
+// and by nothing else, so "İ", whose lower case is an "i", folds to itself.
 func foldKey(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -194,7 +196,10 @@ func foldKey(s string) string {
 		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 			low = min(low, f)
 		}
-		b.WriteRune(unicode.ToLower(low))
+		if low < utf8.RuneSelf {
+			low = unicode.ToLower(low)
+		}
+		b.WriteRune(low)
 	}
 	return b.String()
 }

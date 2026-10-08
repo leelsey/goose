@@ -61,6 +61,7 @@ func FuzzResponsesRequestSurvivesTheProxy(f *testing.F) {
 		`{"model":"m","input":"hi","tools":[{"type":"custom","name":"a"},{"type":"function","name":"f"}],"tool_choice":"required"}`,
 		`{"model":"m","input":"hi","reasoning":{"effort":"high"}}`,
 		`{"model":"m","input":[{"type":"function_call","call_id":"1","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"1","output":"42"}]}`,
+		`{"model":"m","İnput":[{"type":"function_call","call_id":"1","name":"f","arguments":"{}"}],"input":"hi"}`,
 		`{"model":"m","input":"hi","text":{"format":{"type":"json_schema","name":"s","schema":{"type":"object"}}}}`,
 	} {
 		f.Add(seed)

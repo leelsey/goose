@@ -63,6 +63,8 @@ func FuzzGoogleAnswerSurvivesTheProxy(f *testing.F) {
 		`{"candidates":[{"finishReason":"SAFETY","index":0}],"promptFeedback":{"blockReason":"SAFETY"}}`,
 		`{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"AAAA"}}]},"finishReason":"STOP","index":0}]}`,
 		`{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"MAX_TOKENS","index":0}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":4,"thoughtsTokenCount":2,"cachedContentTokenCount":7,"totalTokenCount":13}}`,
+		// The last spelling of a field is the one the decoder keeps.
+		`{"candidates":[{"content":{"role":"model","parts":[{"text":"a"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":1},"uſageMetadata":{"promptTokenCount":5,"candidatesTokenCount":1}}`,
 	} {
 		f.Add(seed)
 	}
@@ -88,8 +90,9 @@ func FuzzGoogleAnswerSurvivesTheProxy(f *testing.F) {
 
 func compareGoogleAnswer(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
-	var in, out map[string]any
-	if json.Unmarshal([]byte(sent), &in) != nil || json.Unmarshal(got, &out) != nil {
+	in, okIn := foldRead([]byte(sent))
+	out, okOut := foldRead(got)
+	if !okIn || !okOut {
 		return
 	}
 	fail := func(what string, want, have any) {
@@ -106,12 +109,8 @@ func compareGoogleAnswer(t testing.TB, sent string, got []byte, reported string)
 	if !reflect.DeepEqual(wantCalls, haveCalls) {
 		fail("functionCall", wantCalls, haveCalls)
 	}
-	lower(in)
-	lower(out)
 	wantUsage, _ := in["usagemetadata"].(map[string]any)
 	haveUsage, _ := out["usagemetadata"].(map[string]any)
-	lower(wantUsage)
-	lower(haveUsage)
 	for _, field := range []string{"prompttokencount", "candidatestokencount"} {
 		want, had := wantUsage[field]
 		if !had || want == float64(0) {

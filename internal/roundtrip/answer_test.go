@@ -64,6 +64,9 @@ func FuzzOpenAIAnswerSurvivesTheProxy(f *testing.F) {
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","refusal":"no"},"finish_reason":"content_filter"}]}`,
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"hi","reasoning_content":"because"},"finish_reason":"length"}]}`,
 		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":9,"completion_tokens":4,"total_tokens":13,"prompt_tokens_details":{"cached_tokens":7},"completion_tokens_details":{"reasoning_tokens":2}}}`,
+		// The last spelling of a field is the one the decoder keeps.
+		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"a"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1},"uſage":{"prompt_tokens":5,"completion_tokens":1}}`,
+		`{"id":"c","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","Content":"a","CONTENT":"b"},"finish_reason":"stop"}]}`,
 	} {
 		f.Add(seed)
 	}
@@ -89,12 +92,11 @@ func FuzzOpenAIAnswerSurvivesTheProxy(f *testing.F) {
 
 func compareAnswer(t testing.TB, sent string, got []byte, reported string) {
 	t.Helper()
-	var in, out map[string]any
-	if json.Unmarshal([]byte(sent), &in) != nil || json.Unmarshal(got, &out) != nil {
+	in, okIn := foldRead([]byte(sent))
+	out, okOut := foldRead(got)
+	if !okIn || !okOut {
 		return
 	}
-	lower(in)
-	lower(out)
 	fail := func(what string, want, have any) {
 		t.Helper()
 		if reported == "" {
@@ -113,8 +115,6 @@ func compareAnswer(t testing.TB, sent string, got []byte, reported string) {
 	}
 	wantMsg, _ := wantChoice["message"].(map[string]any)
 	haveMsg, _ := haveChoice["message"].(map[string]any)
-	lower(wantMsg)
-	lower(haveMsg)
 
 	if text, ok := wantMsg["content"].(string); ok && text != "" {
 		if have, _ := haveMsg["content"].(string); have != text {
@@ -137,8 +137,6 @@ func compareAnswer(t testing.TB, sent string, got []byte, reported string) {
 	}
 	wantUsage, _ := in["usage"].(map[string]any)
 	haveUsage, _ := out["usage"].(map[string]any)
-	lower(wantUsage)
-	lower(haveUsage)
 	for _, field := range []string{"prompt_tokens", "completion_tokens"} {
 		want, had := wantUsage[field]
 		if !had || want == float64(0) {
@@ -161,9 +159,6 @@ func firstChoice(body map[string]any) map[string]any {
 		return nil
 	}
 	c, _ := list[0].(map[string]any)
-	if c != nil {
-		lower(c)
-	}
 	return c
 }
 
@@ -178,12 +173,10 @@ func calls(v any) []string {
 		if !ok {
 			continue
 		}
-		lower(call)
 		fn, ok := call["function"].(map[string]any)
 		if !ok {
 			continue
 		}
-		lower(fn)
 		if name, ok := fn["name"].(string); ok && name != "" {
 			out = append(out, name)
 		}
