@@ -32,6 +32,9 @@ were left alone.
   was read as the field it spells and passed on beside it as well, so a client
   reading the answer as its own decoder does could take the other value. A
   spelling the decoder read is no longer passed on.
+- A backend that refused the connection was booked as a call sent and not
+  measured, as if it might have billed something nobody counted. A request
+  that never connected is booked as not sent.
 - A backend's answer id or service tier holding a control character was put on
   the answer's `X-Goose-Session` or `X-Goose-Usage` header as it was, and a
   client that met it dropped the whole response. Header values are cleaned of

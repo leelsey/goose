@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -155,9 +156,13 @@ func (c *Caller) once(ctx context.Context, req Request) (*http.Response, *llm.Er
 		if ctx.Err() != nil {
 			return nil, cancelled(why(ctx), c.Provider)
 		}
+		// A connection that was never made carried nothing to bill; any
+		// other failure may have come after the request went.
+		var op *net.OpError
+		dialled := errors.As(err, &op) && op.Op == "dial"
 		return nil, &llm.Error{
 			Kind: llm.KindTransport, Provider: c.Provider, Message: err.Error(),
-			Sent: true, Retryable: true, Err: err,
+			Sent: !dialled, Retryable: true, Err: err,
 		}
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {

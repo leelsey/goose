@@ -282,3 +282,26 @@ func TestAnErrorKeepsNoMoreOfAnInBandBodyThanOfARefusal(t *testing.T) {
 		t.Fatalf("kept %d bytes, want %d", len(got), errBodyCap)
 	}
 }
+
+// A backend that could not be reached was sent nothing, so nothing it might
+// have billed is left out of the ledger; one that was reached may have been.
+func TestARequestThatNeverConnectedWasNotSent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	_, err := (&Caller{Provider: "p"}).Do(context.Background(), Request{URL: url, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || e.Kind != llm.KindTransport || e.Sent {
+		t.Fatalf("err = %+v: a connection refused carried nothing", e)
+	}
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h, ok := w.(http.Hijacker); ok {
+			c, _, _ := h.Hijack()
+			_ = c.Close()
+		}
+	}))
+	defer hung.Close()
+	_, err = (&Caller{Provider: "p"}).Do(context.Background(), Request{URL: hung.URL, Body: []byte(`{}`)})
+	if e := llm.AsError(err); e == nil || !e.Sent {
+		t.Fatalf("err = %+v: a request that reached the backend may have been billed", e)
+	}
+}
