@@ -14,6 +14,7 @@ import (
 	"github.com/leelsey/goose/httpx"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/usage"
 	"github.com/leelsey/goose/wire"
 	"github.com/leelsey/goose/wire/anthropicmsg"
@@ -98,6 +99,28 @@ func TestWhatAStreamsPartsLoseIsHeldOnlySoFar(t *testing.T) {
 		}
 		if lost := diags.Find(llm.DropSignature); c.Name() != geminiapi.Name && (len(lost) != 1 || lost[0].Count != 6000) {
 			t.Errorf("%s: signatures lost = %+v: six thousand went", c.Name(), lost)
+		}
+	}
+}
+
+// A name a client gives a field goose does not read is held to so much on the
+// row the call books, however long the client made it.
+func TestAFieldNameAClientChoseIsBookedOnlySoLong(t *testing.T) {
+	up, _ := recorder(t, gptAnswer)
+	p, _ := openai.New(openai.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := goose.New(goose.WithProvider(p), goose.WithUsage(mem))
+	s, _ := httpx.New(c, httpx.Options{Codecs: []wire.Codec{openaichat.New(openaichat.Options{})}})
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(
+		`{"model":"m","messages":[{"role":"user","content":"hi","`+strings.Repeat("k", 1<<20)+`":1},{"role":"assistant","content":"a"},{"role":"user","content":"b"}]}`)))
+	rows := mem.Records()
+	if len(rows) != 1 {
+		t.Fatalf("status = %d, rows = %d", rec.Code, len(rows))
+	}
+	for _, d := range rows[0].Diags {
+		if len(d.Field)+len(d.Detail) > 2048 {
+			t.Fatalf("a diagnostic of %d bytes was booked: the client chose how long the row grew", len(d.Field)+len(d.Detail))
 		}
 	}
 }

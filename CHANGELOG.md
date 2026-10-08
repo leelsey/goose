@@ -101,9 +101,11 @@ were left alone.
   not, its ledger row and a stream's encoder hold 256 diagnostics and, past
   them, one of each kind for the rest, so a client's request or a backend's
   answer naming blocks, deltas or events a new way each time no longer grows
-  them, and what a summary keeps, by one for every one; the signatures a
-  streamed answer loses are counted on one diagnostic, and an Anthropic
-  stream keeps nothing of a block once it has stopped. A text
+  them, and what a summary keeps, by one for every one; what a diagnostic
+  names or says is held to 512 bytes, since a client or a backend chooses the
+  names, and what an attempt's policy refuses is held as the rest are; the
+  signatures a streamed answer loses are counted on one diagnostic, and an
+  Anthropic stream keeps nothing of a block once it has stopped. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of
   it; it now keeps it on the text it signs.
 - An image of a type a backend does not take was sent to it anyway, was

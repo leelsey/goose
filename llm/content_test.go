@@ -5,7 +5,9 @@ package llm
 
 import (
 	"strconv"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestAnImagesMediaTypeIsSpelledAsABackendReadsIt(t *testing.T) {
@@ -85,5 +87,30 @@ func TestDiagnosticsABackendNamesWithoutEndAreBounded(t *testing.T) {
 	}
 	if len(noted) != maxDiagnostics {
 		t.Fatalf("noted %d: a call's notes grew as far as they were given", len(noted))
+	}
+}
+
+// What a diagnostic names or says is held to so much, however long a client or
+// a backend made it, cut where a character begins.
+func TestADiagnosticsTextIsHeldToSoMuch(t *testing.T) {
+	long := Diagnostic{Code: DropExtraField, Field: strings.Repeat("é", 1<<20), Detail: strings.Repeat("x", 1<<20)}
+	d := Diagnostics(nil).Add(long)
+	if len(d[0].Field) > maxText+len("…") || len(d[0].Detail) > maxText+len("…") || !utf8.ValidString(d[0].Field) {
+		t.Fatalf("held %d and %d bytes: the text was kept as long as it came", len(d[0].Field), len(d[0].Detail))
+	}
+	if !d.Holds(long) {
+		t.Fatal("the list does not hold what it was given")
+	}
+}
+
+// An attempt's refusals are held as Add holds them, however many a stream
+// notes that its policy will not take, and still refuse it.
+func TestAnAttemptsRefusalsAreHeldOnlySoFar(t *testing.T) {
+	a := &Attempt{Policy: LossPolicy{Deny: []string{DropExtraField}}}
+	for i := range 100000 {
+		a.Note(Diagnostic{Code: DropExtraField, Field: strconv.Itoa(i)})
+	}
+	if len(a.refused) > maxDiagnostics+1 || a.Check() == nil {
+		t.Fatalf("held %d refusals (check = %v)", len(a.refused), a.Check())
 	}
 }

@@ -179,7 +179,7 @@ func (a *Attempt) Note(d Diagnostic) {
 	}
 	d = a.Policy.Apply(d)
 	if d.Severity == SeverityFatal {
-		a.refused = append(a.refused, d)
+		a.refused = a.refused.Add(d)
 	}
 	if a.Recorder != nil {
 		a.Recorder.Note(d)

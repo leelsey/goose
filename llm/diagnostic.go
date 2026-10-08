@@ -3,7 +3,10 @@
 
 package llm
 
-import "slices"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 type Severity int
 
@@ -148,6 +151,7 @@ func (d *Diagnostics) Note(x Diagnostic) { *d = d.Add(x) }
 // kind alone.
 func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	for _, x := range more {
+		x = x.clipped()
 		if !d.recent(x) && (len(d) < maxDiagnostics || !d.holdsKind(x)) {
 			d = append(d, x)
 		}
@@ -155,9 +159,32 @@ func (d Diagnostics) Add(more ...Diagnostic) Diagnostics {
 	return d
 }
 
+// maxText is as long as Add keeps what a diagnostic names or says: a client
+// or a backend chooses the names, and a row keeps them.
+const maxText = 512
+
+// clipped is d with what it names and says held to maxText, cut where a
+// character begins.
+func (d Diagnostic) clipped() Diagnostic {
+	d.Field, d.Detail = clip(d.Field), clip(d.Detail)
+	return d
+}
+
+func clip(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	cut := maxText
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
 // Holds says Add would add nothing of x to d: d holds x, or, holding so many
 // that one of a kind stands for the rest, one of x's kind.
 func (d Diagnostics) Holds(x Diagnostic) bool {
+	x = x.clipped()
 	return slices.Contains(d, x) || len(d) >= maxDiagnostics && d.holdsKind(x)
 }
 
