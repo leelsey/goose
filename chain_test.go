@@ -1203,3 +1203,17 @@ func TestAStreamThatFailedAtItsEndIsTheBill(t *testing.T) {
 		}
 	}
 }
+
+// An answer a backend that does not stream handed back whole beside a failure
+// is the bill on a streamed call as on an unstreamed one.
+func TestAnUnstreamedAnswerWholeBesideAFailureIsTheBillWhenStreamed(t *testing.T) {
+	mem := usage.NewMemory()
+	p := &unstreamed{stub{id: "p", err: &llm.Error{Kind: llm.KindUpstream, Sent: true, Message: "ran out of turns"},
+		resp: &llm.Response{Usage: llm.Usage{Prompt: 10, Completion: 5, Reported: true}, Whole: true}}}
+	c, _ := New(WithProvider(p), WithUsage(mem))
+	_, _ = c.Stream(context.Background(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+	rows := mem.Records()
+	if len(rows) != 1 || slices.ContainsFunc(rows[0].Usage.Anomalies, func(a llm.Anomaly) bool { return a.Code == llm.AnomalyOutputUnknown }) {
+		t.Fatalf("rows = %+v: an answer that ran to its end was marked short", rows)
+	}
+}

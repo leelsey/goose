@@ -332,6 +332,10 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 		actx, acancel, primed := untilPrimed(ctx, pend.due)
 		var s *llm.Stream
 		var serr error
+		// whole says an answer a backend that does not stream handed back
+		// beside a failure ran to its end, which the stream made of it,
+		// never read, cannot say.
+		whole := false
 		if p.Capabilities().Streaming {
 			s, serr = p.Stream(actx, a)
 		} else {
@@ -341,6 +345,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			if resp != nil {
 				answered(resp, pend, noted)
 				s = wirecore.Synthesise(resp, a.Renders)
+				whole = resp.Whole
 			}
 		}
 		if serr == nil && s != nil {
@@ -367,7 +372,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			case s != nil:
 				// Read the same way a row that succeeded is read: what a
 				// backend did not count is uncounted, not nothing.
-				rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), s.Whole())
+				rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), s.Whole() || whole)
 			case e.Sent:
 				rec.Usage = rec.Usage.Unmeasured()
 			}
