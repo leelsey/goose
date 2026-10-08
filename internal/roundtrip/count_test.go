@@ -216,6 +216,13 @@ func TestATokenCountIsNotFittedToAnAnswer(t *testing.T) {
 			t.Errorf("sent %s: the budget asked for is the one counted", *sent)
 		}
 	}
+	// A budget as large as a number goes is no ceiling goose supplied either.
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages/count_tokens", strings.NewReader(
+		`{"model":"claude-x","thinking":{"type":"enabled","budget_tokens":9223372036854775807},"messages":[{"role":"user","content":"hi"}]}`)))
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); strings.Contains(d, llm.CapCeilingSupplied) {
+		t.Errorf("diagnostics %q: the ceiling went round past the largest number", d)
+	}
 }
 
 // A backend that can count some requests and not this one, as Claude reached

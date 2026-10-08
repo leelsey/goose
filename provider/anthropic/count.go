@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/llm"
@@ -31,7 +32,10 @@ func (p *Provider) CountTokens(ctx context.Context, a *llm.Attempt) (int, error)
 	// the count is then sent without.
 	ceiling := defaultMaxTokens
 	if th := a.Request.Thinking; th != nil && th.Budget >= ceiling {
-		ceiling = th.Budget + 1
+		ceiling = th.Budget
+		if ceiling < math.MaxInt {
+			ceiling++
+		}
 	}
 	a.Request.MaxOutputTokens = &ceiling
 	body, _, err := p.buildRequest(a, false)
