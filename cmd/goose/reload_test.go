@@ -201,6 +201,13 @@ url = "`+slow.URL+`"
 // A stop that arrives while the tool servers are still connecting ends the
 // start, rather than killing goose with whatever had connected still running.
 func TestAStopWhileStartingEndsTheStart(t *testing.T) {
+	for _, mode := range [][]string{nil, {"mcp"}} {
+		stopWhileStarting(t, mode)
+	}
+}
+
+func stopWhileStarting(t *testing.T, mode []string) {
+	t.Helper()
 	needsSignal(t)
 	reached, gone := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -234,7 +241,7 @@ timeout = "60s"
 	defer out.Close()
 	defer errf.Close()
 	done := make(chan error, 1)
-	go func() { done <- run([]string{"-c", path}, out, errf) }()
+	go func() { done <- run(append(mode, "-c", path), out, errf) }()
 	<-reached
 	raiseTerm(t)
 	select {

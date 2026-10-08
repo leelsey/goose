@@ -153,11 +153,13 @@ func run(args []string, stdout, stderr *os.File) error {
 	// killing the process with their children still running.
 	hup := make(chan os.Signal, 1)
 	ctx, stop := context.Background(), func() {}
+	if !f.check {
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
 	if !f.stdio && !f.check {
 		signal.Notify(hup, syscall.SIGHUP)
 		defer signal.Stop(hup)
-		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-		defer stop()
 	}
 	gen, err := assemble(ctx, cfg, f, logger, sinks, metrics)
 	if err != nil {
