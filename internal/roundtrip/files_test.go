@@ -627,3 +627,28 @@ func TestAnImageGeminiCannotReadGoesToALinkThatCan(t *testing.T) {
 		t.Fatalf("status = %d, gemini sent %q, claude sent %s: the image went where it is refused", rec.Code, *gsent, *csent)
 	}
 }
+
+// A Gemini client's tools go to Gemini as it wrote them, a search beside its
+// functions and a function's JSON Schema with it; anywhere else what has no
+// place is named, and so is a call narrowed to a few of the functions.
+func TestAGeminiClientsToolsTravelOrAreNamed(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],` +
+		`"tools":[{"googleSearch":{}},{"functionDeclarations":[{"name":"f","parametersJsonSchema":{"type":"object","properties":{"a":{"type":"string"}}}},{"name":"g"}]}],` +
+		`"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":["f","g"]}}}`
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"googleSearch"`) || !strings.Contains(*sent, `"properties":{"a"`) {
+		t.Fatalf("status = %d, sent %s: the tools did not go as they were written", rec.Code, *sent)
+	}
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("diagnostics %q: the functions the call was narrowed to went without a word", d)
+	}
+	cup, csent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
+	rec = proxyTo(t, cp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body)
+	if d := rec.Header().Get(httpx.DiagnosticsHeader); rec.Code != http.StatusOK || strings.Contains(*csent, "googleSearch") ||
+		!strings.Contains(*csent, `"properties":{"a"`) || !strings.Contains(d, llm.DropExtraField) {
+		t.Fatalf("status = %d, diagnostics %q, sent %s", rec.Code, d, *csent)
+	}
+}

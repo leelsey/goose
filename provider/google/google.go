@@ -355,7 +355,18 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 			}
 			decls = append(decls, decl)
 		}
-		body["tools"] = []map[string]any{{"functionDeclarations": decls}}
+		entries := []any{map[string]any{"functionDeclarations": decls}}
+		// A tool of another kind a Gemini client wrote, carried as written,
+		// goes beside the functions.
+		if carried, ok := body["tools"].(json.RawMessage); ok {
+			var more []json.RawMessage
+			if json.Unmarshal(carried, &more) == nil {
+				for _, m := range more {
+					entries = append(entries, m)
+				}
+			}
+		}
+		body["tools"] = entries
 		if llm.StrictTools(tools) {
 			diags = append(diags, llm.ToolStrictness(p.ID()))
 		}

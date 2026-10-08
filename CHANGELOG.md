@@ -51,6 +51,13 @@ were left alone.
   field whose place goose knows is now read under either name, and what a
   client wrote inside its own values, a call's arguments or a schema's
   property names, keeps the names it was given.
+- A Gemini client's tool of another kind than its functions, such as Google's
+  search, was dropped without a word even on the way to Gemini, a function
+  whose schema was written as JSON Schema went with none, and a call narrowed
+  to a few of the functions was sent free to call any. Such a tool now goes
+  to Gemini beside the functions and is named elsewhere, the schema travels
+  as the function's, and the narrowing, which a call can say only of one
+  function, is named.
 - A field a backend wrote beside a chunk that goose does not model was named
   only where it came before the answer was handed over: on a later chunk of an
   OpenAI, Gemini or Ollama stream it reached neither the diagnostics nor the

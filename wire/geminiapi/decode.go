@@ -197,15 +197,45 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 				Name        string          `json:"name"`
 				Description string          `json:"description"`
 				Parameters  json.RawMessage `json:"parameters"`
+				// A schema written as JSON Schema rather than Gemini's own
+				// is the same schema for any backend.
+				ParametersJSONSchema json.RawMessage `json:"parametersJsonSchema"`
 			} `json:"functionDeclarations"`
 		}
 		if err := json.Unmarshal(raw, &tools); err != nil {
 			return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "tools: %v", err)
 		}
-		for _, t := range tools {
+		var entries []map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &entries)
+		var carried []json.RawMessage
+		for i, t := range tools {
 			for _, fd := range t.FunctionDeclarations {
-				req.Tools = append(req.Tools, llm.Tool{Name: fd.Name, Description: fd.Description, Schema: fd.Parameters})
+				schema := fd.Parameters
+				if len(schema) == 0 || string(schema) == "null" {
+					schema = fd.ParametersJSONSchema
+				}
+				req.Tools = append(req.Tools, llm.Tool{Name: fd.Name, Description: fd.Description, Schema: schema})
 			}
+			// A tool of another kind, such as Google's search, travels as
+			// written to a Gemini backend and is named anywhere else. Empty,
+			// as a search asking nothing more is, it is still a tool.
+			if i < len(entries) {
+				rest := map[string]json.RawMessage{}
+				for k, v := range entries[i] {
+					if !strings.EqualFold(k, "functionDeclarations") {
+						rest[k] = v
+					}
+				}
+				if len(rest) > 0 {
+					carried = append(carried, mustJSON(rest))
+				}
+			}
+		}
+		if len(carried) > 0 {
+			if req.Extra == nil {
+				req.Extra, req.ExtraFrom = map[string]json.RawMessage{}, Name
+			}
+			req.Extra["tools"] = mustJSON(carried)
 		}
 	}
 
@@ -227,8 +257,15 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			req.ToolChoice = &llm.ToolChoice{Mode: llm.ToolNone}
 		case "ANY":
 			ch := &llm.ToolChoice{Mode: llm.ToolRequired}
-			if n := cfg.FunctionCallingConfig.AllowedFunctionNames; len(n) == 1 {
+			switch n := cfg.FunctionCallingConfig.AllowedFunctionNames; {
+			case len(n) == 1:
 				ch.Mode, ch.Name = llm.ToolSpecific, n[0]
+			case len(n) > 1:
+				diags = append(diags, llm.Diagnostic{
+					Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+					Severity: llm.SeverityLoss, Format: Name, Field: "toolConfig.functionCallingConfig.allowedFunctionNames",
+					Detail: "a call can be asked of one named function or of any, so the few it was narrowed to did not travel",
+				})
 			}
 			req.ToolChoice = ch
 		}
