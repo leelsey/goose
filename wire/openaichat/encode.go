@@ -449,7 +449,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	if err := finish(); err != nil {
 		return diags, err
 	}
-	diags = append(diags, s.Diagnostics()...)
+	diags = diags.Add(s.Diagnostics()...)
 	return diags, streamErr
 }
 

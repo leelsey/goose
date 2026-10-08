@@ -83,7 +83,7 @@ func TestWhatAStreamsPartsLoseIsHeldOnlySoFar(t *testing.T) {
 			&llm.Text{Text: "a", Signature: "s", Signer: llm.FamilyGoogle},
 			&llm.Raw{Vendor: "v", Type: fmt.Sprintf("x%d", i), JSON: []byte(`{}`)},
 			&llm.Text{Text: "b", Signature: "t", Signer: llm.FamilyGoogle},
-		}})
+		}, Diagnostics: llm.Diagnostics{{Code: llm.DropExtraField, Class: llm.ClassCapability, Severity: llm.SeverityInfo, Field: fmt.Sprintf("y%d", i)}}})
 	}
 	frames = append(frames, &llm.Frame{Stop: llm.StopEnd})
 	for _, c := range []wire.Codec{

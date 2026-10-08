@@ -156,7 +156,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	if err := st.send("message_stop", map[string]any{"type": "message_stop"}); err != nil {
 		return st.diags, err
 	}
-	st.diags = append(st.diags, s.Diagnostics()...)
+	st.diags = st.diags.Add(s.Diagnostics()...)
 	return st.diags, streamErr
 }
 

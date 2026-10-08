@@ -180,7 +180,7 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 		})
 	}
 	st.event("response."+state, map[string]any{"response": st.render(snap)})
-	st.diags = append(st.diags, s.Diagnostics()...)
+	st.diags = st.diags.Add(s.Diagnostics()...)
 	return st.diags, streamErr
 }
 

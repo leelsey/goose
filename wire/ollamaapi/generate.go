@@ -398,7 +398,7 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 	if err := send(final, nil); err != nil {
 		return diags, err
 	}
-	diags = append(diags, s.Diagnostics()...)
+	diags = diags.Add(s.Diagnostics()...)
 	return diags, streamErr
 }
 
