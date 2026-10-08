@@ -386,6 +386,15 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 				Severity: llm.SeverityInfo, Format: Name, Field: "fileData",
 				Detail: "a file Google holds is a name only Google resolves, so it is carried verbatim",
 			})
+		case p.FileData != nil && strings.TrimSpace(p.FileData.MimeType) == "":
+			// A file named only by its address, as a video Gemini watches on
+			// YouTube is, is of a kind only Gemini can tell.
+			out = append(out, &llm.Raw{Vendor: Name, Type: "fileData", JSON: item})
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
+				Severity: llm.SeverityInfo, Format: Name, Field: "fileData",
+				Detail: "a file that names no type is of a kind only Gemini can tell, so it is carried verbatim",
+			})
 		case p.FileData != nil:
 			if media(p.FileData.MimeType, nil) {
 				out = append(out, &llm.Image{MIME: p.FileData.MimeType, URL: p.FileData.FileURI, Signature: sig, Signer: signer})

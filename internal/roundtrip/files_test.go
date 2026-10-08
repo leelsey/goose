@@ -445,3 +445,21 @@ func TestAStreamedGeminiAnswerSaysWhatItLost(t *testing.T) {
 		t.Fatalf("status = %d: %s: a strict caller was handed what lost a field without a word", rec.Code, rec.Body)
 	}
 }
+
+// A file Gemini is given by address alone, as a video on YouTube is, is of a
+// kind only Gemini can tell: it goes to Gemini as it came, and is not handed
+// to another vendor as an image to fetch.
+func TestAFileNamingNoTypeGoesOnlyToGemini(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"fileData":{"fileUri":"https://www.youtube.com/watch?v=abc"}},{"text":"summarise"}]}]}`
+	up, sent := recorder(t, geminiAnswer)
+	gp, _ := google.New(google.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	if rec := proxyTo(t, gp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body); rec.Code != http.StatusOK ||
+		!strings.Contains(*sent, `"fileData":{"fileUri":"https://www.youtube.com/watch?v=abc"}`) {
+		t.Fatalf("status = %d, sent %s", rec.Code, *sent)
+	}
+	cup, csent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: cup.URL, APIKey: "k"})
+	if rec := proxyTo(t, cp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent", body); rec.Code != http.StatusOK || strings.Contains(*csent, "youtube") {
+		t.Fatalf("status = %d, sent %s: a page was handed over as an image to fetch", rec.Code, *csent)
+	}
+}
