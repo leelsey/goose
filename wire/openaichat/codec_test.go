@@ -511,3 +511,27 @@ func TestEverySignatureAStreamLosesIsCounted(t *testing.T) {
 		t.Fatalf("%d diagnostics counting %d: five signatures went", n, total)
 	}
 }
+
+// Texts written as one message keep one value of a field each wrote beside
+// it, and the values that did not travel are named.
+func TestFieldsTextsWroteDifferentlyAreNamedWhenWrittenAsOne(t *testing.T) {
+	texts := func(a, b string) []llm.Part {
+		return []llm.Part{
+			&llm.Text{Text: "Alpha", Extra: map[string]json.RawMessage{"seed": json.RawMessage(a)}, ExtraFrom: Name},
+			&llm.Text{Text: "Bravo", Extra: map[string]json.RawMessage{"seed": json.RawMessage(b)}, ExtraFrom: Name},
+		}
+	}
+	for _, c := range []struct {
+		a, b string
+		lost bool
+	}{{`"a"`, `"b"`, true}, {`"a"`, ` "a" `, false}} {
+		_, diags, err := New(Options{}).EncodeResponse(&llm.Response{Choices: []llm.Choice{{Message: llm.Message{Content: texts(c.a, c.b)}, Stop: llm.StopEnd}}}, wire.Options{})
+		if err != nil || hasCode(diags, llm.DropExtraField) != c.lost {
+			t.Fatalf("%s then %s: diagnostics = %v (%v)", c.a, c.b, diags.Codes(), err)
+		}
+		_, diags, err = streamOf(t, wire.Options{Stream: true}, &llm.Frame{Delta: texts(c.a, c.b)}, &llm.Frame{Stop: llm.StopEnd})
+		if err != nil || hasCode(diags, llm.DropExtraField) != c.lost {
+			t.Fatalf("streamed, %s then %s: diagnostics = %v (%v)", c.a, c.b, diags.Codes(), err)
+		}
+	}
+}

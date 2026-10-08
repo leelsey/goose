@@ -68,7 +68,9 @@ were left alone.
   `drop.extra_field` what it did not get, a chat client's replayed history
   among them, whose fields beside what goose reads no backend takes back, and
   a text sent where a backend takes its words alone, as the Responses API's
-  instructions and a tool's output are. A
+  instructions and a tool's output are. Texts written as one, as a streamed
+  message's parts are, keep one value of a field each wrote beside it, and
+  the values that did not travel are named. A
   streamed Anthropic delta of a kind goose does not read is named
   `drop.unknown_block` rather than dropped without a word. A text
   folded from an agent CLI's stream kept its Gemini signature on no part of

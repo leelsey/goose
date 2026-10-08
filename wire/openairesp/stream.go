@@ -341,7 +341,12 @@ func (s *streamer) writePart(p llm.Part) {
 				if !s.charge(len(raw)) {
 					break
 				}
-				s.textExtra = wirecore.GatherExtra(s.textExtra, map[string]json.RawMessage{k: raw})
+				var lost []string
+				if s.textExtra, lost = wirecore.GatherExtra(s.textExtra, map[string]json.RawMessage{k: raw}); len(lost) > 0 {
+					d := wirecore.Replaced(lost, llm.StageEncode)
+					d.Format = Name
+					s.diags = s.diags.Add(d)
+				}
 			}
 		}
 	case *llm.Refusal:

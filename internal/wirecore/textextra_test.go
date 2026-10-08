@@ -5,16 +5,20 @@ package wirecore
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
 
 func TestGatheredListsGrowAndOtherFieldsAreReplaced(t *testing.T) {
 	delta := map[string]json.RawMessage{"annotations": json.RawMessage(` [ {"a":2} ] `), "id": json.RawMessage(`"b"`)}
-	into := GatherExtra(nil, map[string]json.RawMessage{"annotations": json.RawMessage(`[{"a":1}]`), "id": json.RawMessage(`"a"`)})
-	into = GatherExtra(into, delta)
-	into = GatherExtra(into, map[string]json.RawMessage{"annotations": json.RawMessage(`[]`)})
-	into = GatherExtra(into, map[string]json.RawMessage{"annotations": json.RawMessage(`[{"a":3}]`)})
+	into, _ := GatherExtra(nil, map[string]json.RawMessage{"annotations": json.RawMessage(`[{"a":1}]`), "id": json.RawMessage(`"a"`)})
+	into, replaced := GatherExtra(into, delta)
+	if !slices.Equal(replaced, []string{"id"}) {
+		t.Fatalf("replaced = %q: the id's first value went without a word", replaced)
+	}
+	into, _ = GatherExtra(into, map[string]json.RawMessage{"annotations": json.RawMessage(`[]`)})
+	into, _ = GatherExtra(into, map[string]json.RawMessage{"annotations": json.RawMessage(`[{"a":3}]`)})
 	var got []map[string]int
 	if err := json.Unmarshal(into["annotations"], &got); err != nil || len(got) != 3 || got[2]["a"] != 3 || string(into["id"]) != `"b"` {
 		t.Fatalf("gathered = %s, %s (%v)", into["annotations"], into["id"], err)
@@ -22,7 +26,11 @@ func TestGatheredListsGrowAndOtherFieldsAreReplaced(t *testing.T) {
 	if string(delta["annotations"]) != ` [ {"a":2} ] ` {
 		t.Fatalf("delta = %s: what was added was changed", delta["annotations"])
 	}
-	empty := GatherExtra(GatherExtra(nil, map[string]json.RawMessage{"l": json.RawMessage(`[]`)}), map[string]json.RawMessage{"l": json.RawMessage(`[1]`)})
+	if _, replaced := GatherExtra(into, map[string]json.RawMessage{"id": json.RawMessage(` "b" `)}); len(replaced) > 0 {
+		t.Fatalf("replaced = %q: a value restated as it was was said to be lost", replaced)
+	}
+	once, _ := GatherExtra(nil, map[string]json.RawMessage{"l": json.RawMessage(`[]`)})
+	empty, _ := GatherExtra(once, map[string]json.RawMessage{"l": json.RawMessage(`[1]`)})
 	if string(empty["l"]) != `[1]` {
 		t.Fatalf("gathered = %s", empty["l"])
 	}
@@ -35,7 +43,7 @@ func TestAListGrownAnItemAtATimeCostsWhatItsItemsDo(t *testing.T) {
 	start := time.Now()
 	var into map[string]json.RawMessage
 	for range 50000 {
-		into = GatherExtra(into, item)
+		into, _ = GatherExtra(into, item)
 	}
 	if took := time.Since(start); took > 2*time.Second {
 		t.Fatalf("took %v: each item read the list again", took)

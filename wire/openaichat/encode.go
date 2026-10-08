@@ -217,7 +217,10 @@ func (c *Codec) message(m llm.Message, resp *llm.Response) (*outMessage, llm.Dia
 		case *llm.Text:
 			text += v.Text
 			if v.ExtraFrom == Name && len(v.Extra) > 0 {
-				out.Extra = wirecore.GatherExtra(out.Extra, v.Extra)
+				var lost []string
+				if out.Extra, lost = wirecore.GatherExtra(out.Extra, v.Extra); len(lost) > 0 {
+					diags = diags.Add(replaced(lost))
+				}
 			}
 		case *llm.Refusal:
 			r := v.Text
@@ -499,7 +502,10 @@ func (c *Codec) delta(parts []llm.Part, calls callOrder, choice int) (*outMessag
 			text += v.Text
 			any = true
 			if v.ExtraFrom == Name && len(v.Extra) > 0 {
-				out.Extra = wirecore.GatherExtra(out.Extra, v.Extra)
+				var lost []string
+				if out.Extra, lost = wirecore.GatherExtra(out.Extra, v.Extra); len(lost) > 0 {
+					diags = diags.Add(replaced(lost))
+				}
 			}
 		case *llm.Refusal:
 			r := v.Text
@@ -584,6 +590,14 @@ func drop(code, detail string) llm.Diagnostic {
 		Code: code, Class: llm.ClassContent, Stage: llm.StageEncode,
 		Severity: llm.SeverityLoss, Format: Name, Detail: detail,
 	}
+}
+
+// replaced names the fields of texts written as one message whose values
+// only the last of them kept.
+func replaced(fields []string) llm.Diagnostic {
+	d := wirecore.Replaced(fields, llm.StageEncode)
+	d.Format = Name
+	return d
 }
 
 func jsonHeader(session string) http.Header {

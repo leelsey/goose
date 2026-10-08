@@ -42,10 +42,12 @@ func ExtraLost(parts []llm.Part, wire string) (llm.Diagnostic, bool) {
 
 // GatherExtra adds a delta's fields to what came before: a list grows by the
 // list the delta carries, and anything else is replaced by its newer value.
-// A list grows in place, without either side being read again, so one that
-// grows a delta at a time costs what the deltas do: into is an accumulator
-// whose values only GatherExtra put there, and add is left as it was.
-func GatherExtra(into, add map[string]json.RawMessage) map[string]json.RawMessage {
+// A field whose value that replaced with a different one is named in replaced,
+// since what it held is gone. A list grows in place, without either side being
+// read again, so one that grows a delta at a time costs what the deltas do:
+// into is an accumulator whose values only GatherExtra put there, and add is
+// left as it was.
+func GatherExtra(into, add map[string]json.RawMessage) (gathered map[string]json.RawMessage, replaced []string) {
 	if into == nil {
 		into = make(map[string]json.RawMessage, len(add))
 	}
@@ -55,10 +57,35 @@ func GatherExtra(into, add map[string]json.RawMessage) map[string]json.RawMessag
 				into[k] = joined
 				continue
 			}
+			if !sameJSON(prior, raw) {
+				replaced = append(replaced, k)
+			}
 		}
 		into[k] = append(json.RawMessage(nil), raw...)
 	}
-	return into
+	return into, replaced
+}
+
+// Replaced names the fields GatherExtra replaced: texts written as one keep
+// one value of a field each wrote beside it.
+func Replaced(fields []string, stage llm.Stage) llm.Diagnostic {
+	named := make(map[string]json.RawMessage, len(fields))
+	for _, f := range fields {
+		named[f] = nil
+	}
+	return llm.Diagnostic{
+		Code: llm.DropExtraField, Class: llm.ClassContent, Stage: stage,
+		Severity: llm.SeverityLoss, Field: llm.ExtraFields(named),
+		Detail: "texts written as one keep one value of a field each wrote beside it, so the others did not travel",
+	}
+}
+
+func sameJSON(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	var ca, cb bytes.Buffer
+	return json.Compact(&ca, a) == nil && json.Compact(&cb, b) == nil && bytes.Equal(ca.Bytes(), cb.Bytes())
 }
 
 // joinLists appends the items of one JSON list to another. prior is one

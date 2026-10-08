@@ -338,6 +338,38 @@ func TestAnnotationsOfALaterStreamedMessageAreNamed(t *testing.T) {
 	}
 }
 
+// One message's parts are streamed as one text, which keeps one value of a
+// field each part wrote beside it; the values that did not travel are named.
+func TestFieldsPartsOfAStreamedMessageWroteDifferentlyAreNamed(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		lost bool
+	}{{`"a"`, `"b"`, true}, {`"a"`, `"a"`, false}} {
+		backend, emit := sseBackend(t, "text/event-stream")
+		emit([]string{
+			"event: response.created\ndata: " + `{"type":"response.created","response":{"id":"resp_1","model":"m","status":"in_progress"}}` + "\n\n",
+			"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":0,"delta":"Alpha"}` + "\n\n",
+			"event: response.output_text.delta\ndata: " + `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"content_index":1,"delta":"Bravo"}` + "\n\n",
+			"event: response.output_item.done\ndata: " + `{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[` +
+				`{"type":"output_text","text":"Alpha","seed":` + c.a + `},{"type":"output_text","text":"Bravo","seed":` + c.b + `}]}}` + "\n\n",
+			"event: response.completed\ndata: " + `{"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n",
+		})
+		p, _ := openai.New(openai.Options{ID: "up", BaseURL: backend.URL, APIKey: "k", Dialect: openai.OpenAIDialect()})
+		gc, _ := goose.New(goose.WithProvider(p))
+		s, err := gc.Stream(t.Context(), &llm.Request{Model: "m", Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}},
+			goose.WithFormat(openairesp.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range s.Frames() {
+		}
+		_ = s.Close()
+		if named := s.Diagnostics().Has(llm.DropExtraField); named != c.lost {
+			t.Fatalf("%s then %s: diagnostics = %+v", c.a, c.b, s.Diagnostics())
+		}
+	}
+}
+
 // An item between two messages ends the first on the Responses wire, so the
 // second's annotations point at its own text and nothing is lost; text that is
 // streamed after other text in one run is what misplaces them.

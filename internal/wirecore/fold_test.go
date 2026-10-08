@@ -6,6 +6,7 @@ package wirecore
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -481,5 +482,23 @@ func TestATextKeepsWhatItCarriesWhenFolded(t *testing.T) {
 	}
 	if second.Text != "Next." || second.Signature != "sig-2" || second.Extra != nil {
 		t.Fatalf("second = %+v", second)
+	}
+}
+
+// Deltas folded into one text keep one value of a field each wrote beside it,
+// and the values that did not travel are named.
+func TestFieldsDeltasWroteDifferentlyAreNamedWhenFolded(t *testing.T) {
+	delta := func(text, seed string) *llm.Frame {
+		return &llm.Frame{Delta: []llm.Part{&llm.Text{Text: text, Extra: map[string]json.RawMessage{"seed": json.RawMessage(seed)}, ExtraFrom: "v"}}}
+	}
+	for _, c := range []struct {
+		a, b string
+		lost bool
+	}{{`"a"`, `"b"`, true}, {`"a"`, `"a"`, false}} {
+		r := fold(t, delta("Alpha", c.a), delta("Bravo", c.b), &llm.Frame{Stop: llm.StopEnd})
+		named := slices.ContainsFunc(r.Diagnostics, func(d llm.Diagnostic) bool { return d.Code == llm.DropExtraField && d.Field == "seed" })
+		if named != c.lost {
+			t.Fatalf("%s then %s: diagnostics = %+v", c.a, c.b, r.Diagnostics)
+		}
 	}
 }

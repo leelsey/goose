@@ -292,3 +292,24 @@ func TestFieldsBesideAStreamedTextGatherAndAreCharged(t *testing.T) {
 		t.Fatalf("diagnostics = %v: fields past the budget were held without being charged", diags.Codes())
 	}
 }
+
+// Texts written as one part keep one value of a field each wrote beside it,
+// and the values that did not travel are named.
+func TestFieldsStreamedTextsWroteDifferentlyAreNamed(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		lost bool
+	}{{`"a"`, `"b"`, true}, {`"a"`, `"a"`, false}} {
+		s := llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, []*llm.Frame{
+			{Delta: []llm.Part{&llm.Text{Text: "Alpha", Extra: map[string]json.RawMessage{"seed": json.RawMessage(c.a)}, ExtraFrom: Name}}},
+			{Delta: []llm.Part{&llm.Text{Text: "Bravo", Extra: map[string]json.RawMessage{"seed": json.RawMessage(c.b)}, ExtraFrom: Name}}},
+			{Stop: llm.StopEnd},
+		})
+		_ = s.Prime()
+		var w wire.BufferWriter
+		diags, err := New(Options{}).EncodeStream(context.Background(), s, wire.Options{}, &w)
+		if err != nil || diags.Has(llm.DropExtraField) != c.lost {
+			t.Fatalf("%s then %s: diagnostics = %v (%v)", c.a, c.b, diags.Codes(), err)
+		}
+	}
+}

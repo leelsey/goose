@@ -6,6 +6,8 @@ package wirecore
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/leelsey/goose/llm"
@@ -30,6 +32,9 @@ type Folder struct {
 	// given carried.
 	own   llm.Diagnostics
 	extra map[string]json.RawMessage
+	// replaced are the fields beside a text whose value a later delta's
+	// replaced, named once the answer is read.
+	replaced map[string]json.RawMessage
 }
 
 type FoldOptions struct {
@@ -383,6 +388,11 @@ func (f *Folder) Response(meta llm.StreamMeta, usage llm.Usage) *llm.Response {
 			Detail: "stream delivered no content and no finish reason",
 		})
 	}
+	if len(f.replaced) > 0 {
+		d := Replaced(slices.Collect(maps.Keys(f.replaced)), llm.StageResponse)
+		d.Provider = meta.Provider
+		f.note(d)
+	}
 	sort.Ints(f.order)
 	for _, i := range f.order {
 		c := f.choices[i]
@@ -461,7 +471,14 @@ func (f *Folder) mergeText(c *choice, v *llm.Text) {
 	}
 	if len(v.Extra) > 0 {
 		last.ExtraFrom = v.ExtraFrom
-		last.Extra = GatherExtra(last.Extra, v.Extra)
+		var lost []string
+		last.Extra, lost = GatherExtra(last.Extra, v.Extra)
+		for _, k := range lost {
+			if f.replaced == nil {
+				f.replaced = map[string]json.RawMessage{}
+			}
+			f.replaced[k] = nil
+		}
 	}
 }
 

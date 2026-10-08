@@ -650,6 +650,7 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	// Built a part at a time, since an item may close with a great many.
 	var texts, refusals strings.Builder
 	var extra map[string]json.RawMessage
+	var replaced []string
 	// An annotation points into its own part's text. Streamed, that text is
 	// written after whatever the run already holds, so an annotation on a
 	// part that does not begin the run points at the wrong words.
@@ -664,7 +665,9 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 			}
 			texts.WriteString(c.Text)
 			if len(c.extra) > 0 {
-				extra = wirecore.GatherExtra(extra, c.extra)
+				var lost []string
+				extra, lost = wirecore.GatherExtra(extra, c.extra)
+				replaced = append(replaced, lost...)
 			}
 		case "refusal":
 			refusals.WriteString(c.Refusal)
@@ -695,11 +698,16 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 	}
 	f := &llm.Frame{Delta: parts}
 	if misplaced {
-		f.Diagnostics = llm.Diagnostics{{
+		f.Diagnostics = append(f.Diagnostics, llm.Diagnostic{
 			Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageResponse,
 			Severity: llm.SeverityLoss, Provider: r.provider, Field: "annotations",
 			Detail: "an annotation points into its own part's text, and streamed after other text in the same run it is read against both",
-		}}
+		})
+	}
+	if len(replaced) > 0 {
+		d := wirecore.Replaced(replaced, llm.StageResponse)
+		d.Provider = r.provider
+		f.Diagnostics = append(f.Diagnostics, d)
 	}
 	return f
 }
