@@ -11,7 +11,8 @@ import (
 // Price is what a model costs per million tokens of each kind. A cache price
 // left at zero is guessed high rather than low, since a price that guesses low
 // is a bill that comes in higher than it said: a read at the input price, a
-// write at twice it, and a one-hour write at the dearer of the two.
+// write at twice it, and a one-hour write at the dearer of the five-minute
+// write and twice the input price.
 type Price struct {
 	Input        float64
 	Output       float64
