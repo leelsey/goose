@@ -39,9 +39,9 @@ func (p *Provider) chatBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostic
 	body := map[string]any{"model": model}
 
 	sentParallel := false
-	// OpenAI's own endpoint refuses a result whose call it is not sent; a
-	// server merely speaking its wire may well take one.
-	if official(p.opts.BaseURL) {
+	// OpenAI's own endpoint and Azure's refuse a result whose call they are
+	// not sent; a server merely speaking their wire may well take one.
+	if pairsResults(p.opts.BaseURL) {
 		if err := wirecore.Unanswered(req.Messages, p.ID()); err != nil {
 			return nil, diags, err
 		}

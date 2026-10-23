@@ -9,8 +9,8 @@ import (
 	"github.com/leelsey/goose/llm"
 )
 
-// A result is refused only where it names a call the conversation does not
-// hold; one naming none is left to the backend to judge.
+// A result is refused where it names a call the conversation does not hold,
+// or names none, which a backend that pairs them refuses too.
 func TestAResultIsUnansweredOnlyWhereItsCallIsMissing(t *testing.T) {
 	call := llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "c1", Name: "f"}}}
 	result := func(id string) llm.Message {
@@ -22,7 +22,7 @@ func TestAResultIsUnansweredOnlyWhereItsCallIsMissing(t *testing.T) {
 	}{
 		{[]llm.Message{call, result("c1")}, false},
 		{[]llm.Message{result("c1")}, true},
-		{[]llm.Message{call, result("")}, false},
+		{[]llm.Message{call, result("")}, true},
 	} {
 		if err := Unanswered(c.msgs, "p"); (err != nil) != c.refused {
 			t.Fatalf("%+v: refused = %v", c.msgs, err)

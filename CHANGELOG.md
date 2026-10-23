@@ -117,9 +117,10 @@ were left alone.
   prompt alone where every turn was dropped, as a Responses link was the
   instructions alone. Such a turn is now dropped and named, that link passed
   over, and the request refused as unsupported only where no link can carry
-  it. So is a Gemini, Claude, Bedrock or OpenAI chat completions link sent a
-  tool's result whose call it is not sent, as a client continuing a stored
-  response sends, which only the backend holding that response can take.
+  it. So is a Gemini, Claude, Bedrock, OpenAI or Azure chat completions link
+  sent a tool's result whose call it is not sent, or that names none, as a
+  client continuing a stored response sends, which only the backend holding
+  that response can take.
 - A Gemini client's result that names no call, as its SDK writes one, was given
   an id of its own beside a call that had one, so a backend that pairs them
   refused the pair. It now answers the call of its name it follows.

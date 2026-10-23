@@ -461,6 +461,10 @@ func TestAResultWithNoCallIsRefusedOnlyWhereItWouldBe(t *testing.T) {
 	if _, _, err := own.chatBody(&llm.Attempt{Request: req}, false); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindUnsupported {
 		t.Fatalf("err = %v: OpenAI was to be sent a result it refuses", err)
 	}
+	azure, _ := New(Options{ID: "azure", BaseURL: "https://res.openai.azure.com/openai/v1", APIKey: "k"})
+	if _, _, err := azure.chatBody(&llm.Attempt{Request: req}, false); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindUnsupported {
+		t.Fatalf("err = %v: Azure was to be sent a result it refuses", err)
+	}
 	lenient, _ := New(Options{ID: "local", BaseURL: "http://localhost:8080/v1", APIKey: "k"})
 	if _, _, err := lenient.chatBody(&llm.Attempt{Request: req}, false); err != nil {
 		t.Fatalf("err = %v: a server that may take the result was not sent it", err)

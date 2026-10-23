@@ -103,6 +103,28 @@ func refine(e *llm.Error) {
 
 // official says whether a base is OpenAI's own endpoint, a regional one
 // included, which speaks the OpenAI dialect however it came to be named.
+// pairsResults says a base is OpenAI's own or Azure's, which take a tool's
+// result only beside the call it answers.
+func pairsResults(base string) bool {
+	if official(base) {
+		return true
+	}
+	u, err := neturl.Parse(base)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, suffix := range []string{
+		".openai.azure.com", ".cognitiveservices.azure.com", ".services.ai.azure.com",
+		".openai.azure.us", ".cognitiveservices.azure.us", ".openai.azure.cn", ".cognitiveservices.azure.cn",
+	} {
+		if strings.HasSuffix(host, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 func official(base string) bool {
 	u, err := neturl.Parse(base)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") {
