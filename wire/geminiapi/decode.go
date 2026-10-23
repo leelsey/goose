@@ -103,6 +103,7 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 	}
 	mint := newIDMinters()
 	for _, ct := range contents {
+		mint.turn++
 		role := llm.RoleUser
 		switch ct.Role {
 		case "model":

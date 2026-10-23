@@ -244,3 +244,18 @@ func TestAResultPastEveryCallOfItsNameAnswersNone(t *testing.T) {
 		t.Fatalf("call %q, results %q and %q: a result past every call answered one already answered", call.ID, first.ID, second.ID)
 	}
 }
+
+// A result naming no call answers the call of its name in the turn it
+// follows, not one an earlier turn left unanswered.
+func TestAResultNamingNoCallAnswersTheTurnItFollows(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"functionCall":{"id":"abc","name":"f"}}]},` +
+		`{"role":"user","parts":[{"text":"never mind"}]},{"role":"model","parts":[{"functionCall":{"id":"def","name":"f"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"f"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := req.Messages[4].Content[0].(*llm.ToolResult).ID; id != "def" {
+		t.Fatalf("answered %q, not the call it follows", id)
+	}
+}

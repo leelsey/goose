@@ -116,17 +116,25 @@ type idMinters struct {
 	open     map[string][]string
 	next     map[string]int
 	answered map[string]bool
+	// turn counts the turns read, and madeIn is the turn the open calls of
+	// each name were made in: a result answers the latest turn's calls, not
+	// one an earlier turn left unanswered.
+	turn   int
+	madeIn map[string]int
 }
 
 func newIDMinters() *idMinters {
 	return &idMinters{
 		calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(),
-		open: map[string][]string{}, next: map[string]int{}, answered: map[string]bool{},
+		open: map[string][]string{}, next: map[string]int{}, answered: map[string]bool{}, madeIn: map[string]int{},
 	}
 }
 
 // called notes a call made, for a result that names no call to answer.
 func (m *idMinters) called(name, id string) {
+	if m.madeIn[name] != m.turn {
+		m.open[name], m.next[name], m.madeIn[name] = nil, 0, m.turn
+	}
 	m.open[name] = append(m.open[name], id)
 }
 
