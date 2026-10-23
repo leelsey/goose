@@ -101,11 +101,10 @@ func refine(e *llm.Error) {
 	}
 }
 
-// official says whether a base is OpenAI's own endpoint, a regional one
-// included, which speaks the OpenAI dialect however it came to be named.
-// pairsResults says a base is OpenAI's own or Azure's, which take a tool's
-// result only beside the call it answers.
-func pairsResults(base string) bool {
+// strictChat says a base is OpenAI's own or Azure's, which hold a chat request
+// to their schema: a tool's result only beside the call it answers, and an
+// assistant turn of text alone.
+func strictChat(base string) bool {
 	if official(base) {
 		return true
 	}
@@ -125,6 +124,8 @@ func pairsResults(base string) bool {
 	return false
 }
 
+// official says whether a base is OpenAI's own endpoint, a regional one
+// included, which speaks the OpenAI dialect however it came to be named.
 func official(base string) bool {
 	u, err := neturl.Parse(base)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") {
@@ -498,6 +499,19 @@ func fileName(v *llm.File) string {
 
 // fileUnsent says why a file went no further: it came as an address, which
 // chat completions have no field for, or as nothing at all.
+// assistantMedia is an image or file in an assistant turn, which this backend
+// takes text alone in.
+func assistantMedia(provider string, part llm.Part) llm.Diagnostic {
+	code := llm.DropImage
+	if _, ok := part.(*llm.File); ok {
+		code = llm.DropFile
+	}
+	return llm.Diagnostic{
+		Code: code, Class: llm.ClassContent, Stage: llm.StageRequest, Severity: llm.SeverityLoss,
+		Provider: provider, Detail: "this backend takes an assistant turn as text, so the media in it was not sent",
+	}
+}
+
 func fileUnsent(provider string, v *llm.File) llm.Diagnostic {
 	detail := "the file carried neither bytes nor an address, so there was nothing to send"
 	if v.URL != "" {

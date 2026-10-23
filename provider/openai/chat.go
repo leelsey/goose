@@ -41,12 +41,13 @@ func (p *Provider) chatBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostic
 	sentParallel := false
 	// OpenAI's own endpoint and Azure's refuse a result whose call they are
 	// not sent; a server merely speaking their wire may well take one.
-	if pairsResults(p.opts.BaseURL) {
+	strict := strictChat(p.opts.BaseURL)
+	if strict {
 		if err := wirecore.Unanswered(req.Messages, p.ID()); err != nil {
 			return nil, diags, err
 		}
 	}
-	msgs, d := chatMessages(req, p.ID(), p.Capabilities().Takes(openaichat.Name))
+	msgs, d := chatMessages(req, p.ID(), p.Capabilities().Takes(openaichat.Name), strict)
 	diags = append(diags, d...)
 	// A conversation of which only the system prompt survived is not one to
 	// send: the answer would be to the prompt alone.
@@ -241,7 +242,7 @@ func (p *Provider) extend(body map[string]any, req *llm.Request) llm.Diagnostics
 
 const toolResultText = "this endpoint takes a tool result as text, so what was not text did not travel"
 
-func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[string]any, llm.Diagnostics) {
+func chatMessages(req *llm.Request, provider string, verbatim, strict bool) ([]map[string]any, llm.Diagnostics) {
 	var diags llm.Diagnostics
 	var out []map[string]any
 	system, msgs := req.SystemAndMessages()
@@ -287,6 +288,10 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 			case *llm.Refusal:
 				msg["refusal"] = v.Text
 			case *llm.Image:
+				if strict && m.Role == llm.RoleAssistant {
+					diags = append(diags, assistantMedia(provider, v))
+					continue
+				}
 				url := v.URL
 				if len(v.Data) > 0 {
 					url = "data:" + nameOr(v.MediaType(), "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
@@ -298,6 +303,10 @@ func chatMessages(req *llm.Request, provider string, verbatim bool) ([]map[strin
 				content = append(content, map[string]any{"type": "image_url", "image_url": img})
 				listed = true
 			case *llm.File:
+				if strict && m.Role == llm.RoleAssistant {
+					diags = append(diags, assistantMedia(provider, v))
+					continue
+				}
 				if len(v.Data) == 0 {
 					diags = append(diags, fileUnsent(provider, v))
 					continue

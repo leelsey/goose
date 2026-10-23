@@ -388,7 +388,7 @@ func TestAJoinedTurnKeepsWhatEachSaid(t *testing.T) {
 		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Refusal{Text: "second"}, &llm.Text{Text: "b"}}},
 		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "c1", Content: []llm.Part{&llm.Text{Text: "sun"}}}}},
 	}}
-	out, _ := chatMessages(req, "p", false)
+	out, _ := chatMessages(req, "p", false, false)
 	if len(out) != 3 {
 		t.Fatalf("sent %d messages: %v", len(out), out)
 	}
@@ -423,7 +423,7 @@ func TestTurnsJoinedToOneCostWhatTheirWordsDo(t *testing.T) {
 			msgs = append(msgs, llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "words"}}})
 		}
 		start := time.Now()
-		_, _ = chatMessages(&llm.Request{Messages: msgs}, "p", false)
+		_, _ = chatMessages(&llm.Request{Messages: msgs}, "p", false, false)
 		return time.Since(start)
 	}
 	if apart, joined := send(false), send(true); joined > 3*apart+250*time.Millisecond {
@@ -468,5 +468,48 @@ func TestAResultWithNoCallIsRefusedOnlyWhereItWouldBe(t *testing.T) {
 	lenient, _ := New(Options{ID: "local", BaseURL: "http://localhost:8080/v1", APIKey: "k"})
 	if _, _, err := lenient.chatBody(&llm.Attempt{Request: req}, false); err != nil {
 		t.Fatalf("err = %v: a server that may take the result was not sent it", err)
+	}
+}
+
+// OpenAI's own endpoint and Azure's take an assistant turn as text alone, so
+// an image or file in one is named and not sent; a server merely speaking the
+// chat wire, which may take it, is still sent it.
+func TestAssistantMediaIsSentOnlyWhereItIsTaken(t *testing.T) {
+	req := &llm.Request{Model: "m", Messages: []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "draw"}}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{
+			&llm.Text{Text: "here"},
+			&llm.Image{Data: []byte("png"), MIME: "image/png"},
+			&llm.File{Data: []byte("%PDF"), MIME: "application/pdf"},
+		}},
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "thanks"}}},
+	}}
+	sent := func(body []byte) bool {
+		return strings.Contains(string(body), "image_url") || strings.Contains(string(body), "input_image") ||
+			strings.Contains(string(body), "file_data")
+	}
+	dropped := func(diags llm.Diagnostics) int {
+		n := 0
+		for _, d := range diags {
+			if d.Code == llm.DropImage || d.Code == llm.DropFile {
+				n++
+			}
+		}
+		return n
+	}
+	for _, base := range []string{"https://api.openai.com/v1", "https://res.openai.azure.com/openai/v1"} {
+		p, _ := New(Options{ID: "p", BaseURL: base, APIKey: "k"})
+		body, diags, err := p.chatBody(&llm.Attempt{Request: req}, false)
+		if err != nil || sent(body) || dropped(diags) != 2 {
+			t.Fatalf("%s chat: err %v, body %s, diags %v", base, err, body, diags)
+		}
+		body, diags, err = p.responsesBody(&llm.Attempt{Request: req}, false)
+		if err != nil || sent(body) || dropped(diags) != 2 {
+			t.Fatalf("%s responses: err %v, body %s, diags %v", base, err, body, diags)
+		}
+	}
+	lenient, _ := New(Options{ID: "local", BaseURL: "http://localhost:8080/v1", APIKey: "k"})
+	if body, _, err := lenient.chatBody(&llm.Attempt{Request: req}, false); err != nil || !sent(body) {
+		t.Fatalf("err %v, body %s: a server that may take the media was not sent it", err, body)
 	}
 }

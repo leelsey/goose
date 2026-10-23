@@ -238,6 +238,10 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 			case *llm.Refusal:
 				content = append(content, map[string]any{"type": "refusal", "refusal": v.Text})
 			case *llm.Image:
+				if m.Role == llm.RoleAssistant {
+					diags = append(diags, assistantMedia(provider, v))
+					continue
+				}
 				url := v.URL
 				if len(v.Data) > 0 {
 					url = "data:" + nameOr(v.MediaType(), "image/png") + ";base64," + base64.StdEncoding.EncodeToString(v.Data)
@@ -248,6 +252,10 @@ func responsesInput(msgs []llm.Message, provider string, verbatim bool) ([]any, 
 				}
 				content = append(content, img)
 			case *llm.File:
+				if m.Role == llm.RoleAssistant {
+					diags = append(diags, assistantMedia(provider, v))
+					continue
+				}
 				file := map[string]any{"type": "input_file", "filename": fileName(v)}
 				switch {
 				case len(v.Data) > 0:

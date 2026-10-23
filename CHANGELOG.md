@@ -124,6 +124,9 @@ were left alone.
 - A Gemini client's result that names no call, as its SDK writes one, was given
   an id of its own beside a call that had one, so a backend that pairs them
   refused the pair. It now answers the call of its name it follows.
+- An image or file in an assistant turn was sent to OpenAI's Responses API, or
+  to OpenAI's or Azure's chat completions, which take an assistant turn as text
+  alone and refused the request. It is now named and not sent.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.
