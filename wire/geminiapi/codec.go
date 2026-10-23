@@ -143,6 +143,9 @@ func (m *idMinters) called(name, id string) {
 func (m *idMinters) answer(name, id string) string {
 	if id == "" {
 		waiting, i := m.open[name], m.next[name]
+		if m.madeIn[name] != m.turn {
+			waiting = nil
+		}
 		for i < len(waiting) && m.answered[waiting[i]] {
 			i++
 		}

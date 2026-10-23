@@ -303,3 +303,20 @@ func TestAResultPastEveryCallHasAnIDNoCallHas(t *testing.T) {
 		t.Fatal("a result past every call answered the call already answered")
 	}
 }
+
+// A result naming no call answers none where the latest turn made no call of
+// its name, rather than one an earlier turn left unanswered.
+func TestAResultAnswersNoCallOfAnEarlierTurn(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"a1","name":"f"}},{"functionCall":{"id":"a2","name":"f"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"f"}}]},` +
+		`{"role":"model","parts":[{"functionCall":{"id":"g1","name":"g"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"g"}},{"functionResponse":{"name":"f"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := req.Messages[4].Content[1].(*llm.ToolResult).ID; id == "a2" {
+		t.Fatal("a result answered a call an earlier turn left unanswered")
+	}
+}
