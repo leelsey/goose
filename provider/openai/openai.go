@@ -497,8 +497,6 @@ func fileName(v *llm.File) string {
 	return "file." + ext
 }
 
-// fileUnsent says why a file went no further: it came as an address, which
-// chat completions have no field for, or as nothing at all.
 // assistantMedia is an image or file in an assistant turn, which this backend
 // takes text alone in.
 func assistantMedia(provider string, part llm.Part) llm.Diagnostic {
@@ -512,6 +510,8 @@ func assistantMedia(provider string, part llm.Part) llm.Diagnostic {
 	}
 }
 
+// fileUnsent says why a file went no further: it came as an address, which
+// chat completions have no field for, or as nothing at all.
 func fileUnsent(provider string, v *llm.File) llm.Diagnostic {
 	detail := "the file carried neither bytes nor an address, so there was nothing to send"
 	if v.URL != "" {
