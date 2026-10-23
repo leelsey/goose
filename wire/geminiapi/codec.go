@@ -105,28 +105,28 @@ func DecodeUsage(m usageMetadata) llm.Usage {
 
 type idMinter = wirecore.IDMinter
 
-// This wire carries no id of its own, so one is minted per name. Calls and the
-// responses answering them are numbered apart, so that the nth call and the nth
-// response of a name mint the same id and pair up again.
+// This wire carries no id of its own, so one is minted per name, and a result
+// naming no call is given the id of the call it answers.
 type idMinters struct {
-	calls, results *idMinter
+	calls *idMinter
 	// open are the calls of each name in the order they were made, from
 	// next on, so a result that names no call answers the first of its name
 	// not yet answered; answered are the calls a result has answered.
 	open     map[string][]string
 	next     map[string]int
 	answered map[string]bool
-	// turn counts the turns read, and madeIn is the turn the open calls of
-	// each name were made in: a result answers the latest turn's calls, not
-	// one an earlier turn left unanswered.
+	// turn counts the model turns read, a run of model contents being one,
+	// and madeIn is the turn the open calls of each name were made in: a
+	// result answers the latest turn's calls, not one an earlier turn left
+	// unanswered.
 	turn   int
 	madeIn map[string]int
 }
 
 func newIDMinters() *idMinters {
 	return &idMinters{
-		calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(),
-		open: map[string][]string{}, next: map[string]int{}, answered: map[string]bool{}, madeIn: map[string]int{},
+		calls: wirecore.NewIDMinter(), open: map[string][]string{}, next: map[string]int{},
+		answered: map[string]bool{}, madeIn: map[string]int{},
 	}
 }
 
@@ -147,11 +147,10 @@ func (m *idMinters) answer(name, id string) string {
 			i++
 		}
 		m.next[name] = i
-		// Minted in step with the calls, so one past every call of its name
-		// is not given the id of a call already answered.
-		minted := m.results.Next(name)
+		// One past every call of its name answers none, so it is given an
+		// id no call has.
 		if i == len(waiting) {
-			return minted
+			return m.calls.Next(name)
 		}
 		id = waiting[i]
 	}

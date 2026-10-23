@@ -102,8 +102,8 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "contents is required")
 	}
 	mint := newIDMinters()
+	modelRun := false
 	for _, ct := range contents {
-		mint.turn++
 		role := llm.RoleUser
 		switch ct.Role {
 		case "model":
@@ -116,6 +116,10 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 				Detail: "role " + strconv.Quote(ct.Role) + " is not one this format has, so the turn was read as the caller's",
 			})
 		}
+		if role == llm.RoleAssistant && !modelRun {
+			mint.turn++
+		}
+		modelRun = role == llm.RoleAssistant
 		parts, d, err := decodeParts(ct.Parts, mint, true)
 		if err != nil {
 			return nil, opts, diags, err

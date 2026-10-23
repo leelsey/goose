@@ -259,3 +259,47 @@ func TestAResultNamingNoCallAnswersTheTurnItFollows(t *testing.T) {
 		t.Fatalf("answered %q, not the call it follows", id)
 	}
 }
+
+// A model turn written as several contents in a row is one turn: its calls
+// are answered in the order they were made.
+func TestAModelTurnSpreadOverContentsIsOneTurn(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"functionCall":{"name":"w"}}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"w"}}]},{"role":"model","parts":[{"functionCall":{"name":"w"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"w"}},{"functionResponse":{"name":"w"}},{"functionResponse":{"name":"w"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		call := req.Messages[1+i].Content[0].(*llm.ToolUse)
+		if result := req.Messages[4].Content[i].(*llm.ToolResult); result.ID != call.ID {
+			t.Fatalf("result %d answered %q, not the call %q made in its place", i, result.ID, call.ID)
+		}
+	}
+}
+
+// A result past every call of its name is given an id no call has, even
+// where an earlier turn left a call unanswered.
+func TestAResultPastEveryCallHasAnIDNoCallHas(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"functionCall":{"name":"f"}},{"functionCall":{"name":"f"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"f"}}]},{"role":"model","parts":[{"functionCall":{"name":"f"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"f"}},{"functionResponse":{"name":"f"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range req.Messages {
+		for _, p := range m.Content {
+			if r, ok := p.(*llm.ToolResult); ok {
+				if seen[r.ID] {
+					t.Fatalf("two results answer %q", r.ID)
+				}
+				seen[r.ID] = true
+			}
+		}
+	}
+	if last := req.Messages[4].Content[1].(*llm.ToolResult).ID; last == req.Messages[3].Content[0].(*llm.ToolUse).ID {
+		t.Fatal("a result past every call answered the call already answered")
+	}
+}
