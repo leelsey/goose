@@ -114,12 +114,12 @@ were left alone.
   another vendor's backend keeps does, ended the chain there as malformed,
   though a later link could have carried it, and a chat completions or Ollama
   link was sent the turn it had emptied as one saying nothing, or the system
-  prompt alone where every turn was dropped. Such a turn is now dropped and
-  named, that link passed over, and the request refused as unsupported only
-  where no link can carry it. So is a Gemini, Claude, Bedrock or OpenAI chat
-  completions link sent a tool's result whose call it is not sent, as a client
-  continuing a stored response sends, which only the backend holding that
-  response can take.
+  prompt alone where every turn was dropped, as a Responses link was the
+  instructions alone. Such a turn is now dropped and named, that link passed
+  over, and the request refused as unsupported only where no link can carry
+  it. So is a Gemini, Claude, Bedrock or OpenAI chat completions link sent a
+  tool's result whose call it is not sent, as a client continuing a stored
+  response sends, which only the backend holding that response can take.
 - A Gemini client's result that names no call, as its SDK writes one, was given
   an id of its own beside a call that had one, so a backend that pairs them
   refused the pair. It now answers the call of its name it follows.
@@ -1339,9 +1339,10 @@ were left alone.
   take up an agent CLI conversation another key began, nor one goose never
   issued, which after a reload or a restart, since goose then knows nothing of
   who began what, is every conversation begun before it; the operator's own
-  `server.api_key` names no caller and takes up any. `httpx.Options.Keys`,
-  each an `httpx.Key`, and `usage.WithCaller`, read back by `usage.CallerOf`,
-  do the same for an embedder.
+  `server.api_key` names no caller and takes up only a conversation no key is
+  known to have begun. `httpx.Options.Keys`, each an `httpx.Key`, and
+  `usage.WithCaller`, read back by `usage.CallerOf`, do the same for an
+  embedder.
 - `llm.File` is a document, a recording or a video, with `llm.KindFile`,
   `llm.Capabilities.FileTypes` and `TakesFile`, `llm.Renders.Files`,
   `llm.IsImage` and `drop.file` beside it.
