@@ -152,11 +152,14 @@ func (pr *parser) close() error {
 		return nil
 	}
 	pr.closed = true
+	pr.owner.untrack(pr.proc)
+	// The run's context ends only once the child is reaped, or one that had
+	// already exited would be reported as cancelled by this close itself.
+	err := pr.proc.Close()
 	if pr.release != nil {
 		pr.release()
 	}
-	pr.owner.untrack(pr.proc)
-	return pr.proc.Close()
+	return err
 }
 
 func exitText(code int) string {

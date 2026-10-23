@@ -1401,3 +1401,22 @@ func TestACopilotLineOfManyPiecesIsReadInTimeItTakes(t *testing.T) {
 		t.Fatalf("took %v: the text was copied again for every piece", took)
 	}
 }
+
+// A reader that leaves a run early has not had it fail: a binary that had
+// already finished is not reported as cancelled by the stream's own close.
+func TestLeavingARunEarlyIsNoFailure(t *testing.T) {
+	p := provider(t, Claude, "fake-claude-cited.sh", nil)
+	for i := range 20 {
+		s, err := p.Stream(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range s.Frames() {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+		if err := s.Close(); err != nil || s.Err() != nil {
+			t.Fatalf("run %d: closing after the reader left failed: %v, %v", i, err, s.Err())
+		}
+	}
+}

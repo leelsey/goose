@@ -127,6 +127,10 @@ were left alone.
 - An image or file in an assistant turn was sent to OpenAI's Responses API, or
   to OpenAI's or Azure's chat completions, which take an assistant turn as text
   alone and refused the request. It is now named and not sent.
+- A library caller that stopped reading an agent CLI's stream after the binary
+  had finished could have the run reported as cancelled, booked as an error and
+  counted against the breaker. Closing the stream now ends the run's context
+  only once the binary is reaped.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.
