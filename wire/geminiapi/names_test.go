@@ -194,3 +194,36 @@ func TestANarrowingOfManyFunctionsIsReadInTimeTheyTake(t *testing.T) {
 		t.Fatalf("took %v (%v): each function was looked for among every name", time.Since(start), err)
 	}
 }
+
+// Many calls of one name, and their results, are paired in time they take,
+// not their number again for each, whether a result names its call or not.
+func TestManyCallsOfOneNameArePairedInTimeTheyTake(t *testing.T) {
+	if race.Enabled {
+		t.Skip("what this costs under the race detector is the detector's")
+	}
+	decode := func(result string) time.Duration {
+		var calls, results strings.Builder
+		for i := range 80000 {
+			if i > 0 {
+				calls.WriteString(",")
+				results.WriteString(",")
+			}
+			calls.WriteString(`{"functionCall":{"name":"f"}}`)
+			results.WriteString(result)
+		}
+		body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[` + calls.String() +
+			`]},{"role":"user","parts":[` + results.String() + `]}]}`
+		start := time.Now()
+		if _, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(start)
+	}
+	// Timed against results that ask nothing of the pairing.
+	plain := decode(`{"text":"r"}`)
+	for _, result := range []string{`{"functionResponse":{"name":"f"}}`, `{"functionResponse":{"name":"f","id":"x"}}`} {
+		if took := decode(result); took > 3*plain+500*time.Millisecond {
+			t.Fatalf("%s: took %v against %v: each result read every call", result, took, plain)
+		}
+	}
+}

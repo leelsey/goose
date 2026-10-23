@@ -6,7 +6,6 @@ package geminiapi
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -111,13 +110,19 @@ type idMinter = wirecore.IDMinter
 // response of a name mint the same id and pair up again.
 type idMinters struct {
 	calls, results *idMinter
-	// open are the calls of each name not yet answered, in the order they
-	// were made, so a result that names none answers the first of its name.
-	open map[string][]string
+	// open are the calls of each name in the order they were made, from
+	// next on, so a result that names no call answers the first of its name
+	// not yet answered; answered are the calls a result has answered.
+	open     map[string][]string
+	next     map[string]int
+	answered map[string]bool
 }
 
 func newIDMinters() *idMinters {
-	return &idMinters{calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(), open: map[string][]string{}}
+	return &idMinters{
+		calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(),
+		open: map[string][]string{}, next: map[string]int{}, answered: map[string]bool{},
+	}
 }
 
 // called notes a call made, for a result that names no call to answer.
@@ -128,16 +133,18 @@ func (m *idMinters) called(name, id string) {
 // answer is the call a result answers: the one it names, or the first of its
 // name not yet answered, or one minted where there is none.
 func (m *idMinters) answer(name, id string) string {
-	waiting := m.open[name]
 	if id == "" {
-		if len(waiting) == 0 {
+		waiting, i := m.open[name], m.next[name]
+		for i < len(waiting) && m.answered[waiting[i]] {
+			i++
+		}
+		m.next[name] = i
+		if i == len(waiting) {
 			return m.results.Next(name)
 		}
-		id = waiting[0]
+		id = waiting[i]
 	}
-	if i := slices.Index(waiting, id); i >= 0 {
-		m.open[name] = slices.Delete(waiting, i, i+1)
-	}
+	m.answered[id] = true
 	return id
 }
 
