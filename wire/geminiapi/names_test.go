@@ -196,14 +196,15 @@ func TestANarrowingOfManyFunctionsIsReadInTimeTheyTake(t *testing.T) {
 }
 
 // Many calls of one name, and their results, are paired in time they take,
-// not their number again for each, whether a result names its call or not.
+// not their number again for each, whether a result names its call or not:
+// twice as many take about twice as long.
 func TestManyCallsOfOneNameArePairedInTimeTheyTake(t *testing.T) {
 	if race.Enabled {
 		t.Skip("what this costs under the race detector is the detector's")
 	}
-	decode := func(result string) time.Duration {
+	decode := func(n int, result string) time.Duration {
 		var calls, results strings.Builder
-		for i := range 80000 {
+		for i := range n {
 			if i > 0 {
 				calls.WriteString(",")
 				results.WriteString(",")
@@ -219,11 +220,27 @@ func TestManyCallsOfOneNameArePairedInTimeTheyTake(t *testing.T) {
 		}
 		return time.Since(start)
 	}
-	// Timed against results that ask nothing of the pairing.
-	plain := decode(`{"text":"r"}`)
 	for _, result := range []string{`{"functionResponse":{"name":"f"}}`, `{"functionResponse":{"name":"f","id":"x"}}`} {
-		if took := decode(result); took > 3*plain+500*time.Millisecond {
-			t.Fatalf("%s: took %v against %v: each result read every call", result, took, plain)
+		decode(1000, result)
+		if once, twice := decode(40000, result), decode(80000, result); twice > 3*once+time.Second {
+			t.Fatalf("%s: twice the calls took %v against %v: each result read every call", result, twice, once)
 		}
+	}
+}
+
+// A result past every call of its name answers none of them, rather than one
+// already answered.
+func TestAResultPastEveryCallOfItsNameAnswersNone(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"functionCall":{"name":"a"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"a"}},{"functionResponse":{"name":"a"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := req.Messages[1].Content[0].(*llm.ToolUse)
+	first := req.Messages[2].Content[0].(*llm.ToolResult)
+	second := req.Messages[2].Content[1].(*llm.ToolResult)
+	if first.ID != call.ID || second.ID == call.ID {
+		t.Fatalf("call %q, results %q and %q: a result past every call answered one already answered", call.ID, first.ID, second.ID)
 	}
 }

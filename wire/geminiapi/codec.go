@@ -139,8 +139,11 @@ func (m *idMinters) answer(name, id string) string {
 			i++
 		}
 		m.next[name] = i
+		// Minted in step with the calls, so one past every call of its name
+		// is not given the id of a call already answered.
+		minted := m.results.Next(name)
 		if i == len(waiting) {
-			return m.results.Next(name)
+			return minted
 		}
 		id = waiting[i]
 	}
