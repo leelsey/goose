@@ -597,6 +597,36 @@ func TestCacheHintsBeyondTheBudgetAreDropped(t *testing.T) {
 	}
 }
 
+// A document's breakpoint with no place on the backend is a loss, as any
+// other breakpoint not sent is.
+func TestADocumentsBreakpointNotSentIsALoss(t *testing.T) {
+	caps := full()
+	caps.FileTypes = []string{"application/pdf"}
+	p := &capped{id: "one", caps: caps}
+	c, err := New(WithProvider(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := &llm.File{MIME: "application/pdf", Data: []byte("%PDF"),
+		Extra: map[string]json.RawMessage{"cache_control": json.RawMessage(`{"type":"ephemeral"}`)}, ExtraFrom: "anthropic"}
+	resp, err := c.Chat(context.Background(), &llm.Request{
+		Model:    "m",
+		Messages: []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{doc, &llm.Text{Text: "summarise"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range resp.Diagnostics {
+		if d.Code == llm.DropCacheHint {
+			if d.Severity != llm.SeverityLoss {
+				t.Fatalf("severity = %v: a breakpoint not sent bills the prompt fresh", d.Severity)
+			}
+			return
+		}
+	}
+	t.Fatalf("diagnostics = %+v: the breakpoint went unnamed", resp.Diagnostics)
+}
+
 func TestAnAllowedTruncationIsReportedAndNotFailed(t *testing.T) {
 	p := &stub{id: "one", frames: []*llm.Frame{
 		{Delta: []llm.Part{&llm.Text{Text: "half an ans"}}},

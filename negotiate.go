@@ -223,7 +223,7 @@ func negotiate(a *llm.Attempt, caps llm.Capabilities) error {
 	if breakpoints > 0 {
 		a.Note(llm.Diagnostic{
 			Code: llm.DropCacheHint, Class: llm.ClassCapability, Stage: llm.StagePlan,
-			Severity: llm.SeverityInfo, Provider: a.Provider, Count: breakpoints,
+			Severity: llm.SeverityLoss, Provider: a.Provider, Count: breakpoints,
 			Detail: "a breakpoint a document carried on another vendor's wire has no place here",
 		})
 	}
