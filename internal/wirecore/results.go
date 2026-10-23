@@ -21,7 +21,9 @@ func Unanswered(msgs []llm.Message, provider string) *llm.Error {
 			case *llm.ToolUse:
 				called[v.ID] = true
 			case *llm.ToolResult:
-				if !called[v.ID] {
+				// A result naming no call, as an older client writes one, is
+				// not one goose can say answers none: the backend judges it.
+				if v.ID != "" && !called[v.ID] {
 					return &llm.Error{
 						Kind: llm.KindUnsupported, Provider: provider, Sent: false,
 						Message: "tool result " + strconv.Quote(llm.Clip(v.ID)) + " answers no call earlier in the conversation, " +
