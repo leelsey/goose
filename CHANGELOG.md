@@ -116,7 +116,7 @@ were left alone.
   link was sent the turn it had emptied as one saying nothing, or the system
   prompt alone where every turn was dropped. Such a turn is now dropped and
   named, that link passed over, and the request refused as unsupported only
-  where no link can carry it. So is a Gemini, Claude, Bedrock or chat
+  where no link can carry it. So is a Gemini, Claude, Bedrock or OpenAI chat
   completions link sent a tool's result whose call it is not sent, as a client
   continuing a stored response sends, which only the backend holding that
   response can take.

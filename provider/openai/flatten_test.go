@@ -449,3 +449,20 @@ func TestOnlyTheInstructionsLeftAreNotSent(t *testing.T) {
 		t.Fatalf("err = %v: instructions asked of alone were refused", err)
 	}
 }
+
+// OpenAI's own endpoint is not sent a result whose call the request does not
+// hold, which it refuses; a server merely speaking its wire, which may take
+// one, still is.
+func TestAResultWithNoCallIsRefusedOnlyWhereItWouldBe(t *testing.T) {
+	req := &llm.Request{Model: "m", Messages: []llm.Message{
+		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "call_1", Content: []llm.Part{&llm.Text{Text: "r"}}}}},
+	}}
+	own, _ := New(Options{ID: "own", BaseURL: "https://api.openai.com/v1", APIKey: "k"})
+	if _, _, err := own.chatBody(&llm.Attempt{Request: req}, false); llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindUnsupported {
+		t.Fatalf("err = %v: OpenAI was to be sent a result it refuses", err)
+	}
+	lenient, _ := New(Options{ID: "local", BaseURL: "http://localhost:8080/v1", APIKey: "k"})
+	if _, _, err := lenient.chatBody(&llm.Attempt{Request: req}, false); err != nil {
+		t.Fatalf("err = %v: a server that may take the result was not sent it", err)
+	}
+}

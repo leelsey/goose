@@ -895,9 +895,6 @@ func TestAResultWhoseCallAnotherBackendHoldsGoesToIt(t *testing.T) {
 		"claude": {claudeAnswer, func(url string) (llm.Provider, error) {
 			return anthropic.New(anthropic.Options{ID: "first", BaseURL: url, APIKey: "k"})
 		}},
-		"chat": {gptAnswer, func(url string) (llm.Provider, error) {
-			return openai.New(openai.Options{ID: "first", BaseURL: url, APIKey: "k"})
-		}},
 	} {
 		fup, fsent := recorder(t, first.answer)
 		rup, rsent := recorder(t, respAnswer)
