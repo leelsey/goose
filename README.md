@@ -268,14 +268,14 @@ The vendor endpoints and the passthrough refuse what a web page could make a bro
 carrying an `Origin` that `cors_origin` does not name is refused with `403` in the caller's own wire,
 and so is one that `Sec-Fetch-Site` marks as coming from another site, so a browser client, an
 extension or a desktop app built on a browser engine needs `cors = true` and its origin in
-`cors_origin` even where CORS itself is not needed. A loopback listener with no `server.api_key` and
-no `forwarded_header` also refuses a request addressed to anything but `localhost`, a `*.localhost`
-name or a loopback address, since a page can point a name of its own at `127.0.0.1` and then read
+`cors_origin` even where CORS itself is not needed. A loopback listener with no key, neither
+`server.api_key` nor a `[[server.key]]`, and no `forwarded_header` also refuses a request addressed
+to anything but `localhost`, a `*.localhost` name or a loopback address, since a page can point a name of its own at `127.0.0.1` and then read
 the answers as its own; a client that reaches it by the machine's hostname or `host.docker.internal`
-needs `server.api_key`. A refusal names the origin or host name it turned away and the setting that
+needs a key. A refusal names the origin or host name it turned away and the setting that
 admits it, and the first refusal of each is logged as a warning even without `-v`, up to sixty-four,
 after which the log says it has stopped. `cors_origin = "null"`, the origin a sandboxed frame on any
-site sends, admits every site as `"*"` does, so it needs `server.api_key` too. With CORS off,
+site sends, admits every site as `"*"` does, so it needs a key too. With CORS off,
 `OPTIONS` goes through the key check, the limiter and the gate like any other request, and only
 `GET /health` and `GET /ready` are answered without the key. Passthrough forwards a caller's path
 still escaped, so it cannot climb out of `base_url` on the operator's own credential or open a
