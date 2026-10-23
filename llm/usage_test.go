@@ -3,7 +3,10 @@
 
 package llm
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormaliseCacheOutsidePrompt(t *testing.T) {
 	u := RawUsage{Prompt: 12, Completion: 40, CacheRead: 9100, CacheWrite: 33096, CacheOutsidePrompt: true, Reported: true}.Normalise()
@@ -144,6 +147,26 @@ func hasAnomaly(u Usage, code string) bool {
 		}
 	}
 	return false
+}
+
+// Two totals each already mixed name every currency either left out.
+func TestAddingMixedTotalsNamesEveryCurrency(t *testing.T) {
+	usd := Usage{Prompt: 1, Cost: &Cost{Amount: 1, Currency: "USD"}}
+	gbp := Usage{Prompt: 1, Cost: &Cost{Amount: 1, Currency: "GBP"}}
+	eur := Usage{Prompt: 1, Cost: &Cost{Amount: 1, Currency: "EUR"}}
+	krw := Usage{Prompt: 1, Cost: &Cost{Amount: 1, Currency: "KRW"}}
+	got := usd.Add(gbp).Add(eur.Add(krw))
+	for _, a := range got.Anomalies {
+		if a.Code == AnomalyCurrencyMixed {
+			for _, c := range []string{"GBP", "EUR", "KRW"} {
+				if !strings.Contains(a.Detail, c) {
+					t.Fatalf("detail = %q: %s was left out unnamed", a.Detail, c)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("a total that is short must say so")
 }
 
 func TestAddRecordsMixedCurrency(t *testing.T) {
