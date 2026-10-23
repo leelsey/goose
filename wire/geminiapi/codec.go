@@ -6,6 +6,7 @@ package geminiapi
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,10 +109,36 @@ type idMinter = wirecore.IDMinter
 // This wire carries no id of its own, so one is minted per name. Calls and the
 // responses answering them are numbered apart, so that the nth call and the nth
 // response of a name mint the same id and pair up again.
-type idMinters struct{ calls, results *idMinter }
+type idMinters struct {
+	calls, results *idMinter
+	// open are the calls of each name not yet answered, in the order they
+	// were made, so a result that names none answers the first of its name.
+	open map[string][]string
+}
 
 func newIDMinters() *idMinters {
-	return &idMinters{calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter()}
+	return &idMinters{calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(), open: map[string][]string{}}
+}
+
+// called notes a call made, for a result that names no call to answer.
+func (m *idMinters) called(name, id string) {
+	m.open[name] = append(m.open[name], id)
+}
+
+// answer is the call a result answers: the one it names, or the first of its
+// name not yet answered, or one minted where there is none.
+func (m *idMinters) answer(name, id string) string {
+	waiting := m.open[name]
+	if id == "" {
+		if len(waiting) == 0 {
+			return m.results.Next(name)
+		}
+		id = waiting[0]
+	}
+	if i := slices.Index(waiting, id); i >= 0 {
+		m.open[name] = slices.Delete(waiting, i, i+1)
+	}
+	return id
 }
 
 func (c *Codec) EncodeCount(tokens int, _ wire.Options) (*wire.Outbound, error) {

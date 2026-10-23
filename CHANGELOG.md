@@ -120,6 +120,9 @@ were left alone.
   completions link sent a tool's result whose call it is not sent, as a client
   continuing a stored response sends, which only the backend holding that
   response can take.
+- A Gemini client's result that names no call, as its SDK writes one, was given
+  an id of its own beside a call that had one, so a backend that pairs them
+  refused the pair. It now answers the call of its name it follows.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.

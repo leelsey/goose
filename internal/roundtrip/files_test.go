@@ -911,3 +911,17 @@ func TestAResultWhoseCallAnotherBackendHoldsGoesToIt(t *testing.T) {
 		}
 	}
 }
+
+// A Gemini result that names no call, as the SDK writes one, answers the call
+// of its name it follows, whatever id that call was given.
+func TestAGeminiResultNamingNoCallAnswersTheOneItFollows(t *testing.T) {
+	up, sent := recorder(t, claudeAnswer)
+	cp, _ := anthropic.New(anthropic.Options{ID: "up", BaseURL: up.URL, APIKey: "k"})
+	rec := proxyTo(t, cp, geminiapi.New(geminiapi.Options{}), "/v1beta/models/m:generateContent",
+		`{"contents":[{"role":"user","parts":[{"text":"weather?"}]},`+
+			`{"role":"model","parts":[{"functionCall":{"id":"abc","name":"f","args":{}}}]},`+
+			`{"role":"user","parts":[{"functionResponse":{"name":"f","response":{"sky":"clear"}}}]}]}`)
+	if rec.Code != http.StatusOK || !strings.Contains(*sent, `"tool_use_id":"abc"`) {
+		t.Fatalf("status = %d %s, sent %s: the result did not answer the call it follows", rec.Code, rec.Body, *sent)
+	}
+}

@@ -424,14 +424,12 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 			if id == "" {
 				id = mint.calls.Next(p.FunctionCall.Name)
 			}
+			mint.called(p.FunctionCall.Name, id)
 			out = append(out, &llm.ToolUse{ID: id, Name: p.FunctionCall.Name, Args: p.FunctionCall.Args, Signature: sig, Signer: signer})
 			diags = append(diags, besideLost(item, "call", "functionCall", "thoughtSignature")...)
 			diags = append(diags, insideLost(item, "functionCall", "call", "id", "name", "args")...)
 		case p.FunctionResponse != nil:
-			id := p.FunctionResponse.ID
-			if id == "" {
-				id = mint.results.Next(p.FunctionResponse.Name)
-			}
+			id := mint.answer(p.FunctionResponse.Name, p.FunctionResponse.ID)
 			out = append(out, &llm.ToolResult{ID: id, Name: p.FunctionResponse.Name,
 				Content: []llm.Part{&llm.Text{Text: string(p.FunctionResponse.Response)}}})
 			diags = append(diags, besideLost(item, "tool result", "functionResponse")...)
