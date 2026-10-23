@@ -714,3 +714,17 @@ func TestANullSchemaGoesAsAnEmptyOne(t *testing.T) {
 		t.Fatalf("body %s (%v)", body, err)
 	}
 }
+
+// A result whose call the request does not hold is not sent, which Bedrock
+// refuses, so the link is passed over for one that holds the conversation.
+func TestAResultWithNoCallIsNotSent(t *testing.T) {
+	p, bodies, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"output":{"message":{"role":"assistant","content":[]}},"stopReason":"end_turn","usage":{}}`))
+	})
+	_, err := p.Complete(context.Background(), attempt(&llm.Request{Messages: []llm.Message{
+		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "t1", Content: []llm.Part{&llm.Text{Text: "done"}}}}},
+	}}))
+	if e := llm.AsError(err); e == nil || e.Kind != llm.KindUnsupported || e.Sent || len(*bodies) != 0 {
+		t.Fatalf("err = %v, sent %d: a result with no call went to a backend that refuses it", err, len(*bodies))
+	}
+}
