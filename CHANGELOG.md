@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
 A second audit, this time of the code rather than the README's claims about it.
 Everything below was found by reading the source and confirmed against it before
