@@ -160,6 +160,22 @@ were left alone.
   log when a hang-up's reload is refused, so a gateway token carried in it went
   with it. The error names the provider and what is wrong, and no longer
   repeats the URL, as an `[[mcp]] url` already was not.
+- An agent CLI or stdio tool server that was cancelled, timed out or closed sent
+  SIGINT to what it had started but SIGKILL only to itself, so a helper it left
+  running that ignored SIGINT, as anything a shell runs in the background does,
+  outlived it for good. The whole process group is now killed once the child
+  has exited or has had its grace, before the child is reaped and while its pid
+  can name no other group, and a child its context stopped that then exits 0
+  is still read as cut short. A stdio tool server a launcher started and left
+  on the pipes serves until it is closed, and ends then, at once where it stops
+  when asked rather than after the grace. On Windows the child
+  and what it starts are held in a job object that ends with it.
+- An agent CLI that answered in full and exited cleanly, but left a helper
+  holding its output, was held open until its timeout or reported as failing
+  with status 0, and an unstreamed call was then sent again to the next link and
+  billed twice. What the binary left in its process group now ends as it exits,
+  and a clean exit is not a failure for what something outside that group still
+  holds of its stderr.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.

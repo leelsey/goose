@@ -4,10 +4,17 @@
 package spawn
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +124,39 @@ func TestVaultCloseRemovesEverything(t *testing.T) {
 	}
 	if err := v.Close(); err != nil {
 		t.Fatalf("closing twice = %v", err)
+	}
+}
+
+// A file goes once the last of those it was handed to is done with it, and not
+// before.
+func TestVaultFileGoesWithItsLastHolder(t *testing.T) {
+	v, err := OpenVault(t.TempDir(), "goose-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	first, err := v.File("system", "be brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := v.File("system", "be brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Release(first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatalf("stat = %v: the file went while it was still held", err)
+	}
+	if err := v.Release(second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(second); !os.IsNotExist(err) {
+		t.Fatalf("stat = %v: the file outlived the last that held it", err)
+	}
+	if err := v.Release(second); err != nil {
+		t.Fatalf("releasing what is no longer held = %v", err)
 	}
 }
 
@@ -324,4 +364,203 @@ func TestAChildThatIgnoresTheHintIsKilled(t *testing.T) {
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("close took %v: the grace period is what bounds this", took)
 	}
+}
+
+// What a child started ends with it however the child ends, cancelled, closed
+// or on its own, though it ignores the hint, as whatever a non-interactive
+// shell runs in the background does.
+func TestWhatAChildStartedEndsWithIt(t *testing.T) {
+	for _, how := range []string{"cancelled", "closed", "exited"} {
+		t.Run(how, func(t *testing.T) {
+			pidfile := filepath.Join(t.TempDir(), "pid")
+			script := "sleep 30 >/dev/null 2>&1 & echo $! > " + pidfile + "; echo up"
+			if how != "exited" {
+				script += "; sleep 30"
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			p, err := Start(ctx, Options{Binary: "/bin/sh", Args: []string{"-c", script}, Grace: 200 * time.Millisecond})
+			if err != nil {
+				t.Skipf("no shell to spawn: %v", err)
+			}
+			if _, err := io.ReadFull(p.Stdout(), make([]byte, 3)); err != nil {
+				t.Fatal(err)
+			}
+			pid := startedPid(t, pidfile)
+			time.Sleep(200 * time.Millisecond)
+			switch how {
+			case "cancelled":
+				cancel()
+				_, _ = io.ReadAll(p.Stdout())
+				_ = p.Wait()
+			case "closed":
+				_ = p.Close()
+			case "exited":
+				_, _ = io.ReadAll(p.Stdout())
+				if err := p.Wait(); err != nil {
+					t.Fatalf("wait = %v: a child that exited cleanly is no failure", err)
+				}
+			}
+			if running(pid, 2*time.Second) {
+				t.Fatalf("what the child started, %d, outlived it", pid)
+			}
+		})
+	}
+}
+
+// A child its context asked to stop was cut short, whatever it exits with, as
+// exec reports it: one that exits 0 on SIGINT has not finished.
+func TestAChildItsContextStoppedIsCutShortThoughItExitsCleanly(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p, err := Start(ctx, Options{
+		Binary: "/bin/sh", Args: []string{"-c", "trap 'exit 0' INT; echo up; while :; do sleep 0.05; done"},
+		Grace: 2 * time.Second,
+	})
+	if err != nil {
+		t.Skipf("no shell to spawn: %v", err)
+	}
+	if _, err := io.ReadFull(p.Stdout(), make([]byte, 3)); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	_, _ = io.ReadAll(p.Stdout())
+	if err := p.Wait(); !errors.Is(err, context.Canceled) || p.ExitCode() != 0 {
+		t.Fatalf("wait = %v, exit %d: a child its context stopped was cut short", err, p.ExitCode())
+	}
+}
+
+// A launcher may exit and leave the server it started on its pipes. Started to
+// linger, that server serves until the child is closed, and ends with it then,
+// though it ignores the hint.
+func TestWhatALingeringChildLeftServesUntilItIsClosed(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	p, err := StartPiped(context.Background(), Options{
+		Binary: "/bin/sh", Args: []string{"-c", "exec 3<&0; cat <&3 & echo $! > " + pidfile + "; exit 0"},
+		Grace: 300 * time.Millisecond, Lingers: true,
+	})
+	if err != nil {
+		t.Skipf("no shell to spawn: %v", err)
+	}
+	var pid int
+	for deadline := time.Now().Add(5 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if b, err := os.ReadFile(pidfile); err == nil && strings.HasSuffix(string(b), "\n") {
+			pid = startedPid(t, pidfile)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := p.Write([]byte("ping\n")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 5)
+	if _, err := io.ReadFull(p.Stdout(), got); err != nil || string(got) != "ping\n" {
+		t.Fatalf("read %q, %v: the server the launcher left stopped serving", got, err)
+	}
+	_ = p.Close()
+	if running(pid, 2*time.Second) {
+		t.Fatalf("the server the launcher left, %d, outlived Close", pid)
+	}
+}
+
+// A lingering child whose output has ended has nothing left serving on it, so
+// closing it does not wait out the grace.
+func TestALingeringChildWhoseOutputEndedClosesAtOnce(t *testing.T) {
+	p, err := StartPiped(context.Background(), Options{
+		Binary: "/bin/sh", Args: []string{"-c", "exit 0"}, Grace: 3 * time.Second, Lingers: true,
+	})
+	if err != nil {
+		t.Skipf("no shell to spawn: %v", err)
+	}
+	_, _ = io.ReadAll(p.Stdout())
+	start := time.Now()
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("close took %v", took)
+	}
+}
+
+// A server a launcher left that stops when it is asked to says so by ending its
+// output, and closing it does not wait out the grace for that: its output is
+// left open for its reader to see it end.
+func TestALingeringServerThatStopsOnTheHintClosesAtOnce(t *testing.T) {
+	if os.Getenv("GOOSE_SPAWN_SERVE") == "1" {
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt)
+		fmt.Println("serving")
+		<-stop
+		os.Exit(0)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the hint is a signal to the group")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skip(err)
+	}
+	p, err := StartPiped(context.Background(), Options{
+		Binary: "/bin/sh",
+		Args:   []string{"-c", `"$0" -test.run='^TestALingeringServerThatStopsOnTheHintClosesAtOnce$' & exit 0`, exe},
+		// A server built with the race detector otherwise sleeps a second as it exits.
+		Env:   []string{"GOOSE_SPAWN_SERVE=1", "GORACE=atexit_sleep_ms=0"},
+		Grace: 10 * time.Second, Lingers: true,
+	})
+	if err != nil {
+		t.Skipf("no shell to spawn: %v", err)
+	}
+	out := bufio.NewReader(p.Stdout())
+	if line, err := out.ReadString('\n'); err != nil || line != "serving\n" {
+		t.Fatalf("read %q, %v: the server the launcher left never served", line, err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, out) }()
+	start := time.Now()
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("close took %v: a server that stopped on the hint was waited on for the grace", took)
+	}
+}
+
+// A child that exited cleanly has not failed for what something it left out of
+// reach of its group, in a group of its own, still holds of its output.
+func TestACleanExitIsNoFailureForWhatEscapedItsGroup(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	p, err := Start(context.Background(), Options{
+		Binary: "/bin/sh", Args: []string{"-c", "set -m; sleep 30 >/dev/null & echo $! > " + pidfile},
+		Grace: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Skipf("no shell to spawn: %v", err)
+	}
+	_, _ = io.ReadAll(p.Stdout())
+	startedPid(t, pidfile)
+	if err := p.Wait(); err != nil {
+		t.Fatalf("wait = %v: the child exited cleanly", err)
+	}
+}
+
+func startedPid(t *testing.T, pidfile string) int {
+	t.Helper()
+	b, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = exec.Command("kill", "-9", strconv.Itoa(pid)).Run() })
+	return pid
+}
+
+// running says pid is still there once wait has passed.
+func running(pid int, wait time.Duration) bool {
+	for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if exec.Command("kill", "-0", strconv.Itoa(pid)).Run() != nil {
+			return false
+		}
+	}
+	return true
 }
