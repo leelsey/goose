@@ -327,7 +327,7 @@ func (c *Client) exchange(ctx context.Context, t Transport, method string, param
 	return nil
 }
 
-var errIncompatible = errors.New("mcp: the server and goose have no protocol revision in common")
+var errIncompatible = errors.New("the server and goose have no protocol revision in common")
 
 func (c *Client) connect(ctx context.Context) error {
 	if c.handshakeOnly {
@@ -338,7 +338,7 @@ func (c *Client) connect(ctx context.Context) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, errIncompatible):
-		return err
+		return fmt.Errorf("mcp %s: %w", c.name, err)
 	}
 	c.mu.Lock()
 	c.modern, c.info = false, ServerInfo{}
@@ -652,7 +652,12 @@ func (c *Client) Tools(ctx context.Context) ([]llm.Tool, error) {
 				InputSchema  json.RawMessage `json:"inputSchema"`
 				OutputSchema json.RawMessage `json:"outputSchema"`
 			}
-			if json.Unmarshal(entry, &t) != nil || t.Name == "" {
+			if err := json.Unmarshal(entry, &t); err != nil || t.Name == "" {
+				// A tool that names itself but cannot be read is not offered,
+				// and is not left out without a word either.
+				if err != nil && t.Name != "" {
+					refuse(t.Name)
+				}
 				continue
 			}
 			name := usableName(t.Name)

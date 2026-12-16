@@ -176,6 +176,40 @@ were left alone.
   billed twice. What the binary left in its process group now ends as it exits,
   and a clean exit is not a failure for what something outside that group still
   holds of its stderr.
+- `goose mcp` given one request longer than its 8 MiB line ceiling ended the
+  session: nothing after that line was read, the calls in flight were cut off
+  once their grace had passed, and the oversize request was never answered. The
+  line is now read to its end and passed over, the client is told it was too
+  large with `-32600`, as the endpoint tells it with `413`, and the frames
+  behind it are served.
+- A tool server that refused goose over HTTP or SSE with a body that was not a
+  JSON-RPC error, such as a `401` with `{"error":"…"}`, had its words printed as
+  they came in the startup error, control characters and all, so it could clear
+  the screen or rewrite the line goose had printed. They are held to one
+  printable line now, as everything else a server chooses is.
+- A stdio tool server that had written more than its pipe holds while goose was
+  idle, such as the late answer or progress of a call already given up on,
+  stopped to wait for it to be read, and the next call too large for its input
+  pipe waited on it until the deadline, after which the server, which had been
+  reading all along, was shut down as one that had stopped. What a server says
+  is now read while a call is written to it, so the call goes through; a server
+  that never reads is still shut down at the deadline.
+- `mcp.Manager.Add` racing `Close` could add a tool server to a manager that had
+  already closed, leaving the server's process running with nothing left to
+  stop it. The server is closed instead, and `Add` says the manager has closed.
+- A tool whose entry named it but could not be read, such as one with a
+  description that was not text, was left out of the catalogue without a word:
+  it was neither among the refusals nor in the banner. It is named among the
+  refusals now.
+- A tool server's definition, passed on whole, had its numbers read as floats on
+  the way: a bound past 2^53 such as `9007199254740993` reached the client as
+  its neighbour, one too small for a float became `0`, and one too large for it
+  made goose fall back to rebuilding the definition from the three fields it
+  models, dropping its title, icons and annotations. Numbers now travel as the
+  server wrote them.
+- A tool server goose had no protocol revision in common with failed with a line
+  that did not say which server it was, at startup or when it was dialled again.
+  The line names it now, once.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.

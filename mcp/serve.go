@@ -4,6 +4,8 @@
 package mcp
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,8 +14,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/leelsey/goose/internal/wirecore"
 )
 
 func (m *Manager) dispatch(ctx context.Context, req *request, seen mirrored) (any, *rpcError) {
@@ -224,8 +224,9 @@ func (m *Manager) rawTool(name string) map[string]any {
 	if len(raw) == 0 {
 		return nil
 	}
+	// Read with its numbers as written, which a float would round past 2^53.
 	var entry map[string]any
-	if json.Unmarshal(raw, &entry) != nil {
+	if readExact(raw, &entry) != nil {
 		return nil
 	}
 	entry["name"] = name
@@ -305,16 +306,22 @@ func (m *Manager) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) e
 	frames := make(chan []byte)
 	go func() {
 		defer close(frames)
-		lines := wirecore.NewLines(in, maxRPCBody)
-		for lines.Scan() {
-			frame := append([]byte(nil), lines.Bytes()...)
+		lines := &pipeLines{r: bufio.NewReaderSize(in, 64<<10), max: maxRPCBody}
+		for {
+			// A line past the ceiling goes on as nil, which no line read whole is.
+			frame, err := lines.next()
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					readErr = err
+				}
+				return
+			}
 			select {
 			case frames <- frame:
 			case <-ctx.Done():
 				return
 			}
 		}
-		readErr = lines.Err()
 	}()
 
 	// unarm is written by whichever request goroutine arms the subscription and
@@ -386,6 +393,13 @@ func (m *Manager) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) e
 				}
 				return readErr
 			}
+			if frame == nil {
+				send(map[string]any{
+					"jsonrpc": jsonrpcVersion, "id": nil,
+					"error": map[string]any{"code": -32600, "message": "the request is larger than this server accepts"},
+				})
+				continue
+			}
 			var req request
 			if err := readExact(frame, &req); err != nil {
 				send(map[string]any{
@@ -446,6 +460,55 @@ func (m *Manager) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) e
 			}(req, within)
 		}
 	}
+}
+
+// pipeLines reads a client's frames, one to a line. A line past the ceiling is
+// read to its end and passed over rather than ending the session: the frames
+// behind it are still the client's, and the calls in flight are still running.
+type pipeLines struct {
+	r   *bufio.Reader
+	max int
+}
+
+// next returns the next line with anything on it, nil for one past the
+// ceiling, and io.EOF once the input has ended.
+func (l *pipeLines) next() ([]byte, error) {
+	for {
+		var buf []byte
+		over := false
+		var err error
+		for {
+			var chunk []byte
+			chunk, err = l.r.ReadSlice('\n')
+			if !over {
+				buf = append(buf, chunk...)
+				// Measured on all that has been read, so a CR and LF either side
+				// of a read boundary are still the terminator and not the line.
+				if len(lineOf(buf)) > l.max {
+					over, buf = true, nil
+				}
+			}
+			if !errors.Is(err, bufio.ErrBufferFull) {
+				break
+			}
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		if over {
+			return nil, nil
+		}
+		if line := lineOf(buf); len(line) > 0 {
+			return line, nil
+		}
+		if err != nil {
+			return nil, io.EOF
+		}
+	}
+}
+
+func lineOf(b []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(b, []byte("\n")), []byte("\r"))
 }
 
 type running struct {

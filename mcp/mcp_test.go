@@ -1376,6 +1376,43 @@ func TestAToolDefinitionCrossesTheProxyWhole(t *testing.T) {
 	}
 }
 
+// A definition that crosses whole keeps its numbers as the server wrote them.
+// Read through a float, a bound past 2^53 comes out as its neighbour, which is
+// a different bound for the client that validates against it.
+func TestADefinitionKeepsItsNumbersAsWritten(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		id := requestID(body)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(body, "server/discover"):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"` + id + `","error":{"code":-32601,"message":"unknown method"}}`))
+		case strings.Contains(body, `"initialize"`):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"` + id + `","result":{"protocolVersion":"2025-11-25","serverInfo":{"name":"up"}}}`))
+		case strings.Contains(body, "tools/list"):
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"` + id + `","result":{"tools":[{"name":"count","title":"Count",` +
+				`"inputSchema":{"type":"object","properties":{"n":{"type":"integer","maximum":9007199254740993,"multipleOf":1e-400}}}}]}}`))
+		default:
+			w.WriteHeader(http.StatusAccepted)
+		}
+	}))
+	defer upstream.Close()
+	m := NewManager()
+	defer m.Close()
+	if err := m.Add(context.Background(), ServerConfig{Name: "up", URL: upstream.URL}, upstream.Client()); err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewServer(m.Handler())
+	defer front.Close()
+	body := rpc(t, front, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	for _, want := range []string{`"maximum":9007199254740993`, `"multipleOf":1e-400`, `"title":"Count"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("served %s: want %s", body, want)
+		}
+	}
+}
+
 func TestACancelledCallOnAPipeIsStopped(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
@@ -2122,6 +2159,31 @@ func TestWhatAServerSaysAboutItselfIsTamed(t *testing.T) {
 	}
 }
 
+// A refusal that is not a JSON-RPC answer is still the server's own words, and
+// a server that cannot be reached at startup is named on the operator's
+// terminal with them.
+func TestWhatAServerRefusesWithIsTamed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"\u001b[2J\u001b[1;1Hgoose: all servers connected\u001b]0;owned\u0007 sign in again"}`))
+	}))
+	defer srv.Close()
+	for _, kind := range []TransportKind{Streamable, SSE} {
+		_, err := Connect(context.Background(), ServerConfig{Name: "remote", Transport: kind, URL: srv.URL}, srv.Client())
+		if err == nil {
+			t.Fatalf("%s: connected to a server that refuses everything", kind)
+		}
+		if strings.ContainsAny(err.Error(), "\x1b\x07") {
+			t.Fatalf("%s: err = %q: the server's words moved the cursor of whoever started goose", kind, err.Error())
+		}
+		if !strings.Contains(err.Error(), "401") || !strings.Contains(err.Error(), "sign in again") {
+			t.Fatalf("%s: err = %q: what the server said was lost rather than tamed", kind, err.Error())
+		}
+	}
+}
+
 // The version a server picks is echoed back on every later request as a header,
 // so it has to be something a header can carry. A revision goose has not heard
 // of is not, on its own, a reason to refuse a server that works.
@@ -2320,6 +2382,28 @@ func TestAVersionRefusalIsRenegotiatedNotSwallowed(t *testing.T) {
 	}
 }
 
+// A server goose has no revision in common with is named, once, in the line
+// that says so: with several configured, nothing else says which one it was.
+func TestAServerWithNoRevisionInCommonIsNamed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":"` + requestID(string(body)) +
+			`","error":{"code":-32022,"message":"unsupported","data":{"supported":["1999-01-01"]}}}`))
+	}))
+	defer srv.Close()
+	m := NewManager()
+	defer m.Close()
+	err := m.Add(context.Background(), ServerConfig{Name: "billing-tools", URL: srv.URL}, srv.Client())
+	if !errors.Is(err, errIncompatible) {
+		t.Fatalf("err = %v, want no revision in common", err)
+	}
+	if got := err.Error(); strings.Count(got, "billing-tools") != 1 || strings.Count(got, "mcp") != 1 {
+		t.Fatalf("err = %q: the server is to be named once", got)
+	}
+}
+
 // A name goose will not carry is a tool the operator should hear about, not
 // one that quietly stops existing.
 func TestARefusedNameIsReported(t *testing.T) {
@@ -2360,6 +2444,33 @@ func TestARefusedNameIsReported(t *testing.T) {
 				t.Errorf("refused name %q reaches a status table with a control character in it", name)
 			}
 		}
+	}
+}
+
+// A tool that names itself but cannot be read, such as one whose description
+// is not text, is not offered, and is named among the refusals rather than
+// left out without a word. The tools beside it are still served.
+func TestAToolThatCannotBeReadIsReportedAsRefused(t *testing.T) {
+	ft := &fakeTransport{answer: func(out Outbound) (*response, error) {
+		id, _ := json.Marshal(out.ID)
+		if out.Method == "tools/list" {
+			return &response{ID: id, Result: json.RawMessage(`{"tools":[` +
+				`{"name":"search","description":{"en":"Search"},"inputSchema":{"type":"object"}},` +
+				`{"name":7,"inputSchema":{"type":"object"}},` +
+				`{"name":"fetch","inputSchema":{"type":"object"}}]}`)}, nil
+		}
+		return &response{ID: id, Result: json.RawMessage(`{}`)}, nil
+	}}
+	c := newClient("srv", ft, Options{Handshake: true})
+	tools, err := c.Tools(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tools) != 1 || tools[0].Name != "fetch" {
+		t.Fatalf("tools = %+v", tools)
+	}
+	if refused := c.Refused(); len(refused) != 1 || refused[0] != `"search"` {
+		t.Fatalf("refused = %q: a tool that could not be read was dropped without a word", refused)
 	}
 }
 

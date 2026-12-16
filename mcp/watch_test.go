@@ -64,6 +64,54 @@ done`
 	}
 }
 
+// A server still connecting when the manager closes is not left running: the
+// manager has already closed what it held, so the server is closed instead of
+// added, and whoever added it is told.
+func TestAServerAddedAsTheManagerClosesDoesNotOutliveIt(t *testing.T) {
+	pid := filepath.Join(t.TempDir(), "pid")
+	script := `echo $$ > "$PID"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":"\{0,1\}\([^,"}]*\)"\{0,1\}.*/\1/p')
+  case "$line" in
+    *notifications/initialized*) ;;
+    *server/discover*) sleep 1; printf '{"jsonrpc":"2.0","id":"%s","error":{"code":-32601,"message":"unknown method"}}\n' "$id" ;;
+    *initialize*) printf '{"jsonrpc":"2.0","id":"%s","result":{"protocolVersion":"2025-06-18","serverInfo":{"name":"s"}}}\n' "$id" ;;
+    *tools/list*) printf '{"jsonrpc":"2.0","id":"%s","result":{"tools":[]}}\n' "$id" ;;
+  esac
+done`
+	m := NewManager()
+	added := make(chan error, 1)
+	go func() {
+		added <- m.Add(context.Background(), ServerConfig{
+			Name: "late", Command: "sh", Args: []string{"-c", script}, Env: append(os.Environ(), "PID="+pid),
+		}, nil)
+	}()
+	var started int
+	for deadline := time.Now().Add(5 * time.Second); started == 0; time.Sleep(10 * time.Millisecond) {
+		if raw, err := os.ReadFile(pid); err == nil {
+			started, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the server was never started")
+		}
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-added; err == nil {
+		t.Fatal("a server was added to a manager that had closed")
+	}
+	if got := m.Servers(); len(got) != 0 {
+		t.Fatalf("servers = %+v: a manager that has closed holds a server", got)
+	}
+	for deadline := time.Now().Add(5 * time.Second); syscall.Kill(started, 0) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(started, syscall.SIGKILL)
+			t.Fatalf("server %d outlived the manager that started it", started)
+		}
+	}
+}
+
 // Watching and closing may meet in any order, and closing from what a watch
 // is told of a failed refresh returns.
 func TestWatchingAndClosingMeetInAnyOrder(t *testing.T) {

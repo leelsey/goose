@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -449,4 +450,79 @@ func TestEachManagerGivesItsOwnVersion(t *testing.T) {
 	if got := served(plain); !strings.Contains(got, `"version":"`+Version()+`"`) {
 		t.Fatalf("plain served %s: a manager that names none gives the package's", got)
 	}
+}
+
+// A request too large for the pipe costs only itself. The client is told, as
+// the endpoint tells it with a 413, and the frames behind it are still served:
+// the session, and every call in flight on it, is the client's as well.
+func TestARequestTooLargeForThePipeCostsOnlyItself(t *testing.T) {
+	m := NewManager()
+	defer m.Close()
+	for _, end := range []string{"\n", "\r\n"} {
+		big := `{"jsonrpc":"2.0","id":"big","method":"tools/list","params":{"pad":"` +
+			strings.Repeat("x", maxRPCBody) + `"}}` + end
+		ping := `{"jsonrpc":"2.0","id":"after","method":"ping"}` + end
+		var out bytes.Buffer
+		if err := m.ServeStdio(context.Background(), strings.NewReader(big+ping), &out); err != nil {
+			t.Fatalf("err = %v: an oversize request ended the session", err)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("wrote %q", out.String())
+		}
+		var refused struct {
+			ID    any       `json:"id"`
+			Error *rpcError `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(lines[0]), &refused); err != nil || refused.Error == nil || refused.Error.Code != -32600 || refused.ID != nil {
+			t.Fatalf("the oversize request was answered %s", lines[0])
+		}
+		if !strings.Contains(lines[1], `"id":"after"`) || !strings.Contains(lines[1], `"result"`) {
+			t.Fatalf("the request behind it was answered %s", lines[1])
+		}
+	}
+	// A line of exactly the ceiling still fits, whichever way it ends. The
+	// input stays open until it is answered: once it ends, what is in flight
+	// has only a grace to finish, and a line this long can take longer than
+	// that under the race detector.
+	exact := `{"jsonrpc":"2.0","id":"exact","method":"ping","params":{"pad":"`
+	exact += strings.Repeat("x", maxRPCBody-len(exact)-3) + `"}}`
+	in, feed := io.Pipe()
+	out := &awaited{want: `"id":"exact"`, seen: make(chan struct{})}
+	go func() {
+		_, _ = io.WriteString(feed, exact+"\r\n")
+		select {
+		case <-out.seen:
+		case <-time.After(time.Minute):
+		}
+		_ = feed.Close()
+	}()
+	if err := m.ServeStdio(context.Background(), in, out); err != nil || !strings.Contains(out.String(), `"result"`) {
+		t.Fatalf("err = %v, wrote %q: a line of exactly the ceiling was refused", err, out.String())
+	}
+}
+
+// awaited is output that says when what is wanted has been written to it.
+type awaited struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	want string
+	seen chan struct{}
+	once sync.Once
+}
+
+func (a *awaited) Write(b []byte) (int, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.buf.Write(b)
+	if strings.Contains(a.buf.String(), a.want) {
+		a.once.Do(func() { close(a.seen) })
+	}
+	return len(b), nil
+}
+
+func (a *awaited) String() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.buf.String()
 }

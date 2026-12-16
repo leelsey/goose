@@ -21,6 +21,8 @@ import (
 // not there, which is a different answer from a tool that ran and failed.
 var errNoSuchTool = errors.New("no server offers a tool by that name")
 
+var errManagerClosed = errors.New("mcp: the manager is closed")
+
 type TransportKind string
 
 const (
@@ -207,6 +209,15 @@ func (m *Manager) Add(ctx context.Context, cfg ServerConfig, client *http.Client
 		return err
 	}
 	m.mu.Lock()
+	// A manager that closed while this one connected has already closed what
+	// it held, and would leave this server running past it.
+	select {
+	case <-m.stop:
+		m.mu.Unlock()
+		_ = c.Close()
+		return errManagerClosed
+	default:
+	}
 	// Checked again under the lock: two Adds racing on the same name both
 	// passed the first check while neither had connected yet.
 	for _, existing := range m.sources {

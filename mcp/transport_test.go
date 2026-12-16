@@ -91,6 +91,94 @@ func TestAServerThatStopsReadingCostsOneCall(t *testing.T) {
 	}
 }
 
+// A server that is still reading, but has stopped for now because what it
+// wrote while goose was idle filled its output, is not taken for one that
+// stopped reading: what it says is read while the next call is written to it.
+func TestAServerWaitingToBeReadIsNotTakenForOneThatStoppedReading(t *testing.T) {
+	c := connected(t, scripted("chatty", `case "$line" in *'"flood"'*)
+        sleep 0.3
+        i=0
+        while [ $i -lt 3000 ]; do
+          printf '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"%s"}}\n' "$i-padding-padding-padding-padding-padding"
+          i=$((i+1))
+        done ;;
+      esac`))
+	if _, err := c.Call(timed(t, 100*time.Millisecond), "run", json.RawMessage(`{"mode":"flood"}`)); err == nil {
+		t.Fatal("a call given up on before its answer has no answer")
+	}
+	// Long enough for what the server writes to fill the pipe nobody reads.
+	time.Sleep(2 * time.Second)
+	big := json.RawMessage(`{"pad":"` + strings.Repeat("y", 256<<10) + `"}`)
+	result, err := c.Call(timed(t, 8*time.Second), "run", big)
+	if err != nil {
+		t.Fatalf("%v: a server that was reading was written to while nobody read what it said", err)
+	}
+	if llm.TextOf(result.Content) != "ok" {
+		t.Fatalf("result = %+v", result.Content)
+	}
+}
+
+// What a server says while a call is still being written to it is read as it
+// would be after: an answer to another call is passed over, progress reaches
+// the caller, and the answer, here sent before the server has read the whole
+// call, is the one returned. A server that never reads at all is still shut
+// down at the deadline, however much it writes in the meantime.
+func TestWhatIsSaidWhileACallIsWrittenIsReadAsAfter(t *testing.T) {
+	ctx := context.Background()
+	open := func(script string) *stdioTransport {
+		t.Helper()
+		tr, err := startStdio(ctx, ServerConfig{Command: "sh", Args: []string{"-c", script}, Env: os.Environ()}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tr.Close() })
+		return tr
+	}
+	payload := []byte(`{"jsonrpc":"2.0","id":"7","method":"tools/call","params":{"name":"run","arguments":{"pad":"` +
+		strings.Repeat("z", 256<<10) + `"}}}`)
+
+	early := open(`dd bs=1 count=8 >/dev/null 2>&1
+printf '%s\n' '{"jsonrpc":"2.0","id":"6","result":{"content":[{"type":"text","text":"stale"}]}}'
+printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"7","progress":1}}'
+printf '%s\n' '{"jsonrpc":"2.0","id":"7","result":{"content":[{"type":"text","text":"mine"}]}}'
+cat >/dev/null`)
+	var progress []Progress
+	resp, err := early.Call(timed(t, 10*time.Second), Outbound{
+		ID: "7", Payload: payload,
+		Observe: func(method string, params json.RawMessage) {
+			if p, ok := readProgress(params, "7"); ok && method == "notifications/progress" {
+				progress = append(progress, p)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(resp.Result), "mine") {
+		t.Fatalf("answer = %s: another call's answer was taken for this one", resp.Result)
+	}
+	if len(progress) != 1 || progress[0].Done != 1 {
+		t.Fatalf("progress = %+v", progress)
+	}
+
+	deaf := open(`while :; do printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"busy"}}'; done`)
+	start := time.Now()
+	if _, err := deaf.Call(timed(t, 500*time.Millisecond), Outbound{ID: "1", Payload: payload}); err == nil {
+		t.Fatal("a server that never read the call answered it")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("took %s: the deadline did not reach a write to a server that never reads", took)
+	}
+	select {
+	case <-deaf.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a server that never reads was not shut down")
+	}
+	if !errors.Is(deaf.readErr(), errNotReading) {
+		t.Fatalf("err = %v", deaf.readErr())
+	}
+}
+
 // stalled is a source whose catalogue never arrives.
 type stalled struct{ name string }
 
@@ -418,6 +506,29 @@ func TestAServerThatExitsIsStartedAgain(t *testing.T) {
 			t.Fatalf("call %d: result = %+v", i, result.Content)
 		}
 		ended(t, c)
+	}
+}
+
+// A launcher that starts the server and exits leaves it on the pipes, and it is
+// served as the server it started, not shut down with the launcher.
+func TestAServerALauncherLeftStillServes(t *testing.T) {
+	path, err := filepath.Abs(filepath.Join("testdata", "fake-server.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ServerConfig{
+		Name: "launched", Command: "sh", Args: []string{"-c", `exec 3<&0; "$FAKE" <&3 & exit 0`},
+		Env: append(os.Environ(), "FAKE="+path),
+	}
+	ctx := timed(t, 10*time.Second)
+	c, err := Connect(ctx, cfg, nil)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer c.Close()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := c.Tools(ctx); err != nil {
+		t.Fatalf("tools: %v", err)
 	}
 }
 
@@ -821,5 +932,19 @@ func TestClosingLetsGoOfAServerBeingDialledAfresh(t *testing.T) {
 	case <-fresh.closed:
 	default:
 		t.Fatal("the client closed with a server it was dialling still running")
+	}
+}
+
+// A refusal whose account holds nothing a terminal can show reads as one that
+// gave no account, not as an empty one.
+func TestARefusalWithNothingPrintableIsStillNamed(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"error":{"message":"\u0001\u001b"}}`: "the tool server refused the request",
+		`not json`:                             "the tool server refused the request",
+		`{"error":{"message":"denied\u0007"}}`: "denied",
+	} {
+		if got := serverError([]byte(body)); got != want {
+			t.Errorf("serverError(%s) = %q, want %q", body, got, want)
+		}
 	}
 }

@@ -555,8 +555,11 @@ func (t *sseTransport) Close() error {
 	return t.closeErr
 }
 
+// serverError is the server's own account of a refusal, which reaches whoever
+// started goose as part of the line saying the server could not be reached.
 func serverError(body []byte) string {
-	if m, _ := httpcore.Upstream(body); m != "" {
+	m, _ := httpcore.Upstream(body)
+	if m = tameTo(m, maxAccount); m != "" {
 		return m
 	}
 	return "the tool server refused the request"
