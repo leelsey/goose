@@ -88,7 +88,7 @@ type Provider struct {
 
 	mu       sync.Mutex
 	live     map[*spawn.Process]struct{}
-	sessions map[string]string
+	sessions map[string]held
 	order    []string
 	vault    *spawn.Vault
 	closed   bool
@@ -108,6 +108,19 @@ func (p *Provider) systemFile(content string) (string, error) {
 		p.vault = v
 	}
 	return p.vault.File("system", content)
+}
+
+// releaseSystemFile is a run done with the file systemFile gave it, which goes
+// once no other run holds it.
+func (p *Provider) releaseSystemFile(path string) {
+	if path == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.vault != nil {
+		_ = p.vault.Release(path)
+	}
 }
 
 var defaultEnvAllowlist = []string{
@@ -182,6 +195,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ToolResults:  true,
 		SystemPrompt: p.opts.SystemMode != SystemOff,
 		Sessions:     k.sessions,
+		Effort:       len(k.efforts) > 0,
 		Thinking:     false,
 		Candidates:   1,
 		Ceiling:      llm.CeilingNone,

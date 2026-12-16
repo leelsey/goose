@@ -5,6 +5,7 @@ package agentcli
 
 import (
 	"encoding/json"
+	"math"
 
 	"github.com/leelsey/goose/internal/httpcore"
 	"github.com/leelsey/goose/llm"
@@ -79,7 +80,7 @@ func claudeParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			u = anthropicmsg.DecodeUsage(*evt.Usage)
 		}
 		if evt.TotalCostUSD != nil {
-			u.Cost = &llm.Cost{Amount: *evt.TotalCostUSD, Currency: "USD"}
+			u = claudeOwnCost(p, st, *evt.TotalCostUSD, u)
 		}
 		u.DurationMS = evt.DurationMS
 		u.Turns = evt.NumTurns
@@ -306,4 +307,27 @@ func claudeStop(s string) llm.StopReason {
 	default:
 		return llm.StopUnknown
 	}
+}
+
+// claudeOwnCost books this run's share of the cost the binary reports, which
+// is the running cost of the whole conversation, its tokens being the run's
+// own: a conversation taken up is costed from where the run before it left
+// the total, and a new one from nothing. Where a conversation was taken up and
+// that is not known here, as after a restart, the cost cannot be divided and
+// none is booked rather than one for more than the run.
+func claudeOwnCost(p *Provider, st *state, total float64, u llm.Usage) llm.Usage {
+	before, known := p.costed(firstNonEmpty(st.session, st.resumed), total)
+	if st.resumed == "" {
+		before, known = 0, true
+	}
+	if known && total >= before {
+		// Rounded past what a price is written to, so a difference of two
+		// totals does not carry the noise of their binary fractions.
+		u.Cost = &llm.Cost{Amount: math.Round((total-before)*1e9) / 1e9, Currency: "USD"}
+		return u
+	}
+	return u.WithAnomaly(llm.Anomaly{
+		Code:   llm.AnomalyPriceMissing,
+		Detail: "the binary reports the conversation's running cost, and what it had reached before this run was not counted here, so no cost was booked for it",
+	})
 }

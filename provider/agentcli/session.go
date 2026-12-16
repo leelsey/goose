@@ -5,9 +5,6 @@ package agentcli
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"sort"
 
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/usage"
@@ -30,6 +27,16 @@ import (
 // check has nothing to separate them by.
 const maxSessions = 1024
 
+// held is what is remembered of a session: the caller it was issued to and,
+// where the binary reports a conversation's running total rather than each
+// run's own share, the total it had reached when a run was last counted, in
+// tokens or in cost.
+type held struct {
+	by    string
+	spent *codexUsage
+	cost  *float64
+}
+
 func safeSession(id string) bool {
 	if id == "" || len(id) > 256 || id[0] == '-' {
 		return false
@@ -46,28 +53,15 @@ func safeSession(id string) bool {
 	return true
 }
 
-func owner(c llm.Credential) string {
-	if c.Empty() {
-		return ""
-	}
-	h := sha256.New()
-	h.Write([]byte(c.Key))
-	names := make([]string, 0, len(c.Headers))
-	for k := range c.Headers {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	for _, k := range names {
-		h.Write([]byte("\x00" + k + "\x00" + c.Headers[k]))
-	}
-	return hex.EncodeToString(h.Sum(nil)[:8])
-}
-
 // ownerOf is who a session belongs to: the credential a caller brought and the
 // key the proxy knew it by, so that callers a proxy tells apart by their keys
 // do not take up each other's conversations, whatever credential they share.
-func ownerOf(ctx context.Context, c llm.Credential) string {
-	by := owner(c)
+// A credential withheld from this link still names its caller by its digest.
+func ownerOf(ctx context.Context, a *llm.Attempt) string {
+	by := a.Owner
+	if by == "" {
+		by = a.Credential.Digest()
+	}
 	if name := usage.CallerOf(ctx); name != "" {
 		return "key:" + name + "/" + by
 	}
@@ -84,16 +78,51 @@ func (p *Provider) remember(session, by string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.sessions == nil {
-		p.sessions = map[string]string{}
+		p.sessions = map[string]held{}
 	}
-	if _, held := p.sessions[session]; !held {
+	h, known := p.sessions[session]
+	if !known {
 		for len(p.order) >= maxSessions {
 			delete(p.sessions, p.order[0])
 			p.order = p.order[1:]
 		}
 		p.order = append(p.order, session)
 	}
-	p.sessions[session] = by
+	h.by = by
+	p.sessions[session] = h
+}
+
+// counted records the running total a session has reached, and reports the one
+// it had reached when a run of it was last counted here; costed does the same
+// for its cost.
+func (p *Provider) counted(session string, total codexUsage) (before codexUsage, known bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h, remembered := p.sessions[session]
+	if !remembered {
+		return codexUsage{}, false
+	}
+	if h.spent != nil {
+		before, known = *h.spent, true
+	}
+	h.spent = &total
+	p.sessions[session] = h
+	return before, known
+}
+
+func (p *Provider) costed(session string, total float64) (before float64, known bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	h, remembered := p.sessions[session]
+	if !remembered {
+		return 0, false
+	}
+	if h.cost != nil {
+		before, known = *h.cost, true
+	}
+	h.cost = &total
+	p.sessions[session] = h
+	return before, known
 }
 
 // resumable reports whether this caller may take up that session.
@@ -107,9 +136,9 @@ func (p *Provider) remember(session, by string) {
 func (p *Provider) resumable(session, by string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	issued, known := p.sessions[session]
+	h, known := p.sessions[session]
 	if !known {
 		return by == ""
 	}
-	return issued == by
+	return h.by == by
 }

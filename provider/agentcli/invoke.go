@@ -6,6 +6,7 @@ package agentcli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,10 +20,12 @@ type invocation struct {
 	Model      string
 	Prompt     string
 	System     string
+	OnFile     bool
 	SystemFile string
 	Session    string
 	Owner      string
 	Stream     bool
+	Effort     string
 }
 
 type kindSpec struct {
@@ -31,18 +34,20 @@ type kindSpec struct {
 	sessions       bool
 	sandbox        bool
 	restrictsTools bool
-	args           func(p *Provider, in invocation) []string
-	parse          func(p *Provider, line []byte, st *state) ([]*llm.Frame, error)
+	// efforts are the reasoning efforts the binary is run at, lowest first.
+	efforts []string
+	args    func(p *Provider, in invocation) []string
+	parse   func(p *Provider, line []byte, st *state) ([]*llm.Frame, error)
 }
 
 var kinds = map[Kind]kindSpec{
 	Claude: {
 		binary: "claude", systemMode: SystemFile, sessions: true,
-		restrictsTools: true, args: claudeArgs, parse: claudeParse,
+		restrictsTools: true, efforts: effortOrder[2:], args: claudeArgs, parse: claudeParse,
 	},
 	Codex: {
 		binary: "codex", systemMode: SystemPrompt, sessions: true,
-		sandbox: true, args: codexArgs, parse: codexParse,
+		sandbox: true, efforts: effortOrder, args: codexArgs, parse: codexParse,
 	},
 	Antigravity: {
 		binary: "gemini", systemMode: SystemPrompt, sessions: false,
@@ -50,8 +55,40 @@ var kinds = map[Kind]kindSpec{
 	},
 	Copilot: {
 		binary: "copilot", systemMode: SystemPrompt, sessions: true,
-		restrictsTools: true, args: copilotArgs, parse: copilotParse,
+		restrictsTools: true, efforts: effortOrder, args: copilotArgs, parse: copilotParse,
 	},
+}
+
+var effortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// effortFor is the effort a binary is run at for the one asked: the same where
+// it takes it, and otherwise the nearest below that it does, or its lowest.
+// Only a level of its own reaches its argument list.
+func effortFor(takes []string, asked llm.Effort, provider string) (string, llm.Diagnostics) {
+	if asked == "" || len(takes) == 0 {
+		return "", nil
+	}
+	note := func(detail string) llm.Diagnostics {
+		return llm.Diagnostics{{
+			Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest,
+			Severity: llm.SeverityInfo, Provider: provider, Field: "reasoning_effort",
+			Detail: detail,
+		}}
+	}
+	rank := slices.Index(effortOrder, string(asked))
+	if rank < 0 {
+		return "", note("this binary takes no effort of that name, so it was run at its own")
+	}
+	level := takes[0]
+	for _, l := range takes {
+		if slices.Index(effortOrder, l) <= rank {
+			level = l
+		}
+	}
+	if level != string(asked) {
+		return level, note("this binary takes no effort of that level, so it was run at the nearest it does")
+	}
+	return level, nil
 }
 
 func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm.Diagnostics, error) {
@@ -68,6 +105,9 @@ func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm
 	if err := refused(prompt, in.Model); err != nil {
 		return in, diags, err
 	}
+	effort, d := effortFor(kinds[p.opts.Kind].efforts, a.Request.Effort, p.ID())
+	in.Effort = effort
+	diags = append(diags, d...)
 	diags = append(diags, llm.UnsentSampling(a.Request, p.ID())...)
 	if p.toolsUnrestricted() {
 		diags = append(diags, llm.Diagnostic{
@@ -80,7 +120,7 @@ func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm
 		in.Session = ""
 	}
 	if in.Session != "" {
-		by := ownerOf(ctx, a.Credential)
+		by := ownerOf(ctx, a)
 		switch {
 		case !safeSession(in.Session):
 			in.Session = ""
@@ -101,7 +141,7 @@ func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm
 		}
 	}
 	if in.Session == "" {
-		in.Owner = ownerOf(ctx, a.Credential)
+		in.Owner = ownerOf(ctx, a)
 	}
 
 	mode := p.opts.SystemMode
@@ -109,11 +149,8 @@ func (p *Provider) prepare(ctx context.Context, a *llm.Attempt) (invocation, llm
 	case system == "" || mode == SystemOff:
 		in.System = ""
 	case (mode == SystemFile || mode == SystemArg) && p.opts.Kind == Claude:
-		path, err := p.systemFile(system)
-		if err != nil {
-			return in, diags, llm.Errorf(llm.KindInternal, "system prompt file: %v", err)
-		}
-		in.SystemFile = path
+		// Written only once the request is known to be sent.
+		in.OnFile = true
 	case mode == SystemAppend && p.opts.Kind == Claude:
 		diags = append(diags, llm.Diagnostic{
 			Code: llm.PolicyPromptOnArgv, Class: llm.ClassPolicy, Stage: llm.StageRequest,
@@ -197,9 +234,6 @@ func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, err
 	if err := a.Check(); err != nil {
 		return nil, err
 	}
-	spec := kinds[p.opts.Kind]
-	args := spec.args(p, in)
-
 	if max := a.Limits.MaxRequestBytes; max > 0 && int64(len(in.Prompt)+len(in.System)) > max {
 		return nil, &llm.Error{
 			Kind: llm.KindInvalidRequest, Code: llm.PolicyBodyTooLarge, Provider: p.ID(),
@@ -207,17 +241,30 @@ func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, err
 			Sent:    false, Retryable: true,
 		}
 	}
+	if in.OnFile {
+		path, err := p.systemFile(in.System)
+		if err != nil {
+			return nil, llm.Errorf(llm.KindInternal, "system prompt file: %v", err)
+		}
+		in.SystemFile = path
+	}
+	spec := kinds[p.opts.Kind]
+	args := spec.args(p, in)
 
 	// Named, so a call this timeout ends is not read as the caller's deadline.
-	runCtx, release := context.WithTimeoutCause(ctx, p.opts.Timeout,
+	runCtx, cancel := context.WithTimeoutCause(ctx, p.opts.Timeout,
 		fmt.Errorf("%s: the agent binary ran past its timeout of %s: %w", p.ID(), p.opts.Timeout, context.DeadlineExceeded))
+	release := func() {
+		cancel()
+		p.releaseSystemFile(in.SystemFile)
+	}
 
 	proc, err := spawn.Start(runCtx, spawn.Options{
 		Binary: p.opts.Binary, Args: args, Dir: p.opts.Dir, Env: p.opts.Env,
 		Stdin: []byte(in.Prompt), Grace: p.opts.Grace,
 	})
 	if err != nil {
-		// exec.Cmd.Start reports a context that ended before or during the
+		// spawn.Start reports a context that ended before or during the
 		// spawn as that context's own error, not a fault of the binary or the
 		// machine, and it must be read as the timeout or cancellation it is.
 		// Read before release, which would end runCtx itself and make every
@@ -231,7 +278,7 @@ func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, err
 	}
 	p.track(proc)
 
-	st := &state{owner: in.Owner}
+	st := &state{owner: in.Owner, redact: a.Redact, resumed: in.Session}
 	pr := &parser{
 		ctx: runCtx, provider: p.ID(), proc: proc, state: st, parse: spec.parse, owner: p,
 		lines:   wirecore.NewLines(httpcore.Capped(proc.Stdout(), a.Limits.MaxResponseBytes, p.ID()), a.Limits.MaxFrameBytes),
@@ -256,6 +303,9 @@ func claudeArgs(p *Provider, in invocation) []string {
 	}
 	if in.Session != "" {
 		args = append(args, "--resume", in.Session)
+	}
+	if in.Effort != "" {
+		args = append(args, "--effort", in.Effort)
 	}
 	switch {
 	case in.SystemFile != "":
@@ -284,6 +334,9 @@ func codexArgs(p *Provider, in invocation) []string {
 	if in.Model != "" {
 		args = append(args, "--model", in.Model)
 	}
+	if in.Effort != "" {
+		args = append(args, "-c", `model_reasoning_effort="`+in.Effort+`"`)
+	}
 	if in.Session != "" {
 		return append(args, "resume", in.Session, "--", "-")
 	}
@@ -291,7 +344,9 @@ func codexArgs(p *Provider, in invocation) []string {
 }
 
 func antigravityArgs(p *Provider, in invocation) []string {
-	args := []string{"-p", "-", "--output-format", "stream-json"}
+	// The prompt is read from stdin where none is given; given as "-", it is
+	// added after it.
+	args := []string{"--output-format", "stream-json"}
 	if in.Model != "" {
 		args = append(args, "--model", in.Model)
 	}
@@ -299,7 +354,9 @@ func antigravityArgs(p *Provider, in invocation) []string {
 }
 
 func copilotArgs(p *Provider, in invocation) []string {
-	args := []string{"-p", "-", "--output-format", "json", "--no-ask-user"}
+	// The prompt is read from stdin where none is given; given as "-", it is
+	// sent as written.
+	args := []string{"--output-format", "json", "--no-ask-user"}
 	if strings.EqualFold(p.opts.Tools, "all") {
 		args = append(args, "--allow-all-tools")
 	}
@@ -308,6 +365,9 @@ func copilotArgs(p *Provider, in invocation) []string {
 	}
 	if in.Session != "" {
 		args = append(args, "--resume="+in.Session)
+	}
+	if in.Effort != "" {
+		args = append(args, "--reasoning-effort", in.Effort)
 	}
 	return args
 }

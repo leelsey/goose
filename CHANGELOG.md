@@ -131,6 +131,49 @@ were left alone.
   had finished could have the run reported as cancelled, booked as an error and
   counted against the breaker. Closing the stream now ends the run's context
   only once the binary is reaped.
+- A `codex` backend's run was failed for what Codex says and goes on past: a
+  warning, which it writes as an error item, such as a model it holds no
+  metadata for or one swapped for another, and a retry, which it writes as an
+  error event. The call ended in a 502 there, a whole answer thrown away where
+  it was not streamed, and every call failed for a model name Codex warns of.
+  Each is now named as `wire.error_in_body` and the run read to its end; only
+  a turn that says it failed fails the call, in the words the run last gave
+  where the turn brings none, as does a run that said an error and left
+  without saying how its turn ended.
+- A `codex` backend's run that took a conversation up was booked for the whole
+  conversation again. Codex reports the running total of the conversation, not
+  what one run of it used, so every earlier turn was counted once more with
+  each call that resumed it. A run is now counted from where the run before it
+  left the total. Where that was not counted here, as after a restart, the
+  total cannot be divided: it is kept and marked `input_unknown` and
+  `output_unknown` rather than passed off as the run's own.
+- A `claude` backend's run that took a conversation up was booked for the cost
+  of the whole conversation: the binary reports each run's own tokens but the
+  conversation's running cost. A run is now costed from where the run before
+  it left the total, and where that was not counted here, as after a restart,
+  no cost is booked and the call is marked `price_missing`.
+- A `copilot` backend answered nothing. Copilot CLI took the `-p -` it was run
+  with as the prompt itself, so the caller's prompt never reached the model,
+  and it names its events by what they belong to, the session or the
+  assistant, none of which goose read: every answer came back empty, with no
+  session, and with a count of tokens of nought reported as measured. The
+  prompt now reaches it on stdin alone, its reasoning, calls and words are
+  read once each, whether streamed or whole, a session error fails the call in
+  its words, and the requests a run cost are not taken for tokens.
+- A `claude`, `codex` or `copilot` backend ran at its own reasoning effort
+  whatever the caller asked. Each is now run at the caller's, by its own flag
+  (`--effort`, `-c model_reasoning_effort`, `--reasoning-effort`), at the
+  nearest level below where it takes no such one, and only a level of its own
+  reaches its argument list.
+- An `antigravity` backend read the Gemini CLI's output by names it does not
+  use. The prompt it echoes back as the user's message was handed over as part
+  of the answer, a call reached the caller with no tool name or arguments, the
+  tokens of every run read as nought, and a warning it went on past failed the
+  call. It also took `-p -` as a second prompt, so every prompt reached the
+  model with a stray `-` after it. The prompt now reaches it on stdin alone,
+  its documented fields are read, a warning is noted and only a result in
+  error fails the call, and a total that counts thinking it does not break out
+  is marked `output_unknown`.
 - A backend that answered with a redirect to another host was followed there,
   and Go holds back only `Authorization` from another host: Anthropic's
   `x-api-key`, Azure's `api-key` and the prompt itself went along on a 307 or
@@ -160,6 +203,11 @@ were left alone.
   log when a hang-up's reload is refused, so a gateway token carried in it went
   with it. The error names the provider and what is wrong, and no longer
   repeats the URL, as an `[[mcp]] url` already was not.
+- An agent CLI behind a route's first link is never handed the caller's own
+  credential, so callers told apart only by the keys they brought were one
+  caller to it, and each could take up a conversation another had begun on that
+  link, or any conversation goose had not issued. The withheld credential now
+  still names its caller there, by a digest of it.
 - An agent CLI or stdio tool server that was cancelled, timed out or closed sent
   SIGINT to what it had started but SIGKILL only to itself, so a helper it left
   running that ignored SIGINT, as anything a shell runs in the background does,
@@ -176,6 +224,11 @@ were left alone.
   billed twice. What the binary left in its process group now ends as it exits,
   and a clean exit is not a failure for what something outside that group still
   holds of its stderr.
+- The file an agent CLI's system prompt was written to stayed on disk until
+  goose stopped or reloaded, one for every distinct system prompt, as large as a
+  request may be, even for a request refused as too large before anything ran.
+  It is now written only once the request is known to be sent, and removed once
+  the last run using it has ended.
 - `goose mcp` given one request longer than its 8 MiB line ceiling ended the
   session: nothing after that line was read, the calls in flight were cut off
   once their grace had passed, and the oversize request was never answered. The
@@ -1343,6 +1396,10 @@ were left alone.
 
 ### Added
 
+- `llm.Attempt.Owner` carries a digest of the credential the caller brought,
+  which `llm.Credential.Digest` gives, so a provider that keeps something per
+  caller still tells its callers apart where the credential itself is withheld
+  from it.
 - `make fuzz` covers what the backends write as well as what clients send:
   every vendor's answer crossing the proxy on its own wire, a stream from any
   upstream on each backend that streams, the tool-server endpoint and pipe,

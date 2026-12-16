@@ -66,21 +66,29 @@ func TestAnAgentsErrorIsRedactedLikeARefusal(t *testing.T) {
 	const secret = "SECRET upstream words quoting the prompt"
 	p := provider(t, Claude, "fake-claude.sh", nil)
 	for _, tc := range []struct {
-		name  string
-		parse func(*Provider, []byte, *state) ([]*llm.Frame, error)
-		line  string
-		own   bool
+		name   string
+		parse  func(*Provider, []byte, *state) ([]*llm.Frame, error)
+		before string
+		line   string
+		own    bool
 	}{
 		{name: "claude", parse: claudeParse,
 			line: `{"type":"result","subtype":"success","is_error":true,"api_error_status":400,"result":"` + secret + `","usage":{"input_tokens":3}}`},
 		{name: "codex turn", parse: codexParse, line: `{"type":"turn.failed","error":{"message":"` + secret + `"}}`},
-		{name: "codex item", parse: codexParse, line: `{"type":"item.completed","item":{"id":"i","type":"error","message":"` + secret + `"}}`},
-		{name: "antigravity", parse: antigravityParse, line: `{"type":"error","error":"` + secret + `"}`},
+		{name: "codex said", parse: codexParse, before: `{"type":"error","message":"` + secret + `"}`, line: `{"type":"turn.failed"}`},
+		{name: "antigravity", parse: antigravityParse, line: `{"type":"result","status":"error","error":{"type":"x","message":"` + secret + `"}}`},
+		{name: "antigravity said", parse: antigravityParse, before: `{"type":"error","severity":"error","message":"` + secret + `"}`, line: `{"type":"result","status":"error"}`},
 		{name: "copilot", parse: copilotParse, line: `{"type":"error","error":{"message":"` + secret + `"}}`},
 		{name: "no words", parse: codexParse, line: `{"type":"turn.failed"}`, own: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			frames, err := tc.parse(p, []byte(tc.line), &state{})
+			st := &state{}
+			if tc.before != "" {
+				if _, err := tc.parse(p, []byte(tc.before), st); err != nil {
+					t.Fatal(err)
+				}
+			}
+			frames, err := tc.parse(p, []byte(tc.line), st)
 			if err != nil {
 				t.Fatal(err)
 			}

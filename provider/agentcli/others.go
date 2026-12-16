@@ -85,6 +85,52 @@ func (u *codexUsage) neutral() llm.Usage {
 	}.Normalise()
 }
 
+func (u codexUsage) covers(b codexUsage) bool {
+	return u.InputTokens >= b.InputTokens && u.CachedInputTokens >= b.CachedInputTokens &&
+		u.OutputTokens >= b.OutputTokens && u.ReasoningOutputTokens >= b.ReasoningOutputTokens
+}
+
+func (u codexUsage) less(b codexUsage) codexUsage {
+	return codexUsage{
+		InputTokens:           u.InputTokens - b.InputTokens,
+		CachedInputTokens:     u.CachedInputTokens - b.CachedInputTokens,
+		OutputTokens:          u.OutputTokens - b.OutputTokens,
+		ReasoningOutputTokens: u.ReasoningOutputTokens - b.ReasoningOutputTokens,
+	}
+}
+
+// codexOwn is this run's share of the usage codex reports, which is the
+// running total of the whole conversation: a conversation taken up is counted
+// from where the run before it left the total, and a new one from nothing.
+// Where a conversation was taken up and that is not known here, as after a
+// restart, the total cannot be divided and is marked as holding more than this
+// run used.
+func codexOwn(p *Provider, st *state, total *codexUsage) llm.Usage {
+	if total == nil {
+		return llm.Usage{}
+	}
+	before, known := p.counted(firstNonEmpty(st.session, st.resumed), *total)
+	switch {
+	case st.spent != nil:
+		before, known = *st.spent, true
+	case st.resumed == "":
+		before, known = codexUsage{}, true
+	}
+	st.spent = total
+	if known && total.covers(before) {
+		own := total.less(before)
+		return own.neutral()
+	}
+	u := total.neutral()
+	for _, code := range []string{llm.AnomalyInputUnknown, llm.AnomalyOutputUnknown} {
+		u = u.WithAnomaly(llm.Anomaly{
+			Code:   code,
+			Detail: "the binary reports the conversation's running total, and what it had reached before this run was not counted here, so the figure includes earlier turns",
+		})
+	}
+	return u
+}
+
 func codexParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 	var evt codexEvent
 	if err := unmarshal(line, &evt, p.ID()); err != nil {
@@ -115,11 +161,9 @@ func codexParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 			st.lastWasTool = false
 			return []*llm.Frame{{Delta: []llm.Part{&llm.Thinking{Text: evt.Item.Text}}}}, nil
 		case "error":
-			st.failed = true
-			return []*llm.Frame{{Err: &llm.Error{
-				Kind: llm.KindUpstream, Provider: p.ID(), Sent: true,
-				Message: firstNonEmpty(evt.Item.Message, "the item failed"), Body: httpcore.ErrorBody([]byte(evt.Item.Message)),
-			}}}, nil
+			// An error item is a notice the run goes on past: a warning, a
+			// deprecation, a model swapped for another.
+			return binaryNotice(p, st, evt.Item.Message), nil
 		}
 		if codexToolItem[evt.Item.Type] {
 			return st.toolFrame(
@@ -140,39 +184,78 @@ func codexParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 		return nil, nil
 
 	case "turn.completed":
-		u := evt.Usage.neutral()
+		u := codexOwn(p, st, evt.Usage)
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
 		f.Stop = st.ending()
 		return []*llm.Frame{f}, nil
 
-	case "turn.failed", "error":
-		st.failed = true
-		said := firstNonEmpty(evt.Message, evt.Error.Message)
-		return []*llm.Frame{{Err: &llm.Error{
-			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
-			Message: firstNonEmpty(said, "the turn failed"), Body: httpcore.ErrorBody([]byte(said)),
-		}}}, nil
+	case "error":
+		// The run says an error and goes on: it is retrying, or it is about
+		// to say the turn failed. Its words are kept for a failure that
+		// brings none, and for a run that ends without saying which it was.
+		st.said = firstNonEmpty(evt.Message, evt.Error.Message, st.said)
+		return binaryNotice(p, st, firstNonEmpty(evt.Message, evt.Error.Message)), nil
+
+	case "turn.failed":
+		return []*llm.Frame{{Err: st.fail(p, firstNonEmpty(evt.Error.Message, evt.Message, st.said), "the turn failed")}}, nil
 	}
 	return nil, nil
 }
 
+// binaryNotice notes words the binary raised beside its answer. The note goes
+// to the ledger too, which may have been asked to hold none of the upstream's
+// words.
+func binaryNotice(p *Provider, st *state, said string) []*llm.Frame {
+	detail := firstNonEmpty(said, "the binary raised a notice with no words")
+	if st.redact {
+		detail = "the binary raised a notice beside its answer"
+	}
+	return []*llm.Frame{{Diagnostics: llm.Diagnostics{{
+		Code: llm.WireErrorInBody, Class: llm.ClassTransport, Stage: llm.StageResponse,
+		Severity: llm.SeverityInfo, Provider: p.ID(), Detail: detail,
+	}}}}
+}
+
+// antigravityEvent is a line of the Gemini CLI's stream-json output. The
+// names before the documented ones are kept, for a binary that wrote them.
 type antigravityEvent struct {
-	Type      string          `json:"type"`
-	SessionID string          `json:"session_id"`
-	Text      string          `json:"text"`
-	Content   string          `json:"content"`
-	Name      string          `json:"name"`
-	ID        string          `json:"id"`
-	Arguments json.RawMessage `json:"arguments"`
-	Error     string          `json:"error"`
-	Message   string          `json:"message"`
-	Stats     *struct {
+	Type       string          `json:"type"`
+	SessionID  string          `json:"session_id"`
+	Role       string          `json:"role"`
+	Text       string          `json:"text"`
+	Content    string          `json:"content"`
+	ToolName   string          `json:"tool_name"`
+	ToolID     string          `json:"tool_id"`
+	Parameters json.RawMessage `json:"parameters"`
+	Name       string          `json:"name"`
+	ID         string          `json:"id"`
+	Arguments  json.RawMessage `json:"arguments"`
+	Status     string          `json:"status"`
+	Error      json.RawMessage `json:"error"`
+	Message    string          `json:"message"`
+	Stats      *struct {
+		InputTokens      int `json:"input_tokens"`
+		OutputTokens     int `json:"output_tokens"`
+		Cached           int `json:"cached"`
 		PromptTokens     int `json:"prompt_tokens"`
 		CandidatesTokens int `json:"candidates_tokens"`
 		ThoughtsTokens   int `json:"thoughts_tokens"`
 		CachedTokens     int `json:"cached_tokens"`
 		TotalTokens      int `json:"total_tokens"`
 	} `json:"stats"`
+}
+
+// failure is the words an error gives, as a string or as an object's message.
+func (evt antigravityEvent) failure() string {
+	var said string
+	if json.Unmarshal(evt.Error, &said) == nil {
+		return said
+	}
+	var obj struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(evt.Error, &obj)
+	return obj.Message
 }
 
 func antigravityParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
@@ -188,36 +271,53 @@ func antigravityParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error)
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session}}, nil
 
 	case "message":
+		// The prompt it was given comes back first as the user's message.
 		text := firstNonEmpty(evt.Text, evt.Content)
-		if text == "" {
+		if text == "" || evt.Role == "user" {
 			return nil, nil
 		}
 		st.lastWasTool = false
 		return []*llm.Frame{{Delta: []llm.Part{&llm.Text{Text: text}}}}, nil
 
 	case "tool_use":
-		return st.toolFrame(evt.ID, evt.Name, evt.Arguments), nil
+		args := evt.Parameters
+		if len(args) == 0 {
+			args = evt.Arguments
+		}
+		return st.toolFrame(firstNonEmpty(evt.ToolID, evt.ID), firstNonEmpty(evt.ToolName, evt.Name), args), nil
 
 	case "result":
+		if evt.Status == "error" {
+			return []*llm.Frame{{Err: st.fail(p, firstNonEmpty(evt.failure(), st.said), "the invocation failed")}}, nil
+		}
 		u := llm.Usage{}
-		if evt.Stats != nil {
+		if n := evt.Stats; n != nil {
+			prompt := max(n.InputTokens, n.PromptTokens)
 			u = llm.RawUsage{
-				Prompt: evt.Stats.PromptTokens, Completion: evt.Stats.CandidatesTokens,
-				Reasoning: evt.Stats.ThoughtsTokens, CacheRead: evt.Stats.CachedTokens,
+				Prompt: prompt, Completion: max(n.OutputTokens, n.CandidatesTokens),
+				Reasoning: n.ThoughtsTokens, CacheRead: max(n.Cached, n.CachedTokens),
 				ReasoningOutsideCompletion: true, Reported: true,
 			}.Normalise()
+			// A total past what it breaks out holds what it does not, its
+			// thinking among it, which output alone leaves out of the bill.
+			if n.ThoughtsTokens == 0 && n.TotalTokens > u.Total {
+				u = u.WithAnomaly(llm.Anomaly{
+					Code:   llm.AnomalyOutputUnknown,
+					Detail: "the binary's total counts more than the input and output it breaks out, such as thinking it does not name",
+				})
+			}
 		}
 		f := &llm.Frame{Usage: &u, TurnEnd: true, Session: st.session}
 		f.Stop = st.ending()
 		return []*llm.Frame{f}, nil
 
 	case "error":
-		st.failed = true
-		said := firstNonEmpty(evt.Error, evt.Message)
-		return []*llm.Frame{{Err: &llm.Error{
-			Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
-			Message: firstNonEmpty(said, "the invocation failed"), Body: httpcore.ErrorBody([]byte(said)),
-		}}}, nil
+		// It warns, or says a turn went wrong, and goes on to say how the run
+		// ended. Its words are kept for a failure that brings none, and for a
+		// run that ends without saying.
+		said := firstNonEmpty(evt.Message, evt.failure())
+		st.said = firstNonEmpty(said, st.said)
+		return binaryNotice(p, st, said), nil
 	}
 	return nil, nil
 }
@@ -225,6 +325,9 @@ func antigravityParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error)
 type copilotEvent struct {
 	Type         string          `json:"type"`
 	SessionID    string          `json:"session_id"`
+	Session      string          `json:"sessionId"`
+	Data         json.RawMessage `json:"data"`
+	ExitCode     *int            `json:"exitCode"`
 	ThreadID     string          `json:"thread_id"`
 	ID           string          `json:"id"`
 	Text         string          `json:"text"`
@@ -281,11 +384,15 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 	if err := unmarshal(line, &evt, p.ID()); err != nil {
 		return nil, err
 	}
-	if id := firstNonEmpty(evt.SessionID, evt.ThreadID); id != "" {
+	data := evt.data()
+	if id := firstNonEmpty(evt.SessionID, evt.ThreadID, evt.Session, data.SessionID); id != "" {
 		st.began(p, id)
 	}
+	if frames, ok := copilotSessionEvent(p, evt, data, st); ok {
+		return frames, nil
+	}
 	switch evt.Type {
-	case "session.started", "session.start", "session", "ready", "thread.started", "init":
+	case "session.started", "session.start", "session.resume", "session", "ready", "thread.started", "init":
 		return []*llm.Frame{{Role: llm.RoleAssistant, Session: st.session}}, nil
 
 	case "message_start":
@@ -361,7 +468,9 @@ func copilotParse(p *Provider, line []byte, st *state) ([]*llm.Frame, error) {
 	case "completion", "completed", "complete", "done", "finished", "end", "turn.completed", "result",
 		"message_delta", "message_stop":
 		u := llm.Usage{}
-		if evt.Usage != nil {
+		// A line may report what the run cost in requests alone, which says
+		// nothing of the tokens it used.
+		if n := evt.Usage; n != nil && n.InputTokens+n.PromptTokens+n.OutputTokens+n.TotalTokens > 0 {
 			prompt := evt.Usage.InputTokens
 			if prompt == 0 {
 				prompt = evt.Usage.PromptTokens

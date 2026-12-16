@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1070,22 +1071,23 @@ func TestAModelThatReadsAsAFlagIsRefused(t *testing.T) {
 // Tools is false because none of these binaries takes a caller's tool
 // definitions: they run their own, and a caller that offers tools is told they
 // were dropped. Thinking is false because none of them is given a thinking
-// setting, so a caller that asks for one is told rather than ignored.
+// setting, so a caller that asks for one is told rather than ignored; an
+// effort reaches those that take one.
 func TestTheCapabilitiesAreWhatTheBinariesTake(t *testing.T) {
-	for _, kind := range []Kind{Claude, Codex, Antigravity, Copilot} {
+	for kind, effort := range map[Kind]bool{Claude: true, Codex: true, Antigravity: false, Copilot: true} {
 		caps := provider(t, kind, "fake-echo-args.sh", nil).Capabilities()
 		if caps.Tools || caps.ToolChoice || caps.MCPServers {
 			t.Errorf("%s: caps = %+v: no tool definition reaches the binary", kind, caps)
 		}
-		if caps.Thinking || caps.Effort {
-			t.Errorf("%s: caps = %+v: no thinking setting reaches the binary", kind, caps)
+		if caps.Thinking || caps.Effort != effort {
+			t.Errorf("%s: caps = %+v: a thinking setting reaches no binary, and an effort only one that takes it", kind, caps)
 		}
 	}
 }
 
 func TestOneCallersSessionIsNotAnothersToResume(t *testing.T) {
 	p := provider(t, Claude, "fake-claude.sh", nil)
-	p.remember("sess-42", owner(llm.Credential{Key: "tenant-a"}))
+	p.remember("sess-42", llm.Credential{Key: "tenant-a"}.Digest())
 
 	req := hello()
 	a := attempt(req)
@@ -1121,7 +1123,7 @@ func TestOneKeysSessionIsNotAnothersToResume(t *testing.T) {
 	p := provider(t, Claude, "fake-claude.sh", nil)
 	a := usage.WithCaller(context.Background(), "tenant-a")
 	b := usage.WithCaller(context.Background(), "tenant-b")
-	p.remember("sess-42", ownerOf(a, llm.Credential{Key: "dummy"}))
+	p.remember("sess-42", ownerOf(a, &llm.Attempt{Credential: llm.Credential{Key: "dummy"}}))
 	for _, c := range []struct {
 		ctx     context.Context
 		session string
@@ -1194,6 +1196,8 @@ func TestTheCodexArgumentsParse(t *testing.T) {
 		{"a fresh session", invocation{Model: "gpt-5"}},
 		{"a resumed one", invocation{Model: "gpt-5", Session: "00000000-0000-0000-0000-000000000000"}},
 		{"no model", invocation{}},
+		{"an effort", invocation{Model: "gpt-5", Effort: "xhigh"}},
+		{"an effort, resumed", invocation{Effort: "low", Session: "00000000-0000-0000-0000-000000000000"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := codexArgs(&Provider{}, tc.in)
@@ -1367,8 +1371,8 @@ func TestNoStopIsMadeUpAfterAnyBinarySaidItFailed(t *testing.T) {
 		parse func(*Provider, []byte, *state) ([]*llm.Frame, error)
 		lines []string
 	}{
-		"codex item":     {codexParse, []string{`{"type":"item.completed","item":{"id":"i","type":"error","message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`}},
-		"gemini":         {antigravityParse, []string{`{"type":"error","error":"no"}`, `{"type":"result","stats":{"prompt_tokens":1}}`}},
+		"codex":          {codexParse, []string{`{"type":"error","message":"no"}`, `{"type":"turn.failed","error":{"message":"no"}}`, `{"type":"turn.completed","usage":{"input_tokens":1}}`}},
+		"gemini":         {antigravityParse, []string{`{"type":"error","severity":"error","message":"no"}`, `{"type":"result","status":"error","error":{"type":"x","message":"no"},"stats":{"input_tokens":1}}`}},
 		"copilot":        {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"completed","usage":{"input_tokens":1}}`}},
 		"copilot stated": {copilotParse, []string{`{"type":"error","error":{"message":"no"}}`, `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":1}}`}},
 	} {
@@ -1418,5 +1422,166 @@ func TestLeavingARunEarlyIsNoFailure(t *testing.T) {
 		if err := s.Close(); err != nil || s.Err() != nil {
 			t.Fatalf("run %d: closing after the reader left failed: %v, %v", i, err, s.Err())
 		}
+	}
+}
+
+// withHelper is a provider in front of a binary whose tool left a helper
+// running, and where that helper's pid will be.
+func withHelper(t *testing.T, env ...string) (*Provider, string) {
+	t.Helper()
+	pidfile := filepath.Join(t.TempDir(), "helper.pid")
+	p := provider(t, Claude, "fake-claude-helper.sh", func(o *Options) {
+		o.Env = append(append(os.Environ(), "GOOSE_TEST_PIDFILE="+pidfile), env...)
+		o.Grace = 300 * time.Millisecond
+	})
+	return p, pidfile
+}
+
+func helperPid(t *testing.T, pidfile string) int {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		b, _ := os.ReadFile(pidfile)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 0 {
+			t.Cleanup(func() { _ = exec.Command("kill", "-9", strconv.Itoa(pid)).Run() })
+			return pid
+		}
+	}
+	t.Fatal("the helper never said where it was")
+	return 0
+}
+
+// helperRunning says the helper is still there a moment after the run ended.
+func helperRunning(pid int) bool {
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if exec.Command("kill", "-0", strconv.Itoa(pid)).Run() != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// A run cancelled, out of time or left early ends what its binary started,
+// though that ignores the hint the binary is given.
+func TestARunCutShortEndsWhatItsBinaryStarted(t *testing.T) {
+	for _, how := range []string{"cancelled", "timed out", "closed"} {
+		t.Run(how, func(t *testing.T) {
+			p, pidfile := withHelper(t, "GOOSE_TEST_SLOW=1")
+			if how == "timed out" {
+				p.opts.Timeout = 300 * time.Millisecond
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s, err := p.Stream(ctx, attempt(hello()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Prime(); err != nil {
+				t.Fatal(err)
+			}
+			pid := helperPid(t, pidfile)
+			time.Sleep(200 * time.Millisecond)
+			switch how {
+			case "cancelled":
+				cancel()
+				_, _ = wirecore.Fold(s, wirecore.FoldOptions{})
+			case "timed out":
+				_, _ = wirecore.Fold(s, wirecore.FoldOptions{})
+			}
+			_ = s.Close()
+			if helperRunning(pid) {
+				t.Fatalf("%s: the helper the binary started, %d, outlived the run", how, pid)
+			}
+		})
+	}
+}
+
+// A binary asked to stop part-way through its answer was cut short, though it
+// exits 0 when interrupted: the run reads as the timeout or the cancellation
+// it was, not as an answer that came to its end or a backend's failure.
+func TestARunInterruptedPartWayIsCutShortThoughItsBinaryExitsCleanly(t *testing.T) {
+	for _, tc := range []struct {
+		how  string
+		want llm.ErrorKind
+	}{{"timed out", llm.KindTimeout}, {"cancelled", llm.KindCancelled}} {
+		t.Run(tc.how, func(t *testing.T) {
+			p := provider(t, Claude, "fake-claude-cut-clean.sh", func(o *Options) {
+				o.Grace = time.Second
+				if tc.want == llm.KindTimeout {
+					o.Timeout = 300 * time.Millisecond
+				}
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.want == llm.KindCancelled {
+				time.AfterFunc(300*time.Millisecond, cancel)
+			}
+			s, err := p.Stream(ctx, attempt(hello()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			_, err = wirecore.Fold(s, wirecore.FoldOptions{})
+			if e := llm.AsError(err); e == nil || e.Kind != tc.want {
+				t.Fatalf("err = %v: a run %s part-way is not its answer's end", err, tc.how)
+			}
+		})
+	}
+}
+
+// A binary that answered in full and exited cleanly has succeeded, and at once,
+// whatever a helper it left behind still holds of its output; the helper ends
+// with it where it can be reached.
+func TestARunIsWholeThoughItsBinaryLeftAHelperHoldingItsOutput(t *testing.T) {
+	for _, hold := range []string{"stdout", "stderr", "escaped"} {
+		t.Run(hold, func(t *testing.T) {
+			p, pidfile := withHelper(t, "GOOSE_TEST_HOLD="+hold)
+			p.opts.Timeout = 5 * time.Second
+			start := time.Now()
+			resp, err := p.Complete(context.Background(), attempt(hello()))
+			took := time.Since(start)
+			pid := helperPid(t, pidfile)
+			if err != nil || resp == nil || !resp.Whole || llm.TextOf(resp.Choices[0].Message.Content) != "done" {
+				t.Fatalf("resp = %+v, err = %v: a run that answered and exited cleanly failed", resp, err)
+			}
+			if took > 2*time.Second {
+				t.Fatalf("took %v: the run was held open by what its binary left behind", took)
+			}
+			if hold != "escaped" && helperRunning(pid) {
+				t.Fatalf("the helper the binary left, %d, outlived the run", pid)
+			}
+		})
+	}
+}
+
+// A system prompt's file is there for the run it was written for and goes with
+// it, and one for a request refused before it ran is never written.
+func TestASystemPromptFileLastsAsLongAsItsRun(t *testing.T) {
+	tmp := t.TempDir()
+	p := provider(t, Claude, "fake-claude-system-file.sh", func(o *Options) { o.TempDir = tmp })
+	for i := range 3 {
+		req := hello()
+		system := "be brief " + strconv.Itoa(i)
+		req.System = []llm.Part{&llm.Text{Text: system}}
+		resp, err := p.Complete(context.Background(), attempt(req))
+		if err != nil || llm.TextOf(resp.Choices[0].Message.Content) != system {
+			t.Fatalf("resp = %+v, err = %v: the binary did not read its system prompt", resp, err)
+		}
+	}
+	req := hello()
+	req.System = []llm.Part{&llm.Text{Text: strings.Repeat("x", 4096)}}
+	a := attempt(req)
+	a.Limits.MaxRequestBytes = 1024
+	if _, err := p.Complete(context.Background(), a); llm.AsError(err) == nil || llm.AsError(err).Code != llm.PolicyBodyTooLarge {
+		t.Fatalf("err = %v", err)
+	}
+	var left []string
+	_ = filepath.WalkDir(tmp, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			left = append(left, filepath.Base(path))
+		}
+		return nil
+	})
+	if len(left) > 0 {
+		t.Fatalf("left on disk once every run had ended: %v", left)
 	}
 }

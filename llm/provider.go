@@ -5,6 +5,8 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"log/slog"
 	"net/http"
@@ -130,7 +132,11 @@ type Attempt struct {
 	Session string
 
 	Credential Credential
-	Tools      []Tool
+	// Owner is the Digest of the credential the caller brought, kept where
+	// that credential is withheld from this backend, so that one keeping
+	// something per caller still tells its callers apart.
+	Owner string
+	Tools []Tool
 
 	Policy   LossPolicy
 	Recorder Recorder
@@ -225,6 +231,25 @@ type Credential struct {
 }
 
 func (c Credential) Empty() bool { return c.Key == "" && len(c.Headers) == 0 }
+
+// Digest names a credential without carrying it: the same credential always
+// gives the same digest, and none is given for no credential.
+func (c Credential) Digest() string {
+	if c.Empty() {
+		return ""
+	}
+	h := sha256.New()
+	h.Write([]byte(c.Key))
+	names := make([]string, 0, len(c.Headers))
+	for k := range c.Headers {
+		names = append(names, k)
+	}
+	slices.Sort(names)
+	for _, k := range names {
+		h.Write([]byte("\x00" + k + "\x00" + c.Headers[k]))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
 
 type Limits struct {
 	MaxRequestBytes  int64

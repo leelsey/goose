@@ -16,7 +16,12 @@ import (
 )
 
 type state struct {
-	session  string
+	session string
+	// resumed is the session the run was started to take up, if any, and
+	// spent the running total its last turn reported, where the binary
+	// reports one.
+	resumed  string
+	spent    *codexUsage
 	owner    string
 	toolIdx  int
 	openTool bool
@@ -26,7 +31,16 @@ type state struct {
 	failed bool
 	// framed says a turn framed as Anthropic's began and has not said it
 	// ended, so the run's end makes up no stop for it: it was cut short.
-	framed      bool
+	framed bool
+	// said is the last error the binary said and went on past, and redact
+	// says its words are kept from what the ledger is handed.
+	said   string
+	redact bool
+	// seen holds what a binary streamed in pieces before repeating it whole,
+	// with the index of a call among them, and callFailed says the model call
+	// a turn made last failed.
+	seen        map[string]int
+	callFailed  bool
 	turnOpen    bool
 	streamed    bool
 	msg         string
@@ -52,6 +66,16 @@ func (st *state) toolFrame(id, name string, args json.RawMessage) []*llm.Frame {
 	return []*llm.Frame{{Delta: []llm.Part{&llm.ToolUse{
 		ID: id, Name: name, Args: args, Index: &idx,
 	}}}}
+}
+
+// fail records that the binary said the run failed, in its words or, where it
+// gave none, in goose's own.
+func (st *state) fail(p *Provider, said, own string) *llm.Error {
+	st.failed = true
+	return &llm.Error{
+		Kind: llm.KindUpstream, Provider: p.ID(), Sent: true, Retryable: true,
+		Message: firstNonEmpty(said, own), Body: httpcore.ErrorBody([]byte(said)),
+	}
 }
 
 func (st *state) ending() llm.StopReason {
@@ -99,7 +123,13 @@ func (pr *parser) next() (*llm.Frame, error) {
 				}
 				return nil, httpcore.ReadError(pr.ctx, pr.provider, err)
 			}
-			if err := pr.exit(); err != nil {
+			err := pr.exit()
+			// A run that said an error and ended without saying its turn
+			// completed failed for that error, however it exited.
+			if st := pr.state; st.said != "" && !st.finished && !st.failed && pr.ctx.Err() == nil {
+				return nil, st.fail(pr.owner, st.said, "")
+			}
+			if err != nil {
 				return nil, err
 			}
 			if stop := pr.state.ending(); stop != llm.StopNone {
