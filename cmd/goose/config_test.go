@@ -1501,6 +1501,27 @@ func TestABaseURLThatCannotTakeAPathIsRefused(t *testing.T) {
 	}
 }
 
+// A gateway's token often travels in its URL, so a refused base_url is named
+// by its provider and its fault and not repeated, as an [[mcp]] url is not:
+// the refusal reaches stderr at start and the log on a reload.
+func TestARefusedBaseURLIsNotRepeated(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://gw.example/v1?key=ZZSECRET": "query",
+		"gw.example/v1?key=ZZSECRET":         "scheme",
+		"https://user:ZZSECRET@/v1":          "no host",
+	} {
+		cfg := defaults()
+		cfg.Providers = []Provider{{ID: "gw", Kind: "compatible", BaseURL: base}}
+		err := cfg.validate(true)
+		if err == nil || !strings.Contains(err.Error(), `"gw"`) || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: err = %v, want the provider named and %q", base, err, want)
+		}
+		if strings.Contains(err.Error(), "ZZSECRET") {
+			t.Fatalf("err = %v: the url's token reached the error", err)
+		}
+	}
+}
+
 // A region is spliced into the host a call and its credential are sent to,
 // so anything a region's name lacks could send them somewhere else.
 func TestARegionIsARegionsName(t *testing.T) {

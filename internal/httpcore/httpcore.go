@@ -41,7 +41,7 @@ func NewClient(headerTimeout time.Duration) *http.Client {
 	if tr.MaxIdleConns < IdleConnsPerHost {
 		tr.MaxIdleConns = IdleConnsPerHost * 4
 	}
-	return &http.Client{Transport: tr}
+	return &http.Client{Transport: tr, CheckRedirect: sameOrigin}
 }
 
 type Attempted func(err *llm.Error, elapsed time.Duration)

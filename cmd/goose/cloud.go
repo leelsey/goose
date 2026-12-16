@@ -19,7 +19,42 @@ import (
 	"github.com/leelsey/goose/provider/vertex"
 )
 
+// What the environment, a shared file or the runtime holds is the workload's
+// own, and goes only where its vendor's usual key would: the vendor's own host
+// over TLS, or a base URL typed with -u. What an entry's own options name goes
+// wherever it points, as a key named in api_key does.
+const (
+	awsWithheld = "no AWS credentials from the environment, the shared file or the runtime are sent to base_url, " +
+		"which is not AWS's own host; name them in options.access_key_id and options.secret_access_key, or options.profile, to send them there"
+	googleWithheld = "no token from GOOGLE_APPLICATION_CREDENTIALS or the metadata server is sent to base_url, " +
+		"which is not Google's own host; name one in options.access_token or options.credentials_file to send it there"
+)
+
+// withheldCloud is the note for a vertex or bedrock entry whose base_url the
+// workload's own credentials do not go to, and that names none of its own.
+func (p Provider) withheldCloud() string {
+	if p.typed || vendorHost(p.Kind, p.BaseURL) {
+		return ""
+	}
+	id := p.ID
+	if id == "" {
+		id = p.Kind
+	}
+	switch p.Kind {
+	case "vertex":
+		if p.Options["access_token"] == "" && p.Options["credentials_file"] == "" {
+			return fmt.Sprintf("provider %q: %s", id, googleWithheld)
+		}
+	case "bedrock":
+		if p.Options["profile"] == "" && (p.Options["access_key_id"] == "" || p.Options["secret_access_key"] == "") {
+			return fmt.Sprintf("provider %q: %s", id, awsWithheld)
+		}
+	}
+	return ""
+}
+
 func awsCredentials(p Provider, getenv func(string) string) bedrock.CredentialSource {
+	own := p.typed || vendorHost("bedrock", p.BaseURL)
 	explicit := bedrock.Credentials{
 		AccessKeyID:     p.Options["access_key_id"],
 		SecretAccessKey: p.Options["secret_access_key"],
@@ -84,6 +119,9 @@ func awsCredentials(p Provider, getenv func(string) string) bedrock.CredentialSo
 		}
 		if chosen != "" {
 			return profile(chosen)
+		}
+		if !own {
+			return bedrock.Credentials{}, errors.New("aws credentials: " + awsWithheld)
 		}
 		env := bedrock.Credentials{
 			AccessKeyID:     getenv("AWS_ACCESS_KEY_ID"),
@@ -244,18 +282,34 @@ func googleToken(p Provider, getenv func(string) string, readFile func(string) (
 	if tok := p.Options["access_token"]; tok != "" {
 		return vertex.StaticToken(tok), "", nil
 	}
+	own := p.typed || vendorHost("vertex", p.BaseURL)
+	withheld := vertex.TokenFunc(func(context.Context) (string, error) {
+		return "", errors.New("google credentials: " + googleWithheld)
+	})
 	// A key named outright is the identity the operator chose, and Google's own
 	// libraries never put the metadata server's account in its place: that one
 	// would sign for the key's project as somebody else.
 	keyFile := firstNonEmpty(p.Options["credentials_file"], getenv("GOOGLE_APPLICATION_CREDENTIALS"))
 	if keyFile == "" {
+		if !own {
+			return withheld, "", nil
+		}
 		return vertex.MetadataToken(nil, getenv("GCE_METADATA_HOST")), "", nil
 	}
 	data, err := readFile(keyFile)
 	if err != nil {
 		return nil, "", fmt.Errorf("google credentials %s: %w", keyFile, err)
 	}
-	return vertex.ServiceAccountToken(data, nil)
+	source, project, err := vertex.ServiceAccountToken(data, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	// The project the environment's key names still addresses the calls; only
+	// its token is kept back.
+	if !own && p.Options["credentials_file"] == "" {
+		return withheld, project, nil
+	}
+	return source, project, nil
 }
 
 func firstNonEmpty(vals ...string) string {

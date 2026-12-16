@@ -220,7 +220,9 @@ else, so the runtime's role is reached only when no profile is named. One named 
 same way, so a pod whose role STS refuses never signs as its node; STS is asked at the region's own
 endpoint, or at `AWS_ENDPOINT_URL_STS` over HTTPS or to a local address. A Vertex key named by
 `options.credentials_file` or `GOOGLE_APPLICATION_CREDENTIALS` is used or refused too, and the
-metadata server is asked only when none is named.
+metadata server is asked only when none is named. All of this holds where `base_url` is left alone
+or is Google's or AWS's own host over TLS; anywhere else, only what the entry's own options name is
+sent, as with a vendor's usual key variable below.
 
 A chain walks on when a link fails for a reason the next one might not share: a refused or expired
 credential, a model that backend does not serve, a rate limit, an outage. It stops where walking on
@@ -239,7 +241,12 @@ the rest, is sent only to that vendor's own host over TLS or to a base URL typed
 provider whose `base_url` points anywhere else, a gateway included, gets a key only from `api_key`
 or `api_key_env`, and a variable held back is named on stderr. OpenAI's regional hosts, such as
 `eu.api.openai.com`, count as its own, as do Azure's government (`*.openai.azure.us`) and China
-(`*.openai.azure.cn`) clouds, and an Azure `options.resource` is judged by the host it builds.
+(`*.openai.azure.cn`) clouds, and an Azure `options.resource` is judged by the host it builds. The
+credentials a Vertex or Bedrock entry finds for itself, in the environment, the shared AWS file or
+the runtime, go the same way: only to a `googleapis.com` host or one of Bedrock's own under
+`amazonaws.com` over TLS, or to a typed `-u`, so a `base_url` anywhere else, an API Gateway stage
+included, needs `options.access_token` or `options.credentials_file` on Vertex, or a key pair or
+`options.profile` on Bedrock.
 
 Every request is named by `X-Request-Id`: the one a client or a proxy in front sent, where it is
 letters, digits and `.`, `_`, `:` or `-`, up to 128 of them, or a fresh one. The answer, the log

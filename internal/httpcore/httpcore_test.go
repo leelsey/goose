@@ -420,3 +420,58 @@ func TestARequestForACallerAlreadyGoneWasNotSent(t *testing.T) {
 		t.Fatalf("err = %+v: nothing was made for a caller already gone", e)
 	}
 }
+
+// A redirect to another origin is not followed: Go keeps back Authorization
+// from another host, but not a vendor's own key header, nor the body on a 307.
+func TestARedirectOffTheOriginTakesNoKeyWithIt(t *testing.T) {
+	reached := false
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+	}))
+	defer other.Close()
+	// The same server by another name is another origin to the client.
+	elsewhere := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+	calls := 0
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Redirect(w, r, elsewhere+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer first.Close()
+
+	c := &Caller{Provider: "p", HTTP: NewClient(0), MaxRetries: 2, Backoff: time.Millisecond}
+	_, err := c.Do(context.Background(), Request{
+		URL: first.URL + "/v1/messages", Body: []byte(`{"prompt":"secret"}`),
+		Header: http.Header{"X-Api-Key": {"sk-secret"}},
+	})
+	if reached {
+		t.Fatal("the key and the body went to the origin the redirect named")
+	}
+	e := llm.AsError(err)
+	if e == nil || e.Status != http.StatusTemporaryRedirect || e.Retryable || calls != 1 {
+		t.Fatalf("err = %+v after %d calls: the redirect is the backend's answer, and asking again would meet it again", e, calls)
+	}
+}
+
+// A redirect that stays within the origin is followed as before.
+func TestARedirectWithinTheOriginIsFollowed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/old" {
+			http.Redirect(w, r, "/new", http.StatusPermanentRedirect)
+			return
+		}
+		if r.Header.Get("X-Api-Key") != "sk-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	resp, err := (&Caller{Provider: "p", HTTP: NewClient(0)}).Do(context.Background(), Request{
+		URL: srv.URL + "/old", Body: []byte(`{}`), Header: http.Header{"X-Api-Key": {"sk-secret"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+}

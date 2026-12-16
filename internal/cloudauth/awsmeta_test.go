@@ -125,6 +125,33 @@ func TestInstanceCredentialsUseASessionToken(t *testing.T) {
 	}
 }
 
+// A container behind a hop limit of one never hears the answer to the token's
+// PUT, while the older service still answers the reads. The PUT took the whole
+// budget, so the reads it falls back to never had any.
+func TestAnInstanceThatNeverAnswersForATokenIsStillRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut:
+			<-r.Context().Done()
+		case r.URL.Path == "/latest/meta-data/iam/security-credentials/":
+			_, _ = w.Write([]byte("role-one\n"))
+		case strings.HasSuffix(r.URL.Path, "/role-one"):
+			_, _ = w.Write([]byte(`{"AccessKeyId":"AK","SecretAccessKey":"SK","Token":"ST"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	creds, err := InstanceCredentials(srv.Client(), srv.URL, nil)(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.AccessKeyID != "AK" || creds.SessionToken != "ST" {
+		t.Fatalf("creds = %+v", creds)
+	}
+}
+
 func TestFirstWorkingCredentialsReportsEveryFailure(t *testing.T) {
 	fail := func(msg string) CredentialSource {
 		return func(context.Context) (Creds, error) { return Creds{}, errTest(msg) }

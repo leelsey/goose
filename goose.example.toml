@@ -136,7 +136,9 @@ base_url = "http://127.0.0.1:11434"
 # options.secret_access_key and options.session_token, a profile named outright
 # as options.profile, and the shared file read from somewhere other than
 # ~/.aws/credentials as options.credentials_file — a relative path resolved
-# beside this one.
+# beside this one. A base_url off Bedrock's own hosts (bedrock*.<region> under
+# amazonaws.com or amazonaws.com.cn, or an interface endpoint to one, over
+# https) takes only the options' keys or profile.
 # [[provider]]
 # id = "bedrock"
 # kind = "bedrock"
@@ -147,7 +149,9 @@ base_url = "http://127.0.0.1:11434"
 # either model or options.publisher is required. A service-account key can be
 # named as options.credentials_file, a relative path resolved beside this one,
 # in place of GOOGLE_APPLICATION_CREDENTIALS, and a token already minted can be
-# given outright as options.access_token, ahead of either.
+# given outright as options.access_token, ahead of either. A base_url off
+# Google's own hosts (*.googleapis.com, over https) takes only
+# options.access_token or options.credentials_file.
 # [[provider]]
 # id = "vertex"
 # kind = "vertex"

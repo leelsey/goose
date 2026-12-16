@@ -131,6 +131,35 @@ were left alone.
   had finished could have the run reported as cancelled, booked as an error and
   counted against the breaker. Closing the stream now ends the run's context
   only once the binary is reaped.
+- A backend that answered with a redirect to another host was followed there,
+  and Go holds back only `Authorization` from another host: Anthropic's
+  `x-api-key`, Azure's `api-key` and the prompt itself went along on a 307 or
+  308. Every upstream client goose builds now follows a redirect only within the
+  origin the request was sent to; one that leaves it is answered with the
+  redirect itself, which is not asked again.
+- An EC2 instance role could not be read from a container behind the metadata
+  service's default hop limit of one where the instance still allowed IMDSv1:
+  the answer to the token's PUT never arrives there, and waiting for it took the
+  whole five seconds the reads it falls back to needed. The token is now waited
+  for a second, as the AWS SDKs do, and the reads have the rest.
+- A `vertex` or `bedrock` provider sent the workload's own credentials to
+  whatever `base_url` it named, plain HTTP included, although a vendor's usual
+  key goes only to that vendor's own host: Google's token from
+  `GOOGLE_APPLICATION_CREDENTIALS` or the metadata server, and AWS's keys,
+  profile, web identity, container or instance role, the session token among
+  what travelled. They now go only to Google's hosts or Bedrock's own over
+  TLS, private endpoints included, or to a base URL typed with `-u`: any host
+  under `googleapis.com`, and under `amazonaws.com` or `amazonaws.com.cn` a
+  `bedrock` service in a region or an interface endpoint to one, since much
+  else there, an API Gateway stage or a bucket, is a customer's. A credential
+  the entry's own options name, `options.access_token` or
+  `options.credentials_file` on Vertex, a key pair or `options.profile` on
+  Bedrock, goes wherever it points, and one held back is named on stderr.
+- A refused provider `base_url`, one with no scheme or host or with a query,
+  was repeated whole in the error, which goes to stderr at start and into the
+  log when a hang-up's reload is refused, so a gateway token carried in it went
+  with it. The error names the provider and what is wrong, and no longer
+  repeats the URL, as an `[[mcp]] url` already was not.
 - An agent CLI run that ended without saying why was refused when asked for
   whole, even where the caller's policy allows a missing finish reason, as a
   stream of the same run is not.
@@ -1546,7 +1575,9 @@ were left alone.
   ahead of `AWS_PROFILE`, the shared file and the runtime role. A Vertex key
   named by `options.credentials_file` or `GOOGLE_APPLICATION_CREDENTIALS` that
   cannot be exchanged fails rather than falling back to the metadata server.
-  Negative durations, a `base_url` carrying a query or fragment, an `[[mcp]]
+  A Vertex or Bedrock entry whose `base_url` is off Google's or Bedrock's own
+  host over TLS needs its credential in its options. Negative durations, a
+  `base_url` carrying a query or fragment, an `[[mcp]]
   url` without a scheme or host, a Bedrock or Vertex region outside
   `[a-z0-9-]`, an Azure resource outside letters, digits and hyphens, and,
   under `-check`, a `[usage] log` whose directory is missing are refused;

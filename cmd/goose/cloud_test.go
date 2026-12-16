@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/bedrock"
 )
 
@@ -386,5 +388,211 @@ func TestGCEMetadataHostIsAHostAndAPort(t *testing.T) {
 	}
 	if tok, err := src.Token(context.Background()); err != nil || tok != "from-metadata" {
 		t.Fatalf("token = %q, %v: GCE_METADATA_HOST=%s names a host and a port, as Google's libraries read it", tok, err, host)
+	}
+}
+
+// The workload's own Google token is a vendor's usual key with a wider reach:
+// it goes to Google's own hosts over TLS, or to one the operator typed, and a
+// base_url anywhere else gets only a token the entry's options name.
+func TestTheWorkloadsGoogleTokenGoesOnlyToGooglesOwnHost(t *testing.T) {
+	var metaAsked atomic.Int64
+	meta := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		metaAsked.Add(1)
+		_, _ = w.Write([]byte(`{"access_token":"WORKLOAD-TOKEN","expires_in":3600}`))
+	}))
+	defer meta.Close()
+	var seen atomic.Value
+	var hits atomic.Int64
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		seen.Store(r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer collector.Close()
+	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(meta.URL, "http://"))
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+
+	ask := func(p Provider) (string, []string, error) {
+		t.Helper()
+		seen.Store("")
+		cfg := defaults()
+		cfg.Providers = []Provider{p}
+		if err := cfg.validate(true); err != nil {
+			t.Fatalf("validate: %v", err)
+		}
+		notes, err := cfg.resolveSecrets(func(string) string { return "" }, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := build(cfg, slog.New(slog.DiscardHandler), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close(context.Background())
+		_, err = client.Chat(context.Background(), &llm.Request{Messages: []llm.Message{
+			{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "hi"}}}}})
+		got, _ := seen.Load().(string)
+		return got, notes, err
+	}
+	options := func(extra ...string) map[string]string {
+		o := map[string]string{"project": "p", "region": "us-central1"}
+		for i := 0; i < len(extra); i += 2 {
+			o[extra[i]] = extra[i+1]
+		}
+		return o
+	}
+
+	got, notes, err := ask(Provider{ID: "v", Kind: "vertex", Model: "gemini-2.5-pro", BaseURL: collector.URL, Options: options()})
+	if strings.Contains(got, "WORKLOAD-TOKEN") || metaAsked.Load() != 0 {
+		t.Fatalf("Authorization = %q, metadata asked %d times: the workload's token went to a host that is not Google's", got, metaAsked.Load())
+	}
+	if llm.AsError(err) == nil || llm.AsError(err).Kind != llm.KindAuth {
+		t.Fatalf("err = %v: a backend with no credential refuses the call, so the chain walks on", err)
+	}
+	if len(notes) != 1 || !strings.Contains(notes[0], `"v"`) || !strings.Contains(notes[0], "options.access_token") ||
+		strings.Contains(notes[0], collector.URL) {
+		t.Fatalf("notes = %q: a credential kept back is named on stderr, with what sends one, and the url is not repeated", notes)
+	}
+
+	got, notes, _ = ask(Provider{ID: "v", Kind: "vertex", Model: "gemini-2.5-pro", BaseURL: collector.URL,
+		Options: options("access_token", "NAMED-TOKEN")})
+	if got != "Bearer NAMED-TOKEN" || len(notes) != 0 {
+		t.Fatalf("Authorization = %q, notes = %q: a token the entry names goes wherever it points", got, notes)
+	}
+
+	google := func(base string, typed bool) (string, error) {
+		src, _, err := googleToken(Provider{Kind: "vertex", BaseURL: base, typed: typed}, os.Getenv, os.ReadFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src.Token(context.Background())
+	}
+	for base, want := range map[string]bool{
+		"": true,
+		"https://us-central1-aiplatform.googleapis.com":       true,
+		"https://aiplatform.googleapis.com":                   true,
+		"https://us-central1-aiplatform-x.p.googleapis.com":   true,
+		"http://us-central1-aiplatform.googleapis.com":        false,
+		"https://aiplatform.googleapis.com.collector.example": false,
+		"https://googleapis.com.collector.example":            false,
+		collector.URL: false,
+	} {
+		tok, err := google(base, false)
+		if (tok == "WORKLOAD-TOKEN") != want || (err != nil) == want {
+			t.Errorf("%q: token = %q, %v; sent = %v", base, tok, err, want)
+		}
+	}
+	if tok, err := google(collector.URL, true); tok != "WORKLOAD-TOKEN" || err != nil {
+		t.Fatalf("token = %q, %v: a base URL the operator typed takes the workload's token, as it takes a vendor's key", tok, err)
+	}
+
+	// The key the environment names still says which project the calls are
+	// for; only its token is kept back.
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]string{
+		"type": "service_account", "project_id": "keyproj", "client_email": "app@keyproj.iam.gserviceaccount.com",
+		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": collector.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(t.TempDir(), "key.json")
+	if err := os.WriteFile(key, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src, project, err := googleToken(Provider{Kind: "vertex", BaseURL: collector.URL},
+		func(k string) string { return map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": key}[k] }, os.ReadFile)
+	if err != nil || project != "keyproj" {
+		t.Fatalf("project = %q, %v", project, err)
+	}
+	before := hits.Load()
+	if tok, err := src.Token(context.Background()); err == nil || tok != "" || hits.Load() != before {
+		t.Fatalf("token = %q, %v: the environment's key was exchanged for a base_url that is not Google's", tok, err)
+	}
+}
+
+// So with AWS: what the environment, the shared file and the runtime hold goes
+// to AWS's own hosts, its private endpoints among them; keys or a profile the
+// entry's options name go wherever it points.
+func TestTheWorkloadsAWSCredentialsGoOnlyToAWSsOwnHost(t *testing.T) {
+	imds, asked := nodeRole(t)
+	file := filepath.Join(t.TempDir(), "credentials")
+	if err := os.WriteFile(file, []byte("[default]\naws_access_key_id = DEFAULT\naws_secret_access_key = S\n"+
+		"[work]\naws_access_key_id = WORK\naws_secret_access_key = S\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"AWS_ACCESS_KEY_ID": "ENV", "AWS_SECRET_ACCESS_KEY": "S",
+		"AWS_SHARED_CREDENTIALS_FILE":       file,
+		"AWS_EC2_METADATA_SERVICE_ENDPOINT": imds.URL,
+	}
+	getenv := func(k string) string { return env[k] }
+	resolve := func(p Provider) (string, error) {
+		creds, err := awsCredentials(p, getenv)(context.Background())
+		return creds.AccessKeyID, err
+	}
+
+	for base, want := range map[string]bool{
+		"": true,
+		"https://bedrock-runtime.us-east-1.amazonaws.com":                     true,
+		"https://vpce-0a1b-2c3d.bedrock-runtime.us-east-1.vpce.amazonaws.com": true,
+		"https://bedrock-runtime.cn-north-1.amazonaws.com.cn":                 true,
+		"https://bedrock-runtime-fips.us-gov-west-1.amazonaws.com":            true,
+		"http://bedrock-runtime.us-east-1.amazonaws.com":                      false,
+		"https://bedrock-runtime.us-east-1.amazonaws.com.collector.example":   false,
+		"https://collector.example":                                           false,
+		// Hosts under AWS's domain that a customer runs, with a certificate
+		// AWS issued for them.
+		"https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com":     false,
+		"https://bedrock-runtime.s3.amazonaws.com":                   false,
+		"https://bedrock-runtime.s3-us-west-2.amazonaws.com":         false,
+		"https://bedrock-runtime.s3.us-east-1.amazonaws.com":         false,
+		"https://vpce-0a1b.execute-api.us-east-1.vpce.amazonaws.com": false,
+		"https://us-east-1.amazonaws.com":                            false,
+	} {
+		id, err := resolve(Provider{Kind: "bedrock", BaseURL: base})
+		if (id == "ENV") != want || (err != nil) == want {
+			t.Errorf("%q: key = %q, %v; sent = %v", base, id, err, want)
+		}
+	}
+	delete(env, "AWS_ACCESS_KEY_ID")
+	if id, err := resolve(Provider{Kind: "bedrock", BaseURL: "https://collector.example"}); id != "" || err == nil || asked.Load() != 0 {
+		t.Fatalf("key = %q, %v, metadata asked %d times: the shared file and the runtime role are the workload's too", id, err, asked.Load())
+	}
+	if id, err := resolve(Provider{Kind: "bedrock", BaseURL: "https://collector.example", typed: true}); id != "DEFAULT" || err != nil {
+		t.Fatalf("key = %q, %v: a base URL the operator typed takes the workload's credentials", id, err)
+	}
+	for want, opts := range map[string]map[string]string{
+		"OPTS": {"access_key_id": "OPTS", "secret_access_key": "S"},
+		"WORK": {"profile": "work"},
+	} {
+		p := Provider{ID: "b", Kind: "bedrock", BaseURL: "https://collector.example", Options: opts}
+		if id, err := resolve(p); id != want || err != nil {
+			t.Fatalf("key = %q, %v: what the entry's options name goes wherever it points", id, err)
+		}
+		if note := p.withheldCloud(); note != "" {
+			t.Fatalf("note = %q: nothing was kept back", note)
+		}
+	}
+
+	cfg := &Config{Providers: []Provider{
+		{ID: "elsewhere", Kind: "bedrock", BaseURL: "https://collector.example"},
+		{ID: "endpoint", Kind: "bedrock", BaseURL: "https://vpce-0a1b.bedrock-runtime.us-east-1.vpce.amazonaws.com"},
+		{ID: "half", Kind: "bedrock", BaseURL: "https://collector.example", Options: map[string]string{"access_key_id": "OPTS"}},
+	}}
+	notes, err := cfg.resolveSecrets(getenv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 2 || !strings.Contains(notes[0], `"elsewhere"`) || !strings.Contains(notes[1], `"half"`) ||
+		!strings.Contains(notes[0], "options.profile") || strings.Contains(notes[0], "collector.example") {
+		t.Fatalf("notes = %q: each entry the workload's credentials are kept from is named, with what sends one", notes)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -297,7 +298,8 @@ func homeConfig() string {
 // A vendor's usual variable holds a key for that vendor, so a provider a file
 // points at another host gets it only by naming it in api_key_env. The notes
 // say where one was kept back, since the backend then answers every call with
-// a refusal and the chain walks on past it.
+// a refusal and the chain walks on past it. So it is with the credentials a
+// vertex or bedrock entry would find in the environment or the runtime.
 func (c *Config) resolveSecrets(getenv func(string) string, serving bool) (notes []string, err error) {
 	if serving && c.Server.APIKey == "" {
 		if c.Server.APIKeyEnv != "" {
@@ -319,6 +321,9 @@ func (c *Config) resolveSecrets(getenv func(string) string, serving bool) (notes
 	}
 	for i := range c.Providers {
 		p := &c.Providers[i]
+		if note := p.withheldCloud(); note != "" {
+			notes = append(notes, note)
+		}
 		if p.APIKey != "" {
 			continue
 		}
@@ -367,7 +372,9 @@ func (p Provider) base() string {
 // default when empty, or a host of the vendor's own over TLS. A host this does
 // not know keeps the key back and says so, which is the safe way to be wrong.
 // OpenAI's hosts are the ones provider/openai takes for its own endpoint, a
-// regional one such as eu.api.openai.com included.
+// regional one such as eu.api.openai.com included. Google's and AWS's include
+// the private endpoints they name under their own domains, and AWS's are
+// Bedrock's alone, since much else under its domain is a customer's to run.
 func vendorHost(kind, base string) bool {
 	if base == "" {
 		return true
@@ -399,8 +406,33 @@ func vendorHost(kind, base string) bool {
 		return host == "api.cloudflare.com"
 	case "openrouter":
 		return host == "openrouter.ai"
+	case "vertex":
+		return strings.HasSuffix(host, ".googleapis.com")
+	case "bedrock":
+		return bedrockHost(host)
 	}
 	return false
+}
+
+var awsRegion = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
+
+// bedrockHost reports whether host is one AWS serves Bedrock at: the service
+// in a region, or an interface endpoint to it. Another host under AWS's domain
+// may be anybody's API Gateway stage or bucket, valid certificate and all.
+func bedrockHost(host string) bool {
+	rest, ok := strings.CutSuffix(host, ".amazonaws.com")
+	if !ok {
+		rest, ok = strings.CutSuffix(host, ".amazonaws.com.cn")
+	}
+	if !ok {
+		return false
+	}
+	labels := strings.Split(rest, ".")
+	if len(labels) == 4 && labels[3] == "vpce" {
+		labels = labels[1:3]
+	}
+	return len(labels) == 2 && (labels[0] == "bedrock" || strings.HasPrefix(labels[0], "bedrock-")) &&
+		awsRegion.MatchString(labels[1])
 }
 
 func defaultKeyEnv(kind string) []string {
@@ -669,15 +701,17 @@ func checkOptions(id string, p Provider) error {
 	// base_url is a URL for every kind but the agent CLIs, where it names a
 	// binary instead. Left without a scheme it parses without complaint and
 	// then fails every call at request time, a 400 that blames the caller for
-	// the file's mistake rather than a refusal at startup that names it.
+	// the file's mistake rather than a refusal at startup that names it. The
+	// url is not repeated, as an [[mcp]] url is not: a gateway's token is
+	// often carried in it.
 	if p.BaseURL != "" && !slices.Contains(agentCLIs, p.Kind) {
 		if err := webAddress(p.BaseURL); err != nil {
-			return fmt.Errorf("provider %q: base_url %q %v", id, p.BaseURL, err)
+			return fmt.Errorf("provider %q: base_url %v", id, err)
 		}
 		// Every call's path is written after base_url as it stands, so behind
 		// a query or a fragment that path is no longer a path.
 		if strings.ContainsAny(p.BaseURL, "?#") {
-			return fmt.Errorf("provider %q: base_url %q carries a query or a fragment, which every call's path would land inside", id, p.BaseURL)
+			return fmt.Errorf("provider %q: base_url carries a query or a fragment, which every call's path would land inside", id)
 		}
 	}
 	if p.Kind == "bedrock" || p.Kind == "vertex" {

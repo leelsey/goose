@@ -23,6 +23,10 @@ const (
 	instanceHost    = "http://169.254.169.254"
 	metadataTimeout = 5 * time.Second
 	tokenTTL        = "21600"
+	// tokenTimeout is the token's share of metadataTimeout, as the AWS SDKs
+	// give it: a container behind a hop limit of one never hears the answer
+	// to the PUT, and the older service still answers the reads after it.
+	tokenTimeout = time.Second
 )
 
 type expiring struct {
@@ -243,6 +247,8 @@ func InstanceCredentials(client *http.Client, host string, now func() time.Time)
 }
 
 func imdsToken(ctx context.Context, client *http.Client, host string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, host+"/latest/api/token", nil)
 	if err != nil {
 		return "", err
