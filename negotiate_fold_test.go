@@ -116,6 +116,41 @@ func TestTheInputCeilingWeighsEverythingTheCallerSends(t *testing.T) {
 	}
 }
 
+// What travels beside the turns, and beside a part inside one, is sent as
+// surely as the turns are, so the ceiling weighs it too.
+func TestTheInputCeilingWeighsWhatTravelsBesideTheTurns(t *testing.T) {
+	big := strings.Repeat("x", 1<<20)
+	raw := json.RawMessage(`"` + big + `"`)
+	turn := func(p llm.Part) []llm.Message {
+		return []llm.Message{{Role: llm.RoleUser, Content: []llm.Part{p}}}
+	}
+	caps := llm.Capabilities{
+		MaxInputBytes: 4096, ResponseFormat: true, ImageIn: true, FileTypes: []string{"*/*"},
+		Tools: true, ToolChoice: true, ToolResults: true, Extensions: []string{"anthropic"},
+	}
+	for name, req := range map[string]*llm.Request{
+		"response schema": {Messages: []llm.Message{user("hi")}, ResponseFormat: &llm.ResponseFormat{Type: "json_schema", Schema: raw}},
+		"response name":   {Messages: []llm.Message{user("hi")}, ResponseFormat: &llm.ResponseFormat{Type: "json_schema", Name: big}},
+		"stop sequences":  {Messages: []llm.Message{user("hi")}, Stop: []string{big}},
+		"betas":           {Messages: []llm.Message{user("hi")}, Betas: []string{big}},
+		"tool choice":     {Messages: []llm.Message{user("hi")}, ToolChoice: &llm.ToolChoice{Mode: llm.ToolSpecific, Name: big}},
+		"tool choice among": {Messages: []llm.Message{user("hi")},
+			ToolChoice: &llm.ToolChoice{Mode: llm.ToolRequired, Among: []string{big}}},
+		"text extra":     {Messages: turn(&llm.Text{Text: "hi", Extra: map[string]json.RawMessage{"citations": raw}, ExtraFrom: "anthropic"})},
+		"file extra":     {Messages: turn(&llm.File{MIME: "application/pdf", Data: []byte("%PDF"), Extra: map[string]json.RawMessage{"context": raw}, ExtraFrom: "anthropic"})},
+		"text signature": {Messages: turn(&llm.Text{Text: "hi", Signature: big})},
+		"call signature": {Messages: []llm.Message{user("hi"), {Role: llm.RoleAssistant, Content: []llm.Part{
+			&llm.ToolUse{ID: "c", Name: "f", Args: json.RawMessage(`{}`), Signature: big}}}}},
+		"image signature": {Messages: turn(&llm.Image{MIME: "image/png", Data: []byte("\x89PNG"), Signature: big})},
+		"file signature":  {Messages: turn(&llm.File{MIME: "application/pdf", Data: []byte("%PDF"), Signature: big})},
+	} {
+		req.Model = "m"
+		if a, err := plan(req, caps); err == nil || !a.has(llm.PolicyBodyTooLarge) {
+			t.Errorf("%s: err = %v: a megabyte weighed nothing against a four-kilobyte ceiling", name, err)
+		}
+	}
+}
+
 // The keys are the caller's to name, so the diagnostic built from them is the
 // caller's to size, and it is written to the ledger once per link of a chain.
 func TestTheDroppedFieldListIsBounded(t *testing.T) {

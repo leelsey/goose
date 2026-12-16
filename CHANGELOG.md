@@ -351,6 +351,26 @@ were left alone.
   log when a hang-up's reload is refused, so a gateway token carried in it went
   with it. The error names the provider and what is wrong, and no longer
   repeats the URL, as an `[[mcp]] url` already was not.
+- An unstreamed answer's ledger row held only what was noted of its request.
+  What the answer itself said, such as an error a backend reported beside it or
+  a block its adapter could not read, reached the caller and not the row, and an
+  answer refused for what the caller's wire has no field for was booked with no
+  word of what refused it. The row now says what the answer says, and what
+  refused it, as a streamed answer's row already did.
+- A stream whose caller's context ended while its reader was busy for longer
+  than the grace was booked as abandoned with nothing counted, though the stream
+  held what the backend had reported, and the stream the reader still held went
+  on to say otherwise. The row now books what the stream had reported by then,
+  marked as not the whole bill, and the stream is settled to that row.
+- A provider that failed every call with the same error value had that value
+  written on by every call: the route, the link and the links skipped were added
+  to it, so it grew call by call and was written from several calls at once.
+  The chain now says those things on its own copy.
+- The input ceiling a backend declares did not weigh a structured answer's
+  schema or name, stop sequences, beta flags, the tools a tool choice names,
+  what a vendor wrote beside a text or a file, or a part's signature, so a
+  megabyte of any of them walked past a four-kilobyte wall. They are weighed
+  now.
 - An agent CLI behind a route's first link is never handed the caller's own
   credential, so callers told apart only by the keys they brought were one
   caller to it, and each could take up a conversation another had begun on that

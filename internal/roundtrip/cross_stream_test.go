@@ -162,3 +162,57 @@ func TestGeminiParallelToolCallsReachAnOpenAIClientApart(t *testing.T) {
 		t.Fatalf("arguments = %v", args)
 	}
 }
+
+// Gemini streams parallel calls a chunk each, and names none of them. Two of
+// one function reach an OpenAI client under ids of their own, or its results
+// could not say which call each answers.
+func TestGeminiParallelCallsOfOneToolReachAnOpenAIClientUnderIDsOfTheirOwn(t *testing.T) {
+	backend, emit := sseBackend(t, "text/event-stream")
+	emit([]string{
+		"data: " + `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"city":"Paris"}}}]},"index":0}]}` + "\n\n",
+		"data: " + `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"city":"Rome"}}}]},"index":0}]}` + "\n\n",
+		"data: " + `{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":2}}` + "\n\n",
+	})
+	p, err := google.New(google.Options{ID: "up", BaseURL: backend.URL, APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := front(t, p, openaichat.New(openaichat.Options{}))
+	resp, err := srv.Client().Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	ids := map[int]string{}
+	for _, line := range strings.Split(string(body), "\n") {
+		data, ok := strings.CutPrefix(line, "data: ")
+		if !ok || data == "[DONE]" {
+			continue
+		}
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					ToolCalls []struct {
+						Index int    `json:"index"`
+						ID    string `json:"id"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+			} `json:"choices"`
+		}
+		if json.Unmarshal([]byte(data), &chunk) != nil {
+			continue
+		}
+		for _, ch := range chunk.Choices {
+			for _, tc := range ch.Delta.ToolCalls {
+				if tc.ID != "" {
+					ids[tc.Index] = tc.ID
+				}
+			}
+		}
+	}
+	if len(ids) != 2 || ids[0] == ids[1] {
+		t.Fatalf("call ids = %v: two calls reached the client under one id\n%s", ids, body)
+	}
+}

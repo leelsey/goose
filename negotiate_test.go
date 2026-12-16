@@ -334,6 +334,37 @@ func TestClientKeyDoesNotFollowAFailover(t *testing.T) {
 	}
 }
 
+// Callers told apart by the credentials they bring are told apart by an agent
+// CLI behind the route's first link too, where the credential itself is
+// withheld from it: one does not take up a conversation another began there.
+func TestAWithheldCredentialStillNamesItsCaller(t *testing.T) {
+	down := &failing{capped{id: "api", caps: llm.Capabilities{Streaming: true, Candidates: 1}}}
+	c, err := New(
+		WithProvider(down), WithProvider(agentCLI(t, nil)),
+		WithRoutes(route.Rule{Name: "chain", Match: route.Always(),
+			Chain: []route.Target{{Provider: "api"}, {Provider: "cli"}}}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Chat(context.Background(), req(), WithCredential(llm.Credential{Key: "sk-tenant-a"})); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key     string
+		resumed bool
+	}{{"sk-tenant-a", true}, {"sk-tenant-b", false}} {
+		resp, err := c.Chat(context.Background(), req(),
+			WithCredential(llm.Credential{Key: tc.key}), WithSession("sess-42"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resumed := !resp.Diagnostics.Has(llm.CapSessionElsewhere); resumed != tc.resumed {
+			t.Fatalf("%s: resumed = %v, want %v", tc.key, resumed, tc.resumed)
+		}
+	}
+}
+
 func TestClientKeyTravelsBetweenBackendsOfTheSameVendor(t *testing.T) {
 	first := &failing{capped{id: "primary", caps: llm.Capabilities{Streaming: true, KeyScheme: llm.SchemeAnthropic}}}
 	second := &capped{id: "secondary", caps: llm.Capabilities{Streaming: true, KeyScheme: llm.SchemeAnthropic}}
@@ -840,6 +871,11 @@ func TestWhatTheCallersFormatCannotReadIsRefusedAtTheDoor(t *testing.T) {
 	r.Thinking = &llm.ThinkingConfig{Enabled: true}
 	if _, err := c.Chat(context.Background(), r, WithRenders(one)); err == nil {
 		t.Fatal("thinking a format cannot carry would be billed and not delivered")
+	}
+	r = req()
+	r.Thinking = &llm.ThinkingConfig{Enabled: true, Hidden: true}
+	if _, err := c.Chat(context.Background(), r, WithRenders(one)); err != nil {
+		t.Fatalf("thinking asked for hidden was refused for not being delivered: %v", err)
 	}
 
 	r = req()

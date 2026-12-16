@@ -77,7 +77,7 @@ func (c *Client) countOn(ctx context.Context, dec route.Decision, i int, req *ll
 		return 0, nil, llm.Errorf(llm.KindOverloaded, "%s has been failing and was skipped", target.Provider), true
 	}
 	failed := func(err error) (int, llm.Diagnostics, *llm.Error, bool) {
-		e := llm.AsError(err)
+		e := owned(err)
 		e.Provider, e.Model = target.Provider, a.Model
 		return 0, nil, e, refusedUnsent(e)
 	}

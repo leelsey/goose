@@ -12,6 +12,7 @@ import (
 
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/agentcli"
+	"github.com/leelsey/goose/route"
 	"github.com/leelsey/goose/usage"
 )
 
@@ -193,5 +194,30 @@ func TestAnUnstreamedCLIRowSaysWhatItsRunSaid(t *testing.T) {
 	rows := mem.Records()
 	if len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.WireNoFinish) {
 		t.Fatalf("rows = %+v: the row does not say the run gave no finish", rows)
+	}
+}
+
+// A binary that answered and exited cleanly, leaving a helper holding its
+// output, has served the call, which is not asked again of the next link.
+func TestAnAnswerAnAgentCLIGaveIsNotAskedOfTheNextLink(t *testing.T) {
+	bin, err := filepath.Abs(filepath.Join("provider", "agentcli", "testdata", "fake-claude-helper.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hold := range []string{"stdout", "stderr"} {
+		cli := agentCLI(t, func(o *agentcli.Options) {
+			o.Binary, o.Timeout, o.Grace = bin, 5*time.Second, 300*time.Millisecond
+			o.Env = append(os.Environ(), "GOOSE_TEST_HOLD="+hold, "GOOSE_TEST_PIDFILE="+filepath.Join(t.TempDir(), "pid"))
+		})
+		next := &capped{id: "next", caps: full()}
+		c, err := New(WithProvider(cli), WithProvider(next), WithRoutes(route.Rule{Name: "chain", Match: route.Always(),
+			Chain: []route.Target{{Provider: "cli"}, {Provider: "next"}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := c.Chat(context.Background(), req())
+		if err != nil || next.seen != nil || resp.Provider != "cli" {
+			t.Fatalf("%s: err = %v, next asked = %v: an answered run was sent again", hold, err, next.seen != nil)
+		}
 	}
 }

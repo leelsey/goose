@@ -5,18 +5,21 @@ package goose
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/provider/anthropic"
+	"github.com/leelsey/goose/provider/openai"
 	"github.com/leelsey/goose/route"
 	"github.com/leelsey/goose/usage"
 )
@@ -99,6 +102,49 @@ func TestAClosedStreamBooksTheFiguresRatherThanTheFallback(t *testing.T) {
 	}
 	if rows[0].Usage.Prompt != 7 || rows[0].Usage.Completion != 3 {
 		t.Fatalf("usage = %+v: the row that knows the figures is the one to keep", rows[0].Usage)
+	}
+}
+
+// A reader whose context ended while it was busy with a frame for longer than
+// the grace is booked as having abandoned the stream, with what the stream
+// had reported by then, and the stream it still holds says the same.
+func TestAnAbandonedStreamIsBookedWithWhatItHadReported(t *testing.T) {
+	p := &stub{id: "one", frames: []*llm.Frame{
+		{Usage: &llm.Usage{Prompt: 50, Reported: true}},
+		{Delta: []llm.Part{&llm.Text{Text: "a"}}},
+		{Delta: []llm.Part{&llm.Text{Text: "b"}}},
+		{Stop: llm.StopEnd, Usage: &llm.Usage{Prompt: 50, Completion: 9, Reported: true}, TurnEnd: true},
+	}}
+	mem := usage.NewMemory()
+	c, _ := New(WithProvider(p), WithUsage(mem))
+	c.abandon = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s, err := c.Stream(ctx, req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := true
+	for range s.Frames() {
+		if first {
+			first = false
+			cancel()
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	_ = s.Close()
+	rows := mem.Records()
+	if len(rows) != 1 || rows[0].Outcome != llm.OutcomeCancelled {
+		t.Fatalf("rows = %+v: the call is booked once, as abandoned", rows)
+	}
+	if u := rows[0].Usage; u.Prompt != 50 || !u.Reported {
+		t.Fatalf("usage = %+v: what the stream had reported was not booked", u)
+	}
+	if got := s.Usage(); got.Prompt != rows[0].Usage.Prompt || got.Completion != rows[0].Usage.Completion {
+		t.Fatalf("stream usage = %+v, row = %+v: the stream says other than the ledger", got, rows[0].Usage)
+	}
+	if held := s.Attempts(); len(held) != 1 || held[0].Outcome != rows[0].Outcome {
+		t.Fatalf("attempts = %+v: the stream holds another row than the ledger", held)
 	}
 }
 
@@ -1271,5 +1317,153 @@ func TestAnAnswersOwnDiagnosticOutlastsTheRequestsNotes(t *testing.T) {
 	}
 	if !slices.ContainsFunc(resp.Diagnostics, func(d llm.Diagnostic) bool { return d.Field == "server_tool_use" }) {
 		t.Fatalf("diagnostics = %d: the answer's own was taken for one of the request's", len(resp.Diagnostics))
+	}
+}
+
+// An unstreamed answer's own notes, such as a block its adapter could not
+// read, reach its row as a streamed answer's do.
+func TestAnAnswersOwnNotesReachItsRowStreamedOrNot(t *testing.T) {
+	own := llm.Diagnostic{Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageDecode,
+		Severity: llm.SeverityLoss, Field: "server_tool_use", Detail: "a block this model has no shape for was dropped"}
+	for _, stream := range []bool{false, true} {
+		mem := usage.NewMemory()
+		c, _ := New(WithProvider(&remarking{echoing: echoing{capped: capped{id: "p"}}, own: own}), WithUsage(mem))
+		if stream {
+			s, err := c.Stream(context.Background(), req())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range s.Frames() {
+			}
+			_ = s.Close()
+		} else if _, err := c.Chat(context.Background(), req()); err != nil {
+			t.Fatal(err)
+		}
+		if rows := mem.Records(); len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.DropUnknownBlock) {
+			t.Fatalf("stream %v: rows = %+v: the answer's own loss is not on its row", stream, rows)
+		}
+	}
+}
+
+// An adapter that reads an error beside an answer notes it on the answer, and
+// the row of a call that ended in that answer says so too.
+func TestAnErrorBesideAnAnswerReachesTheLedger(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"x","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"half"},"finish_reason":"stop"}],`+
+			`"error":{"message":"the gateway failed partway"},"usage":{"prompt_tokens":10,"completion_tokens":2}}`)
+	}))
+	defer srv.Close()
+	p, _ := openai.New(openai.Options{ID: "openai", BaseURL: srv.URL, APIKey: "k"})
+	mem := usage.NewMemory()
+	c, _ := New(WithProvider(p), WithUsage(mem))
+	resp, err := c.Chat(context.Background(), req())
+	if err != nil || !resp.Diagnostics.Has(llm.WireErrorInBody) {
+		t.Fatalf("err = %v, resp = %+v", err, resp)
+	}
+	if rows := mem.Records(); len(rows) != 1 || !llm.Diagnostics(rows[0].Diags).Has(llm.WireErrorInBody) {
+		t.Fatalf("rows = %+v: the ledger says nothing of the error the backend answered beside its answer", rows)
+	}
+}
+
+// sameFailure fails every call with the one error value it holds, as a
+// provider failing with a sentinel does, and keeps nothing else.
+type sameFailure struct {
+	id  string
+	err *llm.Error
+}
+
+func (f sameFailure) ID() string                     { return f.id }
+func (f sameFailure) Capabilities() llm.Capabilities { return llm.Capabilities{Streaming: true} }
+func (f sameFailure) Complete(context.Context, *llm.Attempt) (*llm.Response, error) {
+	return nil, f.err
+}
+func (f sameFailure) Stream(context.Context, *llm.Attempt) (*llm.Stream, error) { return nil, f.err }
+func (f sameFailure) CountTokens(context.Context, *llm.Attempt) (int, error)    { return 0, f.err }
+
+// What the chain says on a failure, the route and the links it skipped, is
+// said on its own copy: a provider that hands every call the same error value
+// does not see it grow call by call, nor is it written from several calls at
+// once. The caller's failure still reads as the provider's.
+func TestAProvidersFailureIsNotWrittenThrough(t *testing.T) {
+	// Too large for this backend, which is not held against it, so the link
+	// stays in the chain while the one before it is skipped.
+	shared := &llm.Error{Kind: llm.KindInvalidRequest, Status: http.StatusRequestEntityTooLarge, Message: "too large", Sent: true}
+	down := sameFailure{id: "down", err: &llm.Error{Kind: llm.KindUpstream, Message: "down", Sent: true, Retryable: true}}
+	c, err := New(WithProvider(down), WithProvider(sameFailure{id: "busy", err: shared}),
+		WithRoutes(route.Rule{Name: "r", Match: route.Always(), Chain: []route.Target{{Provider: "down"}, {Provider: "busy"}}}),
+		WithBreaker(Breaker{Failures: 1, Cooldown: time.Hour}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = c.Chat(context.Background(), req())
+
+	errs := make(chan error, 60)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			_, err := c.Chat(context.Background(), req())
+			errs <- err
+			_, err = c.Stream(context.Background(), req())
+			errs <- err
+			_, _, err = c.CountTokens(context.Background(), req())
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	if shared.Route != "" || shared.Provider != "" || len(shared.Diagnostics) != 0 {
+		t.Fatalf("shared = %+v: the provider's own error was written through", shared)
+	}
+	for err := range errs {
+		var e *llm.Error
+		if !errors.Is(err, shared) || !errors.As(err, &e) || e.Status != shared.Status || e.Message != shared.Message {
+			t.Fatalf("err = %v: the caller no longer reads the provider's failure", err)
+		}
+		if e.Route != "r" || !llm.Diagnostics(e.Diagnostics).Has(llm.PolicyBreakerOpen) {
+			t.Fatalf("err = %+v: the failure lost what the chain says on it", e)
+		}
+	}
+}
+
+// drawing answers with an image.
+type drawing struct{ capped }
+
+func (d *drawing) Complete(context.Context, *llm.Attempt) (*llm.Response, error) {
+	return &llm.Response{
+		Choices: []llm.Choice{{Message: llm.Message{Content: []llm.Part{&llm.Image{MIME: "image/png", Data: []byte("\x89PNG")}}}, Stop: llm.StopEnd}},
+		Usage:   llm.Usage{Prompt: 10, Completion: 2, Reported: true},
+	}, nil
+}
+
+// An answer refused once it came back, for what its destination has no field
+// for, is still served and billed, and its row says what refused it, streamed
+// or not.
+func TestARefusedAnswersRowSaysWhatRefusedIt(t *testing.T) {
+	strict := WithLossPolicy(llm.LossPolicy{Strict: true})
+	noImages := WithRenders(llm.Renders{Thinking: true, ToolCalls: true})
+	for _, stream := range []bool{false, true} {
+		mem := usage.NewMemory()
+		c, _ := New(WithProvider(&drawing{capped{id: "p"}}), WithUsage(mem), strict)
+		var err error
+		if stream {
+			s, serr := c.Stream(context.Background(), req(), noImages)
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			for range s.Frames() {
+			}
+			err = s.Err()
+			_ = s.Close()
+		} else {
+			_, err = c.Chat(context.Background(), req(), noImages)
+		}
+		if e := llm.AsError(err); e == nil || e.Kind != llm.KindLoss {
+			t.Fatalf("stream %v: err = %v", stream, err)
+		}
+		rows := mem.Records()
+		if len(rows) != 1 || rows[0].Outcome != llm.OutcomeOK || !llm.Diagnostics(rows[0].Diags).Has(llm.DropImage) {
+			t.Fatalf("stream %v: rows = %+v: the row of a refused answer does not say what was lost", stream, rows)
+		}
 	}
 }

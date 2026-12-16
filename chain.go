@@ -84,7 +84,7 @@ func (c *Client) prepare(
 	// the next link may carry it whole.
 	refuse := func(lerr error) (*pending, *llm.Error) {
 		c.breaker.abandoned(target.Provider, pr)
-		e := llm.AsError(lerr)
+		e := owned(lerr)
 		e.Provider, e.Model = target.Provider, a.Model
 		book(rejected(e))
 		return nil, e
@@ -116,7 +116,7 @@ func (c *Client) prepare(
 	release, waited, gerr := c.acquire(ctx, p, due)
 	if gerr != nil {
 		c.breaker.abandoned(target.Provider, pr)
-		e := llm.AsError(gerr)
+		e := owned(gerr)
 		e.Provider = target.Provider
 		a.Note(saturated(target.Provider, e))
 		rec := rejected(e)
@@ -186,6 +186,15 @@ func owes(last, e *llm.Error, behind bool) bool {
 
 func reached(e *llm.Error) bool { return e.Sent || e.Kind == llm.KindTransport }
 
+// owned is a failure a provider handed back, as a copy of the chain's own.
+// The chain names the link and the route on it and adds what it skipped, and
+// a provider may hand the same value to every call it fails.
+func owned(err error) *llm.Error {
+	e := *llm.AsError(err)
+	e.Diagnostics = slices.Clone(e.Diagnostics)
+	return &e
+}
+
 func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption) (*llm.Response, error) {
 	cc := c.config(false, opts)
 	dec, err := c.plan(req, cc)
@@ -233,7 +242,7 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		}
 
 		if cerr != nil {
-			e := llm.AsError(cerr)
+			e := owned(cerr)
 			if resp == nil && e.Sent {
 				// The request went, so the vendor may well have billed it.
 				// Nobody counted it, which is not the same as it having cost
@@ -269,13 +278,23 @@ func (c *Client) Chat(ctx context.Context, req *llm.Request, opts ...CallOption)
 		}
 
 		c.breaker.succeeded(target.Provider)
+		answered(resp, pend)
+		own := resp.Diagnostics
+		lost := a.Renders.Unrendered(resp)
+		// The row says what the answer says, and, where the answer is refused,
+		// what it would have lost on its way out, as a stream's row does.
 		rec.Sent, rec.Outcome = true, llm.OutcomeOK
+		rec.Diagnostics = llm.Diagnostics(nil).Add(slices.Concat(own, skipped, *pend.diags)...)
+		if a.Policy.Check(slices.Concat(rec.Diagnostics, lost)) != nil {
+			for _, d := range lost {
+				rec.Diagnostics = rec.Diagnostics.Add(a.Policy.Apply(d))
+			}
+		}
 		pend.book(rec)
 		resp.Attempts = attempts
-		answered(resp, pend)
-		resp.Diagnostics = llm.Diagnostics(nil).Add(slices.Concat(resp.Diagnostics, skipped, *pend.diags)...)
+		resp.Diagnostics = llm.Diagnostics(nil).Add(slices.Concat(own, skipped, *pend.diags)...)
 		resp.Policy = a.Policy
-		if err := a.Policy.Check(slices.Concat(resp.Diagnostics, a.Renders.Unrendered(resp))); err != nil {
+		if err := a.Policy.Check(slices.Concat(resp.Diagnostics, lost)); err != nil {
 			// Refused once it was answered, so the request went and was billed,
 			// which a caller reading only the failure must not take for free.
 			e := llm.AsError(err)
@@ -355,7 +374,7 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 		primed()
 		walled := ctx.Err() == nil && errors.Is(context.Cause(actx), context.DeadlineExceeded)
 		if serr != nil {
-			e := llm.AsError(serr)
+			e := owned(serr)
 			c.fault(pend, ctx.Err() != nil, walled, e)
 			acancel()
 			release()
@@ -435,15 +454,21 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			}
 			abandon = time.AfterFunc(grace, func() {
 				bookOnce.Do(func() {
-					// Nothing is known of how the stream went, but a probe it
-					// holds goes back, or the backend is never tried again.
+					// Nothing is known of how the stream goes from here, but what
+					// it reported so far is, and a probe it holds goes back, or
+					// the backend is never tried again. The stream is settled to
+					// this row, which is the one the ledger keeps.
 					c.breaker.abandoned(target.Provider, pend.probe)
 					rec := base
 					rec.Sent, rec.Outcome = true, llm.OutcomeCancelled
 					rec.Started, rec.Elapsed = started, elapsed(started, c.now())
-					rec.Usage = llm.Usage{}.Unmeasured()
-					rec.Err = "the stream was abandoned without being closed, so what it cost is not known"
-					c.book(context.WithoutCancel(ctx), rec, cc, nil)
+					whole := s.Whole() || !p.Capabilities().Streaming
+					rec.Usage = cutShort(c.priced(p, rec.Model, s.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), whole)
+					rec.Diagnostics = s.Diagnostics()
+					rec.Err = "the stream was abandoned without being closed, so what it cost beyond what it had reported is not known"
+					s.Settle(rec.Usage)
+					s.Record(rec)
+					c.book(context.WithoutCancel(ctx), rec, cc, s)
 				})
 			})
 			abandonMu.Unlock()
@@ -473,7 +498,6 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 			// however much of it was read.
 			whole := done.Whole() || !p.Capabilities().Streaming
 			rec.Usage = cutShort(c.priced(p, rec.Model, done.Usage()).Unmeasured().Unpriced(p.Capabilities().Usage.Cost), whole)
-			done.Settle(rec.Usage)
 			rec.Diagnostics = done.Diagnostics()
 			if e != nil {
 				rec.Err, rec.Status = c.reason(e), e.Status
@@ -486,8 +510,9 @@ func (c *Client) Stream(ctx context.Context, req *llm.Request, opts ...CallOptio
 					rec.Outcome = outcomeFor(e)
 				}
 			}
-			done.Record(rec)
 			bookOnce.Do(func() {
+				done.Settle(rec.Usage)
+				done.Record(rec)
 				c.ended(pend, ctx.Err() != nil, e)
 				c.book(context.WithoutCancel(ctx), rec, cc, done)
 			})

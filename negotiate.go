@@ -695,24 +695,43 @@ func approxBytes(req *llm.Request) int64 {
 	for _, t := range req.Tools {
 		n += int64(len(t.Name) + len(t.Description) + len(t.Schema) + len(t.OutputSchema))
 	}
-	// Extras and tool servers are the caller's to size too, and a ceiling that
-	// does not weigh them is one a caller can walk past.
-	for k, v := range req.Extra {
-		n += int64(len(k) + len(v))
-	}
+	// Extras, tool servers and the settings beside the turns are the caller's
+	// to size too, and a ceiling that does not weigh them is one a caller can
+	// walk past.
+	n += extraBytes(req.Extra)
 	for _, s := range req.MCPServers {
 		n += int64(len(s.Name) + len(s.URL) + len(s.Connector) + len(s.Description) + len(s.Token))
 		for k, v := range s.Headers {
 			n += int64(len(k) + len(v))
 		}
-		for _, list := range [][]string{s.AllowedTools, s.DeniedTools, s.ApprovalTools} {
-			for _, name := range list {
-				n += int64(len(name))
-			}
-		}
+		n += namesBytes(s.AllowedTools, s.DeniedTools, s.ApprovalTools)
 	}
 	for k, v := range req.Metadata {
 		n += int64(len(k) + len(v))
+	}
+	if f := req.ResponseFormat; f != nil {
+		n += int64(len(f.Type) + len(f.Name) + len(f.Schema))
+	}
+	if tc := req.ToolChoice; tc != nil {
+		n += int64(len(tc.Name)) + namesBytes(tc.Among)
+	}
+	return n + namesBytes(req.Stop, req.Betas)
+}
+
+func extraBytes(extra map[string]json.RawMessage) int64 {
+	var n int64
+	for k, v := range extra {
+		n += int64(len(k) + len(v))
+	}
+	return n
+}
+
+func namesBytes(lists ...[]string) int64 {
+	var n int64
+	for _, list := range lists {
+		for _, name := range list {
+			n += int64(len(name))
+		}
 	}
 	return n
 }
@@ -722,17 +741,17 @@ func partBytes(parts []llm.Part) int64 {
 	for _, p := range parts {
 		switch v := p.(type) {
 		case *llm.Text:
-			n += int64(len(v.Text))
+			n += int64(len(v.Text)+len(v.Signature)) + extraBytes(v.Extra)
 		case *llm.Thinking:
 			n += int64(len(v.Text) + len(v.Signature) + len(v.Redacted))
 		case *llm.ToolUse:
-			n += int64(len(v.ID) + len(v.Name) + len(v.Args))
+			n += int64(len(v.ID) + len(v.Name) + len(v.Args) + len(v.Signature))
 		case *llm.ToolResult:
 			n += int64(len(v.ID)+len(v.Name)) + partBytes(v.Content)
 		case *llm.Image:
-			n += int64(len(v.MIME)) + int64(len(v.Data)+len(v.URL))*4/3
+			n += int64(len(v.MIME)+len(v.Signature)) + int64(len(v.Data)+len(v.URL))*4/3
 		case *llm.File:
-			n += int64(len(v.MIME)+len(v.Name)) + int64(len(v.Data)+len(v.URL))*4/3
+			n += int64(len(v.MIME)+len(v.Name)+len(v.Signature)) + int64(len(v.Data)+len(v.URL))*4/3 + extraBytes(v.Extra)
 		case *llm.Refusal:
 			n += int64(len(v.Text))
 		case *llm.Raw:

@@ -354,7 +354,8 @@ func asks(v any) bool {
 		return false
 	}
 	kind, _ := m["type"].(string)
-	return kind != "" && kind != "disabled" && kind != "none"
+	// A response format of "text" is plain prose, which asks for nothing.
+	return kind != "" && kind != "disabled" && kind != "none" && kind != "text"
 }
 
 func isString(v any) bool {
