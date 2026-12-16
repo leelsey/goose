@@ -78,6 +78,10 @@ func MergeMCPToolset(servers []llm.MCPServer, raw json.RawMessage) (unsent []str
 			s.Enabled = &off
 		}
 	}
+	// A tool switched on is an allowlist entry only where the rest are off. Under
+	// a default that leaves them on it is on already, and read as one it would
+	// switch every other tool off.
+	narrowed := s.AllowedTools != nil || s.Enabled != nil && !*s.Enabled
 	for name, config := range in.Configs {
 		if config.Enabled == nil {
 			if config.DeferLoading != nil {
@@ -85,10 +89,11 @@ func MergeMCPToolset(servers []llm.MCPServer, raw json.RawMessage) (unsent []str
 			}
 			continue
 		}
-		if *config.Enabled {
-			s.AllowedTools = append(s.AllowedTools, name)
-		} else {
+		switch {
+		case !*config.Enabled:
 			s.DeniedTools = append(s.DeniedTools, name)
+		case narrowed:
+			s.AllowedTools = append(s.AllowedTools, name)
 		}
 		if config.DeferLoading != nil {
 			unsent = append(unsent, "configs."+name+".defer_loading")

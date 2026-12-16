@@ -4,6 +4,7 @@
 package openaichat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -296,10 +297,8 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 	sse := wire.NewSSE(w)
 	meta := s.Meta()
 	id := c.id(meta.ID)
-	model := meta.Model
-	if model == "" {
-		model = opts.RequestModel
-	}
+	// The client is told the name it asked for, as an unstreamed answer tells it.
+	model := cmp.Or(opts.RequestModel, meta.Requested, meta.Model)
 	created := created(meta.Created)
 
 	done := false

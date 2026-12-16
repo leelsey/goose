@@ -71,6 +71,25 @@ func TestDecodeKeepsUnmodelledFields(t *testing.T) {
 	}
 }
 
+// A format of "text" is plain prose, the default, and read as a format it put
+// Gemini and Ollama into JSON mode.
+func TestAPlainTextFormatAsksForNoStructure(t *testing.T) {
+	for _, format := range []string{`{"type":"text"}`, `{}`} {
+		r, _, _ := decode(t, `{"model":"m","messages":[{"role":"user","content":"hi"}],"response_format":`+format+`}`)
+		if r.ResponseFormat != nil {
+			t.Errorf("%s: format = %+v: plain text asks for no structure", format, *r.ResponseFormat)
+		}
+	}
+	r, _, _ := decode(t, `{"model":"m","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_schema","json_schema":{"name":"s","strict":true,"schema":{"type":"object"}}}}`)
+	if f := r.ResponseFormat; f == nil || f.Type != "json_schema" || f.Name != "s" || !f.Strict || string(f.Schema) != `{"type":"object"}` {
+		t.Fatalf("format = %+v: a structured answer was asked for", f)
+	}
+	r, _, _ = decode(t, `{"model":"m","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`)
+	if f := r.ResponseFormat; f == nil || f.Type != "json_object" {
+		t.Fatalf("format = %+v: a JSON answer was asked for", f)
+	}
+}
+
 func TestDecodeContentParts(t *testing.T) {
 	body := `{"model":"m","messages":[{"role":"user","content":[
 		{"type":"text","text":"look"},

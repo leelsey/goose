@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/leelsey/goose/llm"
-	"github.com/leelsey/goose/wire"
 )
 
 func TestAToolServerTheBackendDialsIsCarried(t *testing.T) {
@@ -60,11 +59,28 @@ func TestTheShortFormsOfATheConnectorAreRead(t *testing.T) {
 	}
 }
 
-func TestAnotherVendorOnlyToolIsStillRefused(t *testing.T) {
-	body := []byte(`{"model":"gpt-5","input":"hi","tools":[{"type":"web_search"}]}`)
-	_, _, _, err := New(Options{}).Decode(&wire.Inbound{Method: "POST", Path: "/v1/responses", Body: body})
-	if err == nil {
-		t.Fatal("a tool that exists only on one backend must be refused, not dropped")
+// A tool the backend runs for itself is offered by clients that send it with
+// every request, whatever they are asking. It travels as written beside the
+// functions, and so does a choice that names it, for the backend that can run
+// it; refused here, such a client could not be served at all.
+func TestAToolTheBackendRunsIsCarriedNotRefused(t *testing.T) {
+	const search = `{"type":"web_search","external_web_access":false}`
+	r, _ := decode(t, `{"model":"gpt-5","input":"hi","tools":[
+		{"type":"function","name":"run","parameters":{"type":"object"}},`+search+`],
+		"tool_choice":"auto"}`)
+	if len(r.Tools) != 1 || r.Tools[0].Name != "run" {
+		t.Fatalf("tools = %+v: the function beside it still travels as one", r.Tools)
+	}
+	if string(r.Extra["tools"]) != "["+search+"]" || r.ExtraFrom != Name {
+		t.Fatalf("carried = %s from %q: it must reach the backend that can run it", r.Extra["tools"], r.ExtraFrom)
+	}
+	if r.ToolChoice == nil || r.ToolChoice.Mode != llm.ToolAuto {
+		t.Fatalf("choice = %+v", r.ToolChoice)
+	}
+
+	r, _ = decode(t, `{"model":"gpt-5","input":"hi","tools":[`+search+`],"tool_choice":{"type":"web_search"}}`)
+	if r.ToolChoice != nil || string(r.Extra["tool_choice"]) != `{"type":"web_search"}` {
+		t.Fatalf("choice = %+v, carried = %s: a choice of it travels with it", r.ToolChoice, r.Extra["tool_choice"])
 	}
 }
 
@@ -159,10 +175,9 @@ func TestAnApprovalPolicyIsNotHalfApplied(t *testing.T) {
 	}
 }
 
-// A tool_choice naming a hosted MCP server is this backend's own shape, not a
-// provider-specific tool goose must refuse: it travels as written, exactly
-// as an unmodelled tool_choice of any other kind does. Regression test for
-// r3-wire-5.
+// A tool_choice naming a hosted MCP server is this backend's own shape: it
+// travels as written, exactly as an unmodelled tool_choice of any other kind
+// does. Regression test for r3-wire-5.
 func TestAToolChoiceNamingAnMCPServerIsCarriedNotRefused(t *testing.T) {
 	r, _ := decode(t, `{"model":"gpt-5","input":"hi","tools":[
 		{"type":"mcp","server_label":"dice","server_url":"https://tools.test/mcp"}],

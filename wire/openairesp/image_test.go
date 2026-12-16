@@ -72,6 +72,43 @@ func TestAStreamedImageIsAnnouncedAndCompleted(t *testing.T) {
 	}
 }
 
+// An image given only by its address, as Gemini's file data is, has no bytes
+// for an image_generation_call to carry. It was written as one with an empty
+// result, or streamed as nothing at all, and neither said so.
+func TestAnImageWithoutItsBytesIsNamedLost(t *testing.T) {
+	img := &llm.Image{MIME: "image/png", URL: "https://files.test/cat.png"}
+
+	out, diags, err := New(Options{}).EncodeResponse(&llm.Response{Model: "m", Choices: []llm.Choice{{
+		Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "here"}, img}}, Stop: llm.StopEnd,
+	}}}, wire.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !diags.Has(llm.DropImage) {
+		t.Errorf("unary diagnostics = %v: the image was lost and nothing said so", diags.Codes())
+	}
+	if body := string(out.Body); strings.Contains(body, "image_generation_call") || !strings.Contains(body, `"text":"here"`) {
+		t.Errorf("unary body = %s: an image with no bytes is no generated image, and the text still goes", body)
+	}
+
+	s := llm.StaticStream(llm.StreamMeta{ID: "resp_1", Model: "m"}, []*llm.Frame{
+		{Delta: []llm.Part{&llm.Text{Text: "here"}}},
+		{Delta: []llm.Part{img}},
+		{Stop: llm.StopEnd},
+	})
+	var w wire.BufferWriter
+	sdiags, err := New(Options{}).EncodeStream(context.Background(), s, wire.Options{Stream: true}, &w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sdiags.Has(llm.DropImage) {
+		t.Errorf("stream diagnostics = %v: the image was lost and nothing said so", sdiags.Codes())
+	}
+	if body := w.Body.String(); strings.Contains(body, "image_generation_call") || !strings.Contains(body, "response.completed") {
+		t.Errorf("stream = %s", body)
+	}
+}
+
 func lastEvent(t *testing.T, body, name string) string {
 	t.Helper()
 	var found string

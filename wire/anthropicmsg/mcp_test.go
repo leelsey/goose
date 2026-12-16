@@ -55,6 +55,30 @@ func TestToolsRefusedOnAServerAreKept(t *testing.T) {
 	}
 }
 
+// Under a default left on, a tool switched on is on already. Read as an
+// allowlist it switched every other tool on the server off.
+func TestAToolSwitchedOnUnderADefaultLeftOnNarrowsNothing(t *testing.T) {
+	r, _, _ := decode(t, `{"model":"claude","max_tokens":16,"messages":[{"role":"user","content":"hi"}],
+		"mcp_servers":[{"type":"url","url":"https://tools.test/mcp","name":"docs"}],
+		"tools":[{"type":"mcp_toolset","mcp_server_name":"docs",
+		  "configs":{"search":{"enabled":true},"delete_all":{"enabled":false}}}]}`)
+	s := r.MCPServers[0]
+	if s.AllowedTools != nil || s.Enabled != nil {
+		t.Fatalf("server = %+v: every tool but delete_all was left on", s)
+	}
+	if len(s.DeniedTools) != 1 || s.DeniedTools[0] != "delete_all" {
+		t.Fatalf("server = %+v: the tool switched off must stay off", s)
+	}
+	_, toolsets, _ := EncodeMCPServers(r.MCPServers)
+	if _, ok := toolsets[0]["default_config"]; ok {
+		t.Fatalf("toolset = %v: the server's default was switched off", toolsets[0])
+	}
+	configs, _ := toolsets[0]["configs"].(map[string]any)
+	if len(configs) != 1 || configs["delete_all"] == nil {
+		t.Fatalf("toolset = %v", toolsets[0])
+	}
+}
+
 func TestAServerSwitchedOffIsKept(t *testing.T) {
 	r, _, _ := decode(t, `{"model":"claude","max_tokens":16,"messages":[{"role":"user","content":"hi"}],
 		"mcp_servers":[{"type":"url","url":"https://tools.test/mcp","name":"docs"}],

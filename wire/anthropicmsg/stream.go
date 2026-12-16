@@ -4,6 +4,7 @@
 package anthropicmsg
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -43,10 +44,8 @@ func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Optio
 		return st.diags, err
 	}
 
-	model := meta.Model
-	if model == "" {
-		model = opts.RequestModel
-	}
+	// The client is told the name it asked for, as an unstreamed answer tells it.
+	model := cmp.Or(opts.RequestModel, meta.Requested, meta.Model)
 	start := map[string]any{
 		"type": "message_start",
 		"message": map[string]any{

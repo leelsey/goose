@@ -57,7 +57,6 @@ func TestDecodeInputItems(t *testing.T) {
 
 func TestDecodeRejectsProviderOnlyFeatures(t *testing.T) {
 	for _, body := range []string{
-		`{"model":"m","input":"hi","tools":[{"type":"web_search"}]}`,
 		`{"model":"m","input":[{"type":"input_file","file_id":"f"}]}`,
 		`{"model":"m","input":"hi","conversation":{"id":"c"}}`,
 	} {

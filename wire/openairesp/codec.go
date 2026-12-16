@@ -44,7 +44,14 @@ func (c *Codec) Renders() wire.Renders {
 	return wire.Renders{Thinking: true, ToolCalls: true, Images: true, Candidates: 1, Raw: []string{Name}, Extra: []string{Name}}
 }
 
-func (c *Codec) id(id string) string {
+// id is what an answer goes out under. A client takes a conversation up by
+// its last response's id, so where the backend keeps a session it is the
+// session, which a backend that mints response ids names the same and an
+// agent CLI names apart from any id of a message.
+func (c *Codec) id(session, id string) string {
+	if session != "" {
+		return session
+	}
 	if id != "" {
 		return id
 	}
@@ -115,10 +122,4 @@ func encodeUsage(u llm.Usage) wireUsage {
 		}{ReasoningTokens: u.Reasoning}
 	}
 	return out
-}
-
-var builtIn = map[string]bool{
-	"web_search": true, "web_search_preview": true, "file_search": true,
-	"code_interpreter": true, "computer_use_preview": true, "computer_use": true,
-	"image_generation": true, "retrieval": true, "mcp": true,
 }

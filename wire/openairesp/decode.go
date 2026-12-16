@@ -103,7 +103,7 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		// "none" is this wire's word for not reasoning at all. A summary alone
 		// asks how reasoning is reported, not for any to happen.
 		if r.Effort != "" && r.Effort != "none" {
-			req.Thinking = &llm.ThinkingConfig{Enabled: true}
+			req.Thinking = &llm.ThinkingConfig{Enabled: true, Implied: true}
 		}
 	}
 
@@ -181,13 +181,11 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 			if err := json.Unmarshal(entry, &t); err != nil {
 				return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "tools: %v", err)
 			}
-			if builtIn[t.Type] {
-				return nil, opts, diags, llm.Errorf(llm.KindUnsupported, "tool type %q exists only on one provider; use a function tool", t.Type)
-			}
-			// A freeform tool, or any other kind this wire does not model, has no
-			// parameters to make a function of, and read as one it would reach the
-			// model taking nothing. It travels as written to a backend on this
-			// wire and is reported as not sent anywhere else.
+			// A freeform tool, one the backend runs for itself, or any other kind
+			// this wire does not model, has no parameters to make a function of,
+			// and read as one it would reach the model taking nothing. It travels
+			// as written to a backend on this wire and is reported as not sent
+			// anywhere else.
 			if t.Type != "" && t.Type != "function" {
 				unmodelled = append(unmodelled, entry)
 				kind(toolCarried)
@@ -490,17 +488,10 @@ func decodeToolChoice(raw json.RawMessage) (*llm.ToolChoice, error) {
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		return nil, llm.Errorf(llm.KindInvalidRequest, "tool_choice: %v", err)
 	}
-	// mcp is provider-specific like the rest of builtIn, but goose models a
-	// hosted MCP server portably, and this backend's own shape for choosing
-	// one is exactly what the unmodelled path below already carries as
-	// written; refusing it here would be the only tool_choice this wire
-	// cannot send to the backend it came from.
-	if obj.Type != "mcp" && builtIn[obj.Type] {
-		return nil, llm.Errorf(llm.KindUnsupported, "tool_choice names a provider-specific tool %q", obj.Type)
-	}
-	// A choice of a kind of tool this wire does not model travels as written,
-	// with the tool it names; nil says so. As a function choice it would name
-	// a function the backend was never offered.
+	// A choice of a kind of tool this wire does not model, a tool server or a
+	// tool the backend runs for itself among them, travels as written, with
+	// the tool it names; nil says so. As a function choice it would name a
+	// function the backend was never offered.
 	if obj.Type != "" && obj.Type != "function" {
 		return nil, nil
 	}

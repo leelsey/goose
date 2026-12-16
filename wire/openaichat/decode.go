@@ -302,11 +302,15 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		if err := json.Unmarshal(raw, &rf); err != nil {
 			return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "response_format: %v", err)
 		}
-		req.ResponseFormat = &llm.ResponseFormat{
-			Type:   rf.Type,
-			Name:   rf.JSONSchema.Name,
-			Schema: rf.JSONSchema.Schema,
-			Strict: rf.JSONSchema.Strict,
+		// "text" is this wire's word for plain prose, which asks for no
+		// structure at all: read as a format, a backend would answer in JSON.
+		if rf.Type != "" && rf.Type != "text" {
+			req.ResponseFormat = &llm.ResponseFormat{
+				Type:   rf.Type,
+				Name:   rf.JSONSchema.Name,
+				Schema: rf.JSONSchema.Schema,
+				Strict: rf.JSONSchema.Strict,
+			}
 		}
 	}
 
@@ -315,6 +319,12 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 		return nil, opts, diags, err
 	}
 	req.Effort = llm.Effort(effort)
+	// An effort is reasoning asked for, as on the Responses wire, "none" being
+	// this wire's word for none at all. Its thoughts are kept hidden where this
+	// wire has no field to hand them back in.
+	if effort != "" && effort != "none" && req.Thinking == nil {
+		req.Thinking = &llm.ThinkingConfig{Enabled: true, Hidden: c.opts.ReasoningField == "", Implied: true}
+	}
 
 	var user string
 	if err := jsonField(top, "user", &user); err != nil {

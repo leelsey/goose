@@ -178,8 +178,8 @@ func TestOnlyAnEffortTurnsThinkingOn(t *testing.T) {
 		{`{"model":"m","input":"hi","reasoning":{"effort":"high","summary":"detailed"}}`, true, llm.EffortHigh},
 	} {
 		r, _ := decode(t, tc.body)
-		if got := r.Thinking != nil && r.Thinking.Enabled; got != tc.thinking {
-			t.Errorf("%s: thinking = %v, want %v", tc.body, got, tc.thinking)
+		if got := r.Thinking != nil && r.Thinking.Enabled; got != tc.thinking || got && !r.Thinking.Implied {
+			t.Errorf("%s: thinking = %+v, want %v, implied by the effort", tc.body, r.Thinking, tc.thinking)
 		}
 		if r.Effort != tc.effort {
 			t.Errorf("%s: effort = %q, want %q: a backend on this wire is owed the word it was sent", tc.body, r.Effort, tc.effort)

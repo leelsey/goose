@@ -119,7 +119,8 @@ func renderable(renders llm.Renders, req *llm.Request) error {
 			Message: "this format carries one completion; asking for more would deliver a fraction of the answer",
 		}
 	}
-	if req.Thinking != nil && req.Thinking.Enabled && renders.Declared() && !renders.Thinking {
+	// Thinking asked for hidden is asked to be billed and not delivered.
+	if req.Thinking != nil && req.Thinking.Enabled && !req.Thinking.Hidden && renders.Declared() && !renders.Thinking {
 		return &llm.Error{
 			Kind: llm.KindInvalidRequest, Code: llm.DropThinking,
 			Message: "this format has no field for reasoning, so thinking would be billed and not delivered",

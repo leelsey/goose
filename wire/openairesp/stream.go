@@ -4,6 +4,7 @@
 package openairesp
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -71,13 +72,11 @@ type streamer struct {
 
 func (c *Codec) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Options, w wire.Writer) (llm.Diagnostics, error) {
 	meta := s.Meta()
-	model := meta.Model
-	if model == "" {
-		model = opts.RequestModel
-	}
+	// The client is told the name it asked for, as an unstreamed answer tells it.
+	model := cmp.Or(opts.RequestModel, meta.Requested, meta.Model)
 	st := &streamer{
 		sse:    wire.NewSSE(w),
-		respID: c.id(meta.ID), model: model, created: created(meta.Created), extra: meta.Extra,
+		respID: c.id(meta.Session, meta.ID), model: model, created: created(meta.Created), extra: meta.Extra,
 		items: []item{}, merger: wirecore.NewToolMerger(),
 		textIndex: -1, refusalIndex: -1,
 		budget: c.opts.MaxBuffer,
@@ -269,6 +268,10 @@ func (s *streamer) notePart(p llm.Part) {
 		s.diags = s.diags.Add(drop(llm.DropToolResult, "a tool result cannot ride on an assistant turn here"))
 	case *llm.File:
 		s.diags = s.diags.Add(drop(llm.DropFile, "an assistant file has no item on this wire"))
+	case *llm.Image:
+		if len(v.Data) == 0 {
+			s.diags = s.diags.Add(imageWithoutBytes())
+		}
 	case *llm.Raw:
 		if _, ok := rawItem(v); !ok {
 			s.diags = s.diags.Add(drop(llm.DropUnknownBlock, "content block "+v.Type+" has no shape on this wire"))

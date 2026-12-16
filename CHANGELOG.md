@@ -171,6 +171,19 @@ were left alone.
   a turn that says it failed fails the call, in the words the run last gave
   where the turn brings none, as does a run that said an error and left
   without saying how its turn ended.
+- A Responses request offering a tool its backend runs for itself, a web
+  search, a file search or a code interpreter, was refused whole, whichever
+  backend it was bound for, and so was a choice naming one. Codex CLI offers a
+  web search with every request, so it could not be served at all. Such a tool
+  now travels as written to a backend on the Responses wire, as a freeform
+  tool does, and is named as not sent anywhere else; a choice that insists on
+  one is refused only by a backend it cannot reach.
+- A Responses answer from a backend that names its conversations apart from
+  its answers, as an agent CLI does, went out under an id made up for it, the
+  session in `X-Goose-Session` alone. A client that chains on the id of its
+  last response, as the wire has it, asked the backend to resume a
+  conversation it never held. The answer's id is now the session wherever the
+  backend gave one.
 - A `codex` backend's run that took a conversation up was booked for the whole
   conversation again. Codex reports the running total of the conversation, not
   what one run of it used, so every earlier turn was counted once more with
@@ -229,6 +242,17 @@ were left alone.
   prompt now reaches it on stdin alone, its reasoning, calls and words are
   read once each, whether streamed or whole, a session error fails the call in
   its words, and the requests a run cost are not taken for tokens.
+- A Chat Completions request naming a `reasoning_effort` asked for no
+  reasoning: the effort travelled alone, so a backend that thinks only when
+  told to, Claude Opus 4.7 and 4.8 among them, did not think at all. An effort
+  other than `none` now asks for reasoning, as it does on the Responses wire,
+  with the thoughts kept hidden where the wire has no field to hand them back
+  in, and a request for thinking kept hidden is no longer refused for thoughts
+  the format cannot carry. Reasoning an effort implies, on either wire, is
+  asked only of a model known to think, since one that cannot refuses the
+  whole request: an Ollama model, whose name says nothing of it, is left to
+  think as it does unasked, the effort named as not sent, and a Claude before
+  3.7, or one whose name does not say which it is, is not asked to think.
 - A `claude`, `codex` or `copilot` backend ran at its own reasoning effort
   whatever the caller asked. Each is now run at the caller's, by its own flag
   (`--effort`, `-c model_reasoning_effort`, `--reasoning-effort`), at the
@@ -248,6 +272,25 @@ were left alone.
   words. The image now travels as part of the result, to an Ollama backend on
   its tool message as well, and what a result has no place for, its thinking or
   calls, is named.
+- A streamed answer named the backend's model where the same answer unstreamed
+  named the one the client asked for, on the Anthropic, OpenAI chat, Responses
+  and Ollama wires, so an alias a client routed by came back as a name it never
+  used. A stream now names the model as an unstreamed answer does: the name
+  asked for, then the one requested, then the one that served it.
+- A chat client's `response_format` of `{"type":"text"}`, the wire's own word
+  for plain prose, was read as asking for a structured answer: Gemini and
+  Ollama were put into JSON mode, and a backend with no such mode named a loss
+  that had not happened. Plain text, like a format naming no type, now asks for
+  nothing, as it already did on the Responses wire.
+- An Anthropic client's `mcp_toolset` that switched a tool on under a default it
+  left on had that tool read as an allowlist, so every other tool the server
+  serves was switched off, on its own wire and on OpenAI's, with nothing said. A
+  tool switched on now narrows a server only where its default is off, and one
+  switched off still stays off.
+- An image in an answer that came only by its address, as Gemini's file data
+  does, reached a Responses client as a generated image with no picture in it,
+  or, streamed, not at all, and neither said so. It is now named lost with
+  `drop.image`, streamed or not, and no empty image is written.
 - A backend that answered with a redirect to another host was followed there,
   and Go holds back only `Authorization` from another host: Anthropic's
   `x-api-key`, Azure's `api-key` and the prompt itself went along on a 307 or

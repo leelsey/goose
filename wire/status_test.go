@@ -4,6 +4,7 @@
 package wire_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -118,6 +119,45 @@ func TestEveryWireCarriesTheUpstreamsWait(t *testing.T) {
 		out = c.EncodeError(&llm.Error{Kind: llm.KindRateLimit, Message: "slow down"}, wire.Options{})
 		if got := out.Header.Get("Retry-After"); got != "" {
 			t.Errorf("%s: Retry-After = %q with no wait to report", c.Name(), got)
+		}
+	}
+}
+
+// The client is told the model name it asked for, streamed as unstreamed. A
+// stream named the backend's model instead.
+func TestAStreamNamesTheModelTheClientAskedFor(t *testing.T) {
+	streamed := func(c wire.Codec, meta llm.StreamMeta, opts wire.Options) string {
+		t.Helper()
+		s := llm.StaticStream(meta, []*llm.Frame{{Delta: []llm.Part{&llm.Text{Text: "hi"}}}, {Stop: llm.StopEnd}})
+		w := &wire.BufferWriter{}
+		if _, err := c.EncodeStream(context.Background(), s, opts, w); err != nil {
+			t.Fatalf("%s: %v", c.Name(), err)
+		}
+		return w.Body.String()
+	}
+	for _, c := range []wire.Codec{
+		openaichat.New(openaichat.Options{}),
+		openairesp.New(openairesp.Options{}),
+		anthropicmsg.New(anthropicmsg.Options{}),
+	} {
+		asked := wire.Options{Stream: true, RequestModel: "asked-for"}
+		out, _, err := c.EncodeResponse(&llm.Response{Model: "served", Choices: []llm.Choice{{
+			Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.Text{Text: "hi"}}}, Stop: llm.StopEnd,
+		}}}, asked)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name(), err)
+		}
+		if !strings.Contains(string(out.Body), `"model":"asked-for"`) {
+			t.Fatalf("%s: unstreamed = %s", c.Name(), out.Body)
+		}
+		if body := streamed(c, llm.StreamMeta{ID: "x", Model: "served"}, asked); !strings.Contains(body, `"model":"asked-for"`) || strings.Contains(body, `"model":"served"`) {
+			t.Errorf("%s: streamed = %s: the client was told another name than it asked for", c.Name(), body)
+		}
+		if body := streamed(c, llm.StreamMeta{ID: "x", Model: "served", Requested: "alias"}, wire.Options{Stream: true}); !strings.Contains(body, `"model":"alias"`) {
+			t.Errorf("%s: streamed = %s: the requested name comes before the served one", c.Name(), body)
+		}
+		if body := streamed(c, llm.StreamMeta{ID: "x", Model: "served"}, wire.Options{Stream: true}); !strings.Contains(body, `"model":"served"`) {
+			t.Errorf("%s: streamed = %s: with no name asked for, the served one stands", c.Name(), body)
 		}
 	}
 }

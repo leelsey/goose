@@ -272,6 +272,10 @@ func (c *Codec) items(parts []llm.Part, idFor func(string) string) ([]item, llm.
 			}
 			out = append(out, item{Type: "function_call", ID: idFor("fc"), CallID: v.ID, Name: v.Name, Args: args, Status: "completed"})
 		case *llm.Image:
+			if len(v.Data) == 0 {
+				diags = append(diags, imageWithoutBytes())
+				continue
+			}
 			closeAll()
 			id := v.ID
 			if id == "" {
@@ -307,6 +311,13 @@ func unsignedParts(n int) llm.Diagnostic {
 	return d
 }
 
+// imageWithoutBytes says an image went undelivered: this wire hands an answer's
+// image over as its bytes, and one given only by its address, as Gemini's file
+// data is, has none.
+func imageWithoutBytes() llm.Diagnostic {
+	return drop(llm.DropImage, "an image in an answer on this wire is its bytes, and this one came without them")
+}
+
 func (c *Codec) EncodeResponse(resp *llm.Response, opts wire.Options) (*wire.Outbound, llm.Diagnostics, error) {
 	if resp == nil {
 		return nil, nil, llm.Errorf(llm.KindInternal, "nil response")
@@ -318,7 +329,7 @@ func (c *Codec) EncodeResponse(resp *llm.Response, opts wire.Options) (*wire.Out
 	u := encodeUsage(resp.Usage)
 	diags = append(diags, resp.Usage.Uncarried(Name, llm.FigureCacheRead, llm.FigureReasoning, llm.FigureTier)...)
 	body := responseObject{
-		ID:                 c.id(resp.ID),
+		ID:                 c.id(resp.Session, resp.ID),
 		Object:             "response",
 		CreatedAt:          created(resp.Created),
 		Model:              modelName(resp, opts),
