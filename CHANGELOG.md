@@ -231,11 +231,29 @@ were left alone.
   closing item delivered the whole call again, so the folded arguments read
   twice. A delta now opens the call its item names, which its closing item
   completes with only what had not yet streamed, however the calls interleave.
+- A tool result went to Bedrock with a status, which Converse takes only from
+  Claude and Nova and refuses the whole request over from any other model, so a
+  tool loop on Llama, Mistral or any other model there failed at its second
+  turn. The status now goes only to a model that takes it, and as before to
+  one an ARN names nothing of, as an application inference profile's does; a
+  failure that cannot be marked as one is named, and only its text travels.
+- Every Bedrock request carried its Content-Type twice, and was signed as
+  `application/json,application/json`; a field HTTP allows only once can be
+  refused or misread on the way. It is now sent once.
 - An EC2 instance role could not be read from a container behind the metadata
   service's default hop limit of one where the instance still allowed IMDSv1:
   the answer to the token's PUT never arrives there, and waiting for it took the
   whole five seconds the reads it falls back to needed. The token is now waited
   for a second, as the AWS SDKs do, and the reads have the rest.
+- A Mistral model on Vertex was looked for under a publisher named `mistral`,
+  where Google names it `mistralai`, and asked at the OpenAI-compatible
+  endpoint, which Google does not document for it, under its version, with a
+  `stream_options` and a `seed` its API has no field for. Its catalogue and
+  readiness are now asked of `mistralai`, which a publisher named `mistral`
+  still means, and a call goes to its own `rawPredict` and `streamRawPredict`
+  under the version asked for, the body naming the model without it, with the
+  seed spelled `random_seed` and its usage read from the stream it comes on
+  unasked. A provider given no `id` is still named `vertex-mistral`.
 - A `vertex` or `bedrock` provider sent the workload's own credentials to
   whatever `base_url` it named, plain HTTP included, although a vendor's usual
   key goes only to that vendor's own host: Google's token from

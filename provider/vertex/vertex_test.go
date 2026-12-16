@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/leelsey/goose/internal/cloudauth"
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 )
 
@@ -51,7 +52,8 @@ func TestPublisherComesFromTheModelName(t *testing.T) {
 		"claude-sonnet-4@20250514": "anthropic",
 		"gemini-2.5-pro":           "google",
 		"llama-3.1-70b":            "meta",
-		"mistral-large":            "mistral",
+		"mistral-large":            "mistralai",
+		"codestral-2":              "mistralai",
 		"something-else":           "google",
 	}
 	for model, want := range cases {
@@ -113,6 +115,93 @@ func TestClaudeStreamUsesStreamRawPredict(t *testing.T) {
 	_ = s.Close()
 	if !strings.HasSuffix((*reqs)[0].URL.Path, ":streamRawPredict") {
 		t.Fatalf("path = %q", (*reqs)[0].URL.Path)
+	}
+}
+
+// A publisher named mistral, as this surface once named Mistral's, is Google's
+// mistralai, and its models are asked where Google serves them.
+func TestAPublisherNamedMistralIsGooglesMistralai(t *testing.T) {
+	p, reqs, _ := serve(t, Options{Publisher: "mistral"}, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,` +
+			`"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	})
+	if _, err := p.Complete(context.Background(), attempt("mistral-small-2503")); err != nil {
+		t.Fatal(err)
+	}
+	if path := (*reqs)[0].URL.Path; path != "/v1/projects/proj/locations/us-east5/publishers/mistralai/models/mistral-small-2503:rawPredict" {
+		t.Fatalf("path = %q", path)
+	}
+	// The provider is still known by the name it had, which its rows carry.
+	if id := p.ID(); id != "vertex-mistral" {
+		t.Fatalf("id = %q", id)
+	}
+}
+
+// Google serves Mistral's models at their own rawPredict and streamRawPredict,
+// under the version asked for, with the chat completions body Mistral's API
+// takes: the model without its version, no stream_options, and the seed as
+// random_seed. They went to the OpenAI-compatible endpoint, which Google does
+// not document for them.
+func TestMistralIsAskedAtItsOwnPathWithTheBodyItTakes(t *testing.T) {
+	p, reqs, bodies := serve(t, Options{Model: "mistral-medium-3"}, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ":streamRawPredict") {
+			for _, c := range []string{
+				`{"id":"c","object":"chat.completion.chunk","model":"mistral-medium-3","choices":[{"index":0,"delta":{"role":"assistant","content":"o"},"finish_reason":null}]}`,
+				`{"id":"c","object":"chat.completion.chunk","model":"mistral-medium-3","choices":[{"index":0,"delta":{"content":"k"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9}}`,
+				`[DONE]`,
+			} {
+				_, _ = w.Write([]byte("data: " + c + "\n\n"))
+			}
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"c","object":"chat.completion","model":"mistral-medium-3","choices":[{"index":0,` +
+			`"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9}}`))
+	})
+	seed := int64(42)
+	a := attempt("mistral-medium-3@001")
+	a.Request.Seed = &seed
+	resp, err := p.Complete(context.Background(), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if llm.TextOf(resp.Choices[0].Message.Content) != "ok" || resp.Usage.Prompt != 7 {
+		t.Fatalf("response = %+v", resp)
+	}
+	s, err := p.Stream(context.Background(), attempt("mistral-medium-3@001"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	folded, err := wirecore.Fold(s, wirecore.FoldOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if llm.TextOf(folded.Choices[0].Message.Content) != "ok" || folded.Usage.Prompt != 7 || folded.Usage.Completion != 2 {
+		t.Fatalf("streamed = %+v: the usage arrives on the last chunk unasked", folded)
+	}
+
+	for i, want := range []string{":rawPredict", ":streamRawPredict"} {
+		if path := (*reqs)[i].URL.Path; path != "/v1/projects/proj/locations/us-east5/publishers/mistralai/models/mistral-medium-3@001"+want {
+			t.Fatalf("path = %q: the version asked for is the one called", path)
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal([]byte((*bodies)[i]), &body); err != nil {
+			t.Fatal(err)
+		}
+		if string(body["model"]) != `"mistral-medium-3"` {
+			t.Errorf("model = %s: the body names the model without its version", body["model"])
+		}
+		if _, ok := body["stream_options"]; ok {
+			t.Errorf("body = %s: Mistral's request has no stream_options", (*bodies)[i])
+		}
+		if _, ok := body["seed"]; ok {
+			t.Errorf("body = %s: Mistral spells the seed random_seed", (*bodies)[i])
+		}
+	}
+	if !strings.Contains((*bodies)[0], `"random_seed":42`) {
+		t.Fatalf("body = %s: the seed asked for went missing", (*bodies)[0])
+	}
+	if !strings.Contains((*bodies)[1], `"stream":true`) {
+		t.Fatalf("body = %s", (*bodies)[1])
 	}
 }
 

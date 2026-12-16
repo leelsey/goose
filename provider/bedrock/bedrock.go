@@ -137,6 +137,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ImageTypes:         slices.Clone(imageTypes),
 		FileTypes:          slices.Sorted(maps.Keys(documentFormats)),
 		Thinking:           true,
+		Effort:             true,
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,
 		RedactedThinking:   true,
@@ -193,7 +194,9 @@ func (p *Provider) header() http.Header {
 			h.Add(k, v)
 		}
 	}
-	h.Set("Content-Type", "application/json")
+	// The body is always JSON, and the caller names it so itself: a type set
+	// here as well went out as a second Content-Type, signed as the two.
+	h.Del("Content-Type")
 	return h
 }
 
@@ -211,6 +214,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	}
 	cache := p.caching(a, tools, &diags)
 	names := map[string]int{}
+	status := takesStatus(p.model(a))
 
 	system, msgs := req.SystemAndMessages()
 	// The system prompt is text alone here, beside guards and cache points,
@@ -218,7 +222,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	system, lost := llm.TextOnly(system, p.ID(), "this backend takes a system prompt as text, so what was not text did not travel")
 	diags = append(diags, lost...)
 	if len(system) > 0 {
-		blocks, d := contentBlocks(system, &diags, names)
+		blocks, d := contentBlocks(system, &diags, names, status)
 		diags = append(diags, d...)
 		if req.SystemCache != nil && cache.take() {
 			blocks = append(blocks, cachePoint())
@@ -246,7 +250,7 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 				Detail: "this backend has no field to name a participant, so the name was not sent",
 			})
 		}
-		blocks, d := contentBlocks(m.Content, &diags, names)
+		blocks, d := contentBlocks(m.Content, &diags, names, status)
 		diags = append(diags, d...)
 		if len(blocks) == 0 {
 			diags = append(diags, llm.DroppedMessage(m.Role, p.ID(),
@@ -267,14 +271,41 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 	}
 	body["messages"] = turns
 
-	thinking, ceiling, d := p.thinking(req.Thinking, req.MaxOutputTokens,
-		len(tools) > 0 && forced(req.ToolChoice), unsafeToResume(turns))
+	claude := wirecore.ClaudeOf(p.model(a))
+	choice := req.ToolChoice
+	if len(tools) > 0 {
+		var unforced llm.Diagnostics
+		choice, unforced = claude.Unforced(choice, p.ID(), true)
+		diags = append(diags, unforced...)
+	}
+	thinking, ceiling, d := p.thinking(claude, req.Thinking, req.MaxOutputTokens,
+		len(tools) > 0 && forced(choice), unsafeToResume(turns))
 	diags = append(diags, d...)
+	off := thinking != nil && thinking["type"] == "disabled"
+	// The effort a Claude before 4.6 takes is not one Converse is known to
+	// carry, so none is sent to one.
+	takes := claude
+	if takes.NoAdaptive {
+		takes.Efforts = nil
+	}
+	effort, d := takes.EffortFor(p.ID(), req.Effort, off)
+	diags = append(diags, d...)
+	fields := map[string]any{}
 	if thinking != nil {
-		body["additionalModelRequestFields"] = map[string]any{"thinking": thinking}
+		fields["thinking"] = thinking
+	}
+	if effort != "" {
+		fields["output_config"] = map[string]any{"effort": effort}
+	}
+	if len(fields) > 0 {
+		body["additionalModelRequestFields"] = fields
 	}
 	temperature, topP := req.Temperature, req.TopP
-	if thinking != nil {
+	switch {
+	case claude.NoBudget:
+		temperature, topP, _, d = claude.Sampling(p.ID(), temperature, topP, nil)
+		diags = append(diags, d...)
+	case thinking != nil && !off:
 		temperature, topP, d = p.besideThinking(temperature, topP)
 		diags = append(diags, d...)
 	}
@@ -313,8 +344,8 @@ func (p *Provider) body(a *llm.Attempt) ([]byte, llm.Diagnostics, error) {
 			}
 		}
 		cfg := map[string]any{"tools": specs}
-		if req.ToolChoice != nil {
-			if tc := toolChoice(req.ToolChoice); tc != nil {
+		if choice != nil {
+			if tc := toolChoice(choice); tc != nil {
 				cfg["toolChoice"] = tc
 			} else {
 				diags = append(diags, llm.Diagnostic{
@@ -379,16 +410,24 @@ const (
 )
 
 // thinking is the thinking Claude takes here for what was asked, as on
-// Anthropic's own API: at least 1024 tokens, fewer than the output ceiling,
-// none before a tool call it is made to make, and none when the turn it would
-// resume into does not lead with the thinking Claude requires of it. A request
-// outside that is refused whole. The ceiling returned is the one to send.
-func (p *Provider) thinking(th *llm.ThinkingConfig, ceiling *int, forced, unsafeResume bool) (map[string]any, *int, llm.Diagnostics) {
+// Anthropic's own API: to a budget, at least 1024 tokens, fewer than the
+// output ceiling, and none when the turn it would resume into does not lead
+// with the thinking Claude requires of it. Before a tool call it is made to
+// make it does not think at all, and here a model that thinks unasked must be
+// told so. A request outside that is refused whole. The ceiling returned is
+// the one to send.
+func (p *Provider) thinking(claude wirecore.Claude, th *llm.ThinkingConfig, ceiling *int, forced, unsafeResume bool) (map[string]any, *int, llm.Diagnostics) {
+	th, unasked := claude.Asked(p.ID(), th)
 	if th == nil || !th.Enabled {
-		return nil, ceiling, nil
+		thinking, diags := claude.Unthought(p.ID(), th != nil || forced)
+		return thinking, ceiling, append(unasked, diags...)
 	}
 	off := func(detail string) (map[string]any, *int, llm.Diagnostics) {
-		return nil, ceiling, llm.Diagnostics{{
+		var thinking map[string]any
+		if claude.ThinksUnasked {
+			thinking = map[string]any{"type": "disabled"}
+		}
+		return thinking, ceiling, llm.Diagnostics{{
 			Code: llm.DropThinking, Class: llm.ClassCapability, Stage: llm.StageRequest,
 			Severity: llm.SeverityLoss, Provider: p.ID(), Field: "thinking",
 			Detail: detail,
@@ -397,13 +436,26 @@ func (p *Provider) thinking(th *llm.ThinkingConfig, ceiling *int, forced, unsafe
 	if forced {
 		return off("this backend cannot think before a tool call it is made to make, so thinking was not enabled")
 	}
+	// The mode is the one the model takes, whichever was named, as on
+	// Anthropic's own API. With no ceiling sent, Converse gives the model the
+	// largest it has, so one that sizes its own thinking needs none raised.
+	if claude.NoBudget || th.Adaptive && !claude.NoAdaptive {
+		var diags llm.Diagnostics
+		if th.Budget > 0 {
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest,
+				Severity: llm.SeverityInfo, Provider: p.ID(), Field: "thinking.budget",
+				Detail: "this model sizes its own thinking and refuses a budget for it, so the budget was not sent",
+			})
+		}
+		thinking := map[string]any{"type": "adaptive"}
+		if display := claude.Display(th); display != "" {
+			thinking["display"] = display
+		}
+		return thinking, ceiling, diags
+	}
 	if unsafeResume {
 		return off("the turn whose tool call this request answers does not lead with thinking this backend can verify, which it requires of that turn once thinking is on, so thinking was not enabled")
-	}
-	// The models a caller names the adaptive mode for refuse a budget of any
-	// size, so the mode is sent as it was named.
-	if th.Adaptive {
-		return map[string]any{"type": "adaptive"}, ceiling, nil
 	}
 	var diags llm.Diagnostics
 	most := math.MaxInt
@@ -441,7 +493,11 @@ func (p *Provider) thinking(th *llm.ThinkingConfig, ceiling *int, forced, unsafe
 			Detail: "this backend thinks for at least 1024 tokens and for fewer than the output ceiling, so the budget was moved to the nearest it takes",
 		})
 	}
-	return map[string]any{"type": "enabled", "budget_tokens": budget}, ceiling, diags
+	thinking := map[string]any{"type": "enabled", "budget_tokens": budget}
+	if th.Display != "" && !th.Adaptive {
+		thinking["display"] = th.Display
+	}
+	return thinking, ceiling, diags
 }
 
 // unsafeToResume reports whether turns end with a tool result answering an
@@ -531,8 +587,8 @@ func toolChoice(tc *llm.ToolChoice) map[string]any {
 
 // contentBlocks writes parts as Converse blocks. names holds the document names
 // the request has used so far, since two documents in one request may not
-// share one.
-func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]int) ([]map[string]any, llm.Diagnostics) {
+// share one. status says the model takes a tool result's status.
+func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]int, status bool) ([]map[string]any, llm.Diagnostics) {
 	var out []map[string]any
 	var local llm.Diagnostics
 	for _, p := range parts {
@@ -576,7 +632,7 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]in
 				"toolUseId": v.ID, "name": v.Name, "input": input,
 			}})
 		case *llm.ToolResult:
-			inner, d := contentBlocks(v.Content, diags, names)
+			inner, d := contentBlocks(v.Content, diags, names, status)
 			local = append(local, d...)
 			// Converse refuses a tool result with nothing in it, as null or as an
 			// empty list, and a tool that printed nothing is routine. The result
@@ -584,13 +640,20 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]in
 			if len(inner) == 0 {
 				inner = []map[string]any{{"text": "(no content)"}}
 			}
-			status := "success"
-			if v.IsError {
-				status = "error"
+			result := map[string]any{"toolUseId": v.ID, "content": inner}
+			switch {
+			case status && v.IsError:
+				result["status"] = "error"
+			case status:
+				result["status"] = "success"
+			case v.IsError:
+				local = append(local, llm.Diagnostic{
+					Code: llm.DropToolError, Class: llm.ClassContent, Stage: llm.StageRequest,
+					Severity: llm.SeverityLoss, Field: "is_error",
+					Detail: "this model takes no status on a tool result, so only the text of the failure travelled",
+				})
 			}
-			out = append(out, map[string]any{"toolResult": map[string]any{
-				"toolUseId": v.ID, "content": inner, "status": status,
-			}})
+			out = append(out, map[string]any{"toolResult": result})
 		case *llm.Image:
 			if len(v.Data) == 0 {
 				local = append(local, llm.Diagnostic{
@@ -643,6 +706,25 @@ func contentBlocks(parts []llm.Part, diags *llm.Diagnostics, names map[string]in
 		}
 	}
 	return out, local
+}
+
+// Converse takes a tool result's status only from Claude and Nova, and refuses
+// the whole request where another model is sent one. A model missing from the
+// list loses the mark on a failed result, and one wrongly on it the request.
+// An ARN that names no model, as an application inference profile's or a
+// provisioned model's does, says nothing of what is behind it, so the status
+// goes as it always has.
+var statuses = []string{"claude", "nova"}
+
+func takesStatus(model string) bool {
+	id := strings.ToLower(model)
+	for _, name := range statuses {
+		if strings.Contains(id, name) {
+			return true
+		}
+	}
+	return strings.HasPrefix(id, "arn:") &&
+		!strings.Contains(id, ":foundation-model/") && !strings.Contains(id, ":inference-profile/")
 }
 
 type converseResponse struct {

@@ -61,6 +61,10 @@ func ask(t *testing.T, p llm.Provider, model string) {
 	}
 }
 
+const chatReply = `{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,` +
+	`"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],` +
+	`"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`
+
 // An operator names a project and a region, not a URL. What those turn into is
 // what Vertex actually receives, and a test that hands the provider a base URL
 // of its own cannot say whether it is right.
@@ -109,6 +113,21 @@ func TestWhereAProjectAndRegionActuallySend(t *testing.T) {
 			reply: `{"id":"m","model":"c","content":[{"type":"text","text":"ok"}],` +
 				`"stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":2}}`,
 		},
+		{
+			name:  "mistral is asked to predict at its own publisher, under its version",
+			opts:  Options{Region: "us-east5", Model: "mistral-medium-3"},
+			model: "mistral-medium-3@001",
+			want: "https://us-east5-aiplatform.googleapis.com/v1/projects/proj/locations/us-east5/" +
+				"publishers/mistralai/models/mistral-medium-3@001:rawPredict",
+			reply: chatReply,
+		},
+		{
+			name:  "llama keeps the OpenAI-compatible endpoint",
+			opts:  Options{Region: "us-east5", Model: "llama-3.1-70b"},
+			model: "meta/llama-3.1-70b",
+			want:  "https://us-east5-aiplatform.googleapis.com/v1/projects/proj/locations/us-east5/endpoints/openapi/chat/completions",
+			reply: chatReply,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, rec := built(t, tc.opts, tc.reply)
@@ -133,6 +152,9 @@ func TestWhereTheCatalogueActuallyComesFrom(t *testing.T) {
 		{"gemini-2.5-pro", "https://us-east5-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=200"},
 		{"claude-sonnet-4@20250514", "https://us-east5-aiplatform.googleapis.com/v1beta1/publishers/anthropic/models?pageSize=200"},
 		{"llama-3.1-70b", "https://us-east5-aiplatform.googleapis.com/v1beta1/publishers/meta/models?pageSize=200"},
+		// Google names Mistral's publisher mistralai, and a catalogue asked of
+		// "mistral" is nobody's.
+		{"mistral-medium-3", "https://us-east5-aiplatform.googleapis.com/v1beta1/publishers/mistralai/models?pageSize=200"},
 	} {
 		p, rec := built(t, Options{Region: "us-east5", Model: tc.model}, `{"publisherModels":[]}`)
 		lister, ok := p.(llm.Lister)

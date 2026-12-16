@@ -69,6 +69,47 @@ func TestRequestIsSignedAndModelSitsInThePath(t *testing.T) {
 	}
 }
 
+// Content-Type names the body once, as JSON whatever an operator configured. It
+// went out twice, signed as "application/json,application/json".
+func TestTheBodyIsNamedJSONOnce(t *testing.T) {
+	for name, header := range map[string]http.Header{
+		"none configured": nil,
+		"one configured":  {"Content-Type": {"text/plain"}},
+	} {
+		var got [][]string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = append(got, r.Header.Values("Content-Type"))
+			if strings.HasSuffix(r.URL.Path, "/converse-stream") {
+				_, _ = w.Write(awsstream.Encode(map[string]string{":message-type": "event", ":event-type": "messageStop"}, []byte(`{"stopReason":"end_turn"}`)))
+				return
+			}
+			_, _ = w.Write([]byte(`{"output":{"message":{"role":"assistant","content":[{"text":"ok"}]}},"stopReason":"end_turn","usage":{}}`))
+		}))
+		p, err := New(Options{Region: "us-east-1", BaseURL: srv.URL, Header: header,
+			Credentials: StaticCredentials(Credentials{AccessKeyID: "AK", SecretAccessKey: "SK"})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Complete(context.Background(), attempt(hello())); err != nil {
+			t.Fatal(err)
+		}
+		s, err := p.Stream(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = wirecore.Fold(s, wirecore.FoldOptions{})
+		srv.Close()
+		for _, values := range got {
+			if len(values) != 1 || values[0] != "application/json" {
+				t.Errorf("%s: Content-Type = %q", name, values)
+			}
+		}
+		if len(got) != 2 {
+			t.Fatalf("%s: requests = %d", name, len(got))
+		}
+	}
+}
+
 func TestUsageCacheFiguresSitBesideTheInputCount(t *testing.T) {
 	p, _, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"output":{"message":{"role":"assistant","content":[{"text":"ok"}]}},
@@ -130,6 +171,7 @@ type sentBody struct {
 		Content []struct {
 			ToolResult *struct {
 				Content json.RawMessage `json:"content"`
+				Status  *string         `json:"status"`
 			} `json:"toolResult"`
 			Document *struct {
 				Name string `json:"name"`
@@ -186,6 +228,53 @@ func TestAToolResultWithNothingInItStillCarriesABlock(t *testing.T) {
 				t.Fatalf("body = %s: the tool result went missing", (*bodies)[0])
 			}
 		})
+	}
+}
+
+// Converse takes a tool result's status only from Claude and Nova, and refuses
+// the whole request where another model is sent one, so a tool loop on any
+// other model failed at its second turn.
+func TestAToolResultsStatusGoesOnlyToAModelThatTakesIt(t *testing.T) {
+	for _, tc := range []struct {
+		model   string
+		isError bool
+		want    string
+	}{
+		{"anthropic.claude-sonnet-4:0", false, "success"},
+		{"us.anthropic.claude-3-5-haiku-20241022-v1:0", true, "error"},
+		{"amazon.nova-pro-v1:0", true, "error"},
+		{"meta.llama3-3-70b-instruct-v1:0", false, ""},
+		{"mistral.mistral-large-2407-v1:0", true, ""},
+		{"arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6", true, "error"},
+		{"arn:aws:bedrock:us-east-1:123456789012:provisioned-model/a1b2c3d4e5f6", false, "success"},
+		{"arn:aws:bedrock:us-east-1::foundation-model/meta.llama3-3-70b-instruct-v1:0", true, ""},
+		{"arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4-v1:0", true, "error"},
+	} {
+		p, bodies, _ := serve(t, cached())
+		a := attempt(toolLoop(&llm.ToolResult{ID: "t1", IsError: tc.isError, Content: []llm.Part{&llm.Text{Text: "no such directory"}}}))
+		a.Model = tc.model
+		resp, err := p.Complete(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got *string
+		for _, m := range sent(t, (*bodies)[0]).Messages {
+			for _, block := range m.Content {
+				if block.ToolResult != nil {
+					got = block.ToolResult.Status
+				}
+			}
+		}
+		switch {
+		case tc.want == "" && got != nil:
+			t.Errorf("%s: status = %q: this model refuses a request carrying one", tc.model, *got)
+		case tc.want != "" && (got == nil || *got != tc.want):
+			t.Errorf("%s: status = %v, want %q", tc.model, got, tc.want)
+		}
+		lost := tc.isError && tc.want == ""
+		if resp.Diagnostics.Has(llm.DropToolError) != lost {
+			t.Errorf("%s: diagnostics = %v: a failure whose mark could not travel is named, and only that", tc.model, resp.Diagnostics.Codes())
+		}
 	}
 }
 
@@ -529,7 +618,9 @@ func TestAdaptiveThinkingReachesTheModelAsNamed(t *testing.T) {
 	})
 	req := hello()
 	req.Thinking = &llm.ThinkingConfig{Enabled: true, Budget: -1, Adaptive: true}
-	if _, err := p.Complete(context.Background(), attempt(req)); err != nil {
+	a := attempt(req)
+	a.Model = "anthropic.claude-opus-4-8"
+	if _, err := p.Complete(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
 	var sent struct {

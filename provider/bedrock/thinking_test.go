@@ -234,3 +234,79 @@ func TestThinkingIsDisabledWhereverTheResumedTurnDoesNotLeadWithIt(t *testing.T)
 		}
 	}
 }
+
+// Which way a Claude thinks goes by the model, not by which way the caller
+// spelt it: one from 4.7 on refuses a budget whole and one before 4.6 refuses
+// to be left to size its own, so each is asked in the mode it takes. A model
+// that sizes its own does not require the turn it resumes into to lead with
+// thinking either.
+func TestThinkingGoesInTheModeTheModelTakes(t *testing.T) {
+	p, bodies, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"output":{"message":{"role":"assistant","content":[{"text":"ok"}]}},"stopReason":"end_turn","usage":{}}`))
+	})
+	loop := []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "weather?"}}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "t1", Name: "f", Args: json.RawMessage(`{}`)}}},
+		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "t1", Name: "f", Content: []llm.Part{&llm.Text{Text: "42"}}}}},
+	}
+	for name, c := range map[string]struct {
+		model    string
+		thinking llm.ThinkingConfig
+		msgs     []llm.Message
+		want     string
+		budget   bool
+	}{
+		"a budget for a model that sizes its own": {
+			model: "us.anthropic.claude-opus-4-8", thinking: llm.ThinkingConfig{Enabled: true, Budget: 8000},
+			want: `{"display":"summarized","type":"adaptive"}`, budget: true},
+		"no size named for a model that sizes its own": {
+			model: "anthropic.claude-opus-4-7", thinking: llm.ThinkingConfig{Enabled: true},
+			want: `{"display":"summarized","type":"adaptive"}`},
+		"a tool loop whose turn does not lead with thinking": {
+			model: "anthropic.claude-sonnet-5-5", thinking: llm.ThinkingConfig{Enabled: true}, msgs: loop,
+			want: `{"display":"summarized","type":"adaptive"}`},
+		"its own sizing for a model that takes a budget": {
+			model: "anthropic.claude-haiku-4-5-20251001-v1:0", thinking: llm.ThinkingConfig{Enabled: true, Budget: -1, Adaptive: true},
+			want: `{"budget_tokens":2048,"type":"enabled"}`},
+		"a budget for a model that takes either": {
+			model: "anthropic.claude-sonnet-4-6", thinking: llm.ThinkingConfig{Enabled: true, Budget: 3000},
+			want: `{"budget_tokens":3000,"type":"enabled"}`},
+		"a name that does not say which Claude it is": {
+			model: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc", thinking: llm.ThinkingConfig{Enabled: true, Budget: 3000},
+			want: `{"budget_tokens":3000,"type":"enabled"}`},
+	} {
+		req := hello()
+		if c.msgs != nil {
+			req.Messages = c.msgs
+			req.Tools = []llm.Tool{{Name: "f"}}
+		}
+		req.Thinking = &c.thinking
+		a := attempt(req)
+		a.Model = c.model
+		resp, err := p.Complete(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent struct {
+			Fields struct {
+				Thinking json.RawMessage `json:"thinking"`
+			} `json:"additionalModelRequestFields"`
+		}
+		if err := json.Unmarshal([]byte((*bodies)[len(*bodies)-1]), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if string(sent.Fields.Thinking) != c.want {
+			t.Errorf("%s: thinking = %s, want %s", name, sent.Fields.Thinking, c.want)
+		}
+		if resp.Diagnostics.Has(llm.DropThinking) {
+			t.Errorf("%s: diagnostics = %v: thinking was asked for and went", name, resp.Diagnostics.Codes())
+		}
+		unsent := false
+		for _, d := range resp.Diagnostics {
+			unsent = unsent || d.Field == "thinking.budget" && strings.Contains(d.Detail, "not sent")
+		}
+		if unsent != c.budget {
+			t.Errorf("%s: diagnostics = %+v: a budget set aside is said to be, and only then", name, resp.Diagnostics)
+		}
+	}
+}

@@ -45,7 +45,7 @@ func Publisher(model string) string {
 	case strings.HasPrefix(m, "llama"):
 		return "meta"
 	case strings.HasPrefix(m, "mistral"), strings.HasPrefix(m, "codestral"), strings.HasPrefix(m, "ministral"):
-		return "mistral"
+		return "mistralai"
 	case strings.HasPrefix(m, "jamba"):
 		return "ai21"
 	default:
@@ -85,6 +85,11 @@ func New(o Options) (llm.Provider, error) {
 		}
 	}
 	publisher := o.Publisher
+	// Google names Mistral's publisher mistralai; the name it was once given
+	// here still means it.
+	if publisher == "mistral" {
+		publisher = "mistralai"
+	}
 	if publisher == "" {
 		if o.Model == "" {
 			return nil, llm.Errorf(llm.KindInvalidRequest,
@@ -95,6 +100,10 @@ func New(o Options) (llm.Provider, error) {
 	id := o.ID
 	if id == "" {
 		id = "vertex-" + publisher
+		// Named as it was before the publisher's name was corrected.
+		if publisher == "mistralai" {
+			id = "vertex-mistral"
+		}
 	}
 
 	sign := func(ctx context.Context, r *http.Request, _ []byte) error {
@@ -153,6 +162,35 @@ func surface(o Options, publisher, id, prefix string,
 			},
 		})
 
+	case "mistralai":
+		// Mistral's models answer in the chat completions shape at a path of
+		// their own rather than at the OpenAI-compatible endpoint, named there
+		// with their version and in the body without it. Their request has no
+		// stream_options, since a stream carries its usage unasked, and spells
+		// the seed random_seed.
+		return openai.New(openai.Options{
+			ID: id, BaseURL: o.BaseURL, Model: o.Model,
+			MaxRetries: o.MaxRetries, Timeout: o.Timeout, Header: o.Header, Sign: sign,
+			Dialect: openai.Dialect{StreamUsage: true},
+			Path: func(a *llm.Attempt, stream bool) string {
+				action := "rawPredict"
+				if stream {
+					action = "streamRawPredict"
+				}
+				return prefix + "/models/" + url.PathEscape(lastSegment(modelOf(a, o.Model))) + ":" + action
+			},
+			RewriteBody: func(body map[string]any, _ bool) {
+				if model, ok := body["model"].(string); ok {
+					body["model"] = unversioned(model)
+				}
+				delete(body, "stream_options")
+				if seed, ok := body["seed"]; ok {
+					delete(body, "seed")
+					body["random_seed"] = seed
+				}
+			},
+		})
+
 	default:
 		return openai.New(openai.Options{
 			ID: id, BaseURL: o.BaseURL + "/v1/projects/" + url.PathEscape(o.Project) +
@@ -162,6 +200,13 @@ func surface(o Options, publisher, id, prefix string,
 			Dialect: openai.Dialect{StreamUsage: true},
 		})
 	}
+}
+
+// unversioned is a model's own name, without the publisher before it or the
+// version after it.
+func unversioned(model string) string {
+	model, _, _ = strings.Cut(lastSegment(model), "@")
+	return model
 }
 
 func modelOf(a *llm.Attempt, fallback string) string {
