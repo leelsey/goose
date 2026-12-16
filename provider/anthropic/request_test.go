@@ -425,3 +425,117 @@ func TestThinkingIsDisabledWhereverTheResumedTurnDoesNotLeadWithIt(t *testing.T)
 		}
 	}
 }
+
+// A choice of no tool has no field for parallel calls, and the backend refuses
+// the request whole when it is sent one; every other choice still carries it.
+func TestAChoiceOfNoToolCarriesNoParallelFlag(t *testing.T) {
+	p, bodies := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"m","model":"claude-test","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+	})
+	for mode, want := range map[llm.ToolMode]string{
+		llm.ToolNone: `{"type":"none"}`,
+		llm.ToolAuto: `{"disable_parallel_tool_use":true,"type":"auto"}`,
+	} {
+		no := false
+		req := hello()
+		req.Tools = []llm.Tool{{Name: "f"}}
+		req.ToolChoice = &llm.ToolChoice{Mode: mode}
+		req.ParallelTools = &no
+		if _, err := p.Complete(context.Background(), attempt(req)); err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			ToolChoice json.RawMessage `json:"tool_choice"`
+		}
+		if err := json.Unmarshal([]byte((*bodies)[len(*bodies)-1]), &body); err != nil {
+			t.Fatal(err)
+		}
+		if string(body.ToolChoice) != want {
+			t.Errorf("%s: tool_choice = %s, want %s", mode, body.ToolChoice, want)
+		}
+	}
+}
+
+// Which way a Claude thinks goes by the model, not by which way the caller
+// spelt it: one from 4.7 on refuses a budget whole and one before 4.6 refuses
+// to be left to size its own, so each is asked in the mode it takes. What a
+// model sizing its own thinking thinks is written under the output ceiling, so
+// a ceiling goose supplied is raised to leave the answer room, and the turn it
+// resumes into need not lead with thinking.
+func TestThinkingGoesInTheModeTheModelTakes(t *testing.T) {
+	p, bodies := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"m","model":"c","content":[],"stop_reason":"end_turn","usage":{}}`))
+	})
+	loop := []llm.Message{
+		{Role: llm.RoleUser, Content: []llm.Part{&llm.Text{Text: "weather?"}}},
+		{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "t1", Name: "f", Args: json.RawMessage(`{}`)}}},
+		{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "t1", Name: "f", Content: []llm.Part{&llm.Text{Text: "42"}}}}},
+	}
+	for name, c := range map[string]struct {
+		model    string
+		thinking llm.ThinkingConfig
+		ceiling  int
+		msgs     []llm.Message
+		want     string
+		sent     int
+		budget   bool
+	}{
+		"a budget for a model that sizes its own": {
+			model: "claude-opus-4-8", thinking: llm.ThinkingConfig{Enabled: true, Budget: 8000}, ceiling: 16000,
+			want: `{"display":"summarized","type":"adaptive"}`, sent: 16000, budget: true},
+		"no size or ceiling named for a model that sizes its own": {
+			model: "claude-fable-5-2", thinking: llm.ThinkingConfig{Enabled: true},
+			want: `{"display":"summarized","type":"adaptive"}`, sent: thinkingCeiling},
+		"a tool loop whose turn does not lead with thinking": {
+			model: "claude-sonnet-5-5", thinking: llm.ThinkingConfig{Enabled: true}, ceiling: 4000, msgs: loop,
+			want: `{"display":"summarized","type":"adaptive"}`, sent: 4000},
+		"its own sizing for a model that takes a budget": {
+			model: "claude-haiku-4-5-20251001", thinking: llm.ThinkingConfig{Enabled: true, Budget: -1, Adaptive: true}, ceiling: 8000,
+			want: `{"budget_tokens":4000,"type":"enabled"}`, sent: 8000},
+		"a budget for a model that takes either": {
+			model: "claude-sonnet-4-6", thinking: llm.ThinkingConfig{Enabled: true, Budget: 3000}, ceiling: 8000,
+			want: `{"budget_tokens":3000,"type":"enabled"}`, sent: 8000},
+		"its own sizing for a model that takes either": {
+			model: "claude-sonnet-4-6", thinking: llm.ThinkingConfig{Enabled: true, Budget: -1, Adaptive: true}, ceiling: 8000,
+			want: `{"type":"adaptive"}`, sent: 8000},
+		"a name that does not say which Claude it is": {
+			model: "my-deployment", thinking: llm.ThinkingConfig{Enabled: true, Budget: 3000}, ceiling: 8000,
+			want: `{"budget_tokens":3000,"type":"enabled"}`, sent: 8000},
+	} {
+		req := hello()
+		if c.msgs != nil {
+			req.Messages = c.msgs
+			req.Tools = []llm.Tool{{Name: "f"}}
+		}
+		if c.ceiling > 0 {
+			req.MaxOutputTokens = llm.Ptr(c.ceiling)
+		}
+		req.Thinking = &c.thinking
+		a := attempt(req)
+		a.Model = c.model
+		resp, err := p.Complete(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent struct {
+			Thinking  json.RawMessage `json:"thinking"`
+			MaxTokens int             `json:"max_tokens"`
+		}
+		if err := json.Unmarshal([]byte((*bodies)[len(*bodies)-1]), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if string(sent.Thinking) != c.want || sent.MaxTokens != c.sent {
+			t.Errorf("%s: thinking = %s under a ceiling of %d, want %s under %d", name, sent.Thinking, sent.MaxTokens, c.want, c.sent)
+		}
+		if resp.Diagnostics.Has(llm.DropThinking) {
+			t.Errorf("%s: diagnostics = %v: thinking was asked for and went", name, resp.Diagnostics.Codes())
+		}
+		unsent := false
+		for _, d := range resp.Diagnostics {
+			unsent = unsent || d.Field == "thinking.budget" && strings.Contains(d.Detail, "not sent")
+		}
+		if unsent != c.budget {
+			t.Errorf("%s: diagnostics = %+v: a budget set aside is said to be, and only then", name, resp.Diagnostics)
+		}
+	}
+}

@@ -103,7 +103,7 @@ func (p *Provider) Capabilities() llm.Capabilities {
 		ThinkingSignatures: true,
 		Signer:             llm.FamilyAnthropic,
 		RedactedThinking:   true,
-		Effort:             false,
+		Effort:             true,
 		ResponseFormat:     false,
 		Sessions:           false,
 		MCPServers:         !p.opts.NoConnectors,

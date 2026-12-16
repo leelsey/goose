@@ -41,6 +41,7 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 		return nil, diags, err
 	}
 	body := map[string]any{"model": model, "stream": stream}
+	claude := wirecore.ClaudeOf(model)
 
 	maxTokens, capped := defaultMaxTokens, false
 	switch {
@@ -147,14 +148,20 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 	}
 	// A tool server's tools are tools like any other, and a choice over them
 	// alone governs them the same.
+	choice := req.ToolChoice
 	if len(tools) > 0 || len(toolsets) > 0 {
+		var unforced llm.Diagnostics
+		choice, unforced = claude.Unforced(choice, p.ID(), false)
+		diags = append(diags, unforced...)
 		tc := map[string]any{}
-		if req.ToolChoice != nil {
-			if named := toolChoice(req.ToolChoice); named != nil {
+		if choice != nil {
+			if named := toolChoice(choice); named != nil {
 				tc = named
 			}
 		}
-		if req.ParallelTools != nil {
+		// A choice of none has no field for parallel calls and is refused with
+		// one, and it makes no call to run beside another.
+		if req.ParallelTools != nil && tc["type"] != "none" {
 			if _, named := tc["type"]; !named {
 				tc["type"] = "auto"
 			}
@@ -187,15 +194,22 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 	// A tool server reaches this backend as a toolset the same as a function
 	// tool, so a choice forced over one alone must turn thinking off too.
 	hasTools := len(tools) > 0 || slices.ContainsFunc(req.MCPServers, func(s llm.MCPServer) bool { return s.URL != "" })
-	thinking, maxTokens, d := p.thinking(req.Thinking, maxTokens, capped,
-		hasTools && forced(req.ToolChoice), unsafeToResume(turns), interleaved)
+	thinking, maxTokens, d := p.thinking(claude, req.Thinking, maxTokens, capped,
+		hasTools && forced(choice), unsafeToResume(turns), interleaved)
 	diags = append(diags, d...)
 	body["max_tokens"] = maxTokens
 	if thinking != nil {
 		body["thinking"] = thinking
 	}
+	off := thinking != nil && thinking["type"] == "disabled"
+	effort, d := claude.EffortFor(p.ID(), req.Effort, off)
+	diags = append(diags, d...)
 	temperature, topP, topK := req.Temperature, req.TopP, req.TopK
-	if thinking != nil {
+	switch {
+	case claude.NoBudget:
+		temperature, topP, topK, d = claude.Sampling(p.ID(), temperature, topP, topK)
+		diags = append(diags, d...)
+	case thinking != nil && !off:
 		temperature, topP, topK, d = p.besideThinking(temperature, topP, topK)
 		diags = append(diags, d...)
 	}
@@ -230,6 +244,22 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 			Detail: detail,
 		})
 	}
+	// Beside what a caller on this wire put in the same object, which goes
+	// first where both name an effort.
+	if effort != "" {
+		cfg := map[string]any{}
+		if raw, ok := body["output_config"].(json.RawMessage); ok {
+			_ = json.Unmarshal(raw, &cfg)
+		}
+		// A null left nothing to hold it.
+		if cfg == nil {
+			cfg = map[string]any{}
+		}
+		if _, named := cfg["effort"]; !named {
+			cfg["effort"] = effort
+		}
+		body["output_config"] = cfg
+	}
 
 	sent := []string{
 		llm.FieldTemperature, llm.FieldTopP, llm.FieldTopK, llm.FieldStop,
@@ -256,15 +286,27 @@ func (p *Provider) buildRequest(a *llm.Attempt, stream bool) ([]byte, llm.Diagno
 }
 
 // thinking is the thinking block this backend takes for what was asked, and
-// the output ceiling to send beside it. It thinks for at least 1024 tokens and
-// for fewer than the output ceiling, unless the interleaved flag lets a budget
-// run past it, and not at all before a tool call it is made to make, nor when
-// the turn it would resume into does not lead with the thinking this backend
-// requires of it; a request outside that is refused whole. capped says the
-// ceiling is the caller's own.
-func (p *Provider) thinking(th *llm.ThinkingConfig, maxTokens int, capped, forced, unsafeResume, interleaved bool) (map[string]any, int, llm.Diagnostics) {
+// the output ceiling to send beside it. To a budget it thinks for at least
+// 1024 tokens and for fewer than the output ceiling, unless the interleaved
+// flag lets a budget run past it, and not when the turn it would resume into
+// does not lead with the thinking this backend requires of it, nor before a
+// tool call it is made to make. A request outside that is refused whole.
+// capped says the ceiling is the caller's own.
+func (p *Provider) thinking(claude wirecore.Claude, th *llm.ThinkingConfig, maxTokens int, capped, forced, unsafeResume, interleaved bool) (map[string]any, int, llm.Diagnostics) {
+	// What a model thinks is written under the output ceiling, so a ceiling
+	// goose supplied is raised to leave the answer room after it.
+	roomy := maxTokens
+	if !capped {
+		roomy = thinkingCeiling
+	}
+	th, unasked := claude.Asked(p.ID(), th)
 	if th == nil || !th.Enabled {
-		return nil, maxTokens, nil
+		thinking, diags := claude.Unthought(p.ID(), th != nil)
+		diags = append(unasked, diags...)
+		if claude.ThinksUnasked && thinking == nil {
+			return nil, roomy, diags
+		}
+		return thinking, maxTokens, diags
 	}
 	off := func(detail string) (map[string]any, int, llm.Diagnostics) {
 		return nil, maxTokens, llm.Diagnostics{{
@@ -273,16 +315,31 @@ func (p *Provider) thinking(th *llm.ThinkingConfig, maxTokens int, capped, force
 			Detail: detail,
 		}}
 	}
-	if forced {
+	// A model that thinks unasked takes a forced choice beside its thinking.
+	if forced && !claude.ThinksUnasked {
 		return off("this backend cannot think before a tool call it is made to make, so thinking was not enabled")
+	}
+	// The mode is the one the model takes, whichever was named: one that
+	// sizes its own thinking refuses a budget whole, and one that thinks to a
+	// budget refuses to be left to size it. Where the name does not say, the
+	// mode goes as it was named.
+	if claude.NoBudget || th.Adaptive && !claude.NoAdaptive {
+		var diags llm.Diagnostics
+		if th.Budget > 0 {
+			diags = append(diags, llm.Diagnostic{
+				Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest,
+				Severity: llm.SeverityInfo, Provider: p.ID(), Field: "thinking.budget",
+				Detail: "this model sizes its own thinking and refuses a budget for it, so the budget was not sent",
+			})
+		}
+		thinking := map[string]any{"type": "adaptive"}
+		if display := claude.Display(th); display != "" {
+			thinking["display"] = display
+		}
+		return thinking, roomy, diags
 	}
 	if unsafeResume {
 		return off("the turn whose tool call this request answers does not lead with thinking this backend can verify, which it requires of that turn once thinking is on, so thinking was not enabled")
-	}
-	// The models a caller names the adaptive mode for refuse a budget of any
-	// size, so the mode is sent as it was named.
-	if th.Adaptive {
-		return map[string]any{"type": "adaptive"}, maxTokens, nil
 	}
 	most := maxTokens - 1
 	// A ceiling goose supplied is its own to raise, so the caller's budget is
@@ -318,7 +375,11 @@ func (p *Provider) thinking(th *llm.ThinkingConfig, maxTokens int, capped, force
 			Detail: "this backend thinks for at least 1024 tokens and for fewer than the output ceiling, so the budget was moved to the nearest it takes",
 		})
 	}
-	return map[string]any{"type": "enabled", "budget_tokens": budget}, maxTokens, diags
+	thinking := map[string]any{"type": "enabled", "budget_tokens": budget}
+	if th.Display != "" && !th.Adaptive {
+		thinking["display"] = th.Display
+	}
+	return thinking, maxTokens, diags
 }
 
 // besideThinking is the sampling this backend takes while it thinks: no

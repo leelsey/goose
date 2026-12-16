@@ -147,6 +147,44 @@ were left alone.
   left the total. Where that was not counted here, as after a restart, the
   total cannot be divided: it is kept and marked `input_unknown` and
   `output_unknown` rather than passed off as the run's own.
+- A request to think was sent to every Claude as a budget unless the caller
+  spelt Anthropic's adaptive mode itself, which only a client on Anthropic's
+  wire can. Claude refuses a budget whole from 4.7 on, so a client of any other
+  wire that asked for reasoning, Codex CLI among them, got a 400 from every
+  current model, on Anthropic, Vertex and Bedrock alike. The mode now goes by
+  the model the request reaches: one that sizes its own thinking is asked to,
+  with the budget named as not sent, and one before 4.6 named the adaptive mode
+  is given a budget, which is all it takes. A name that does not say which
+  Claude it is, as a deployment's own does not, is asked as before. A model
+  sizing its own thinking writes it under the output ceiling, so a ceiling
+  goose supplied is raised to 32000 beside it, and thinking is no longer
+  turned off there for a tool loop whose turn does not lead with thinking,
+  which only thinking to a budget requires.
+- A reasoning effort asked for on another wire never reached Claude: every
+  Claude backend was taken to have no effort setting. It is now sent as
+  `output_config.effort`, on Anthropic, Vertex and Bedrock, at the level the
+  model takes, the nearest below where it takes no such level (`xhigh` on 4.6,
+  say), `minimal` as `low`, and none to a model with no effort setting or a
+  name that does not say which Claude it is, each change named.
+- A Claude from 4.7 on hands back no thoughts unless told to, so a client of
+  another wire that asked for reasoning, Codex CLI among them, was shown none.
+  Such a model is now asked for its thoughts summarised, unless the caller asked
+  for them hidden; a caller on Anthropic's wire is left the model's default, and
+  the `display` it names, which goose dropped, now travels as named.
+- A temperature, `top_p` or `top_k` sent to a Claude from 4.7 on, which refuses
+  any of them whole, failed the request with a 400. None is now sent to one, and
+  each set aside is named.
+- A choice that makes the model call a tool was sent to the Claude models that
+  refuse one, Opus and Sonnet from 5.5 and Fable and Mythos from 5.1, and failed
+  the request with a 400; on Bedrock, a Claude that thinks unasked was sent one
+  with its thinking left on, which Bedrock refuses. The choice now goes as
+  `auto` to a model that cannot be made to call a tool, named as a loss, and on
+  Bedrock a model that thinks unasked is told not to think beside a forced one.
+- A Claude from 5 on thinks where it is not told whether to, and goose's own
+  output ceiling of 4096 left an answer after that thinking little room. A
+  ceiling goose supplies is now raised to 32000 for such a model, and a caller
+  that turned thinking off has it turned off where the model takes that,
+  rather than left to the model, which thought anyway.
 - A `claude` backend's run that took a conversation up was booked for the cost
   of the whole conversation: the binary reports each run's own tokens but the
   conversation's running cost. A run is now costed from where the run before
@@ -180,6 +218,10 @@ were left alone.
   308. Every upstream client goose builds now follows a redirect only within the
   origin the request was sent to; one that leaves it is answered with the
   redirect itself, which is not asked again.
+- A tool choice of none beside a parallel-calls setting reached Anthropic with
+  `disable_parallel_tool_use`, a field that choice does not have, and the 400
+  that refused it ended the chain. The setting is now left out of that choice
+  and named as not sent.
 - An EC2 instance role could not be read from a container behind the metadata
   service's default hop limit of one where the instance still allowed IMDSv1:
   the answer to the token's PUT never arrives there, and waiting for it took the

@@ -131,6 +131,14 @@ type ThinkingConfig struct {
 	// Gemini does unless it is asked to show them. A backend that cannot hide
 	// them shows them.
 	Hidden bool
+	// Display is how a caller on Anthropic's wire asked for the thoughts to
+	// be handed back, by that vendor's name for it; empty, it named none.
+	Display string
+	// Implied says it was read from an effort alone, on a wire where asking
+	// for one is asking for reasoning, rather than asked for itself. A model
+	// that cannot think refuses to be asked to, so a backend that cannot tell
+	// whether its model thinks does not switch thinking on for this alone.
+	Implied bool
 }
 
 type Effort string

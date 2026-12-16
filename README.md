@@ -543,10 +543,13 @@ The point of it is that nothing goes missing between the two ends.
   cache breakpoints past the backend's budget are dropped — on Bedrock, where only some models serve
   prompt caching at all, a breakpoint for one of the others is dropped whole and reported; a sampling
   control or a tool's strictness the backend has no field for is named; a temperature, `top_k` or
-  narrow `top_p` Claude refuses beside thinking is left out or widened and named, thinking beside a
-  tool call the model is made to make is left off and reported, and a thinking budget outside what
-  Claude takes is moved to the nearest one it does; a tool result's failure flag that has no field to
-  travel in is named; and an unknown request field that would be refused is not sent. A control two
+  narrow `top_p` Claude refuses beside thinking is left out or widened and named, and none is sent
+  to a Claude from 4.7 on, which refuses them all; thinking beside a tool call the model is made to
+  make is left off and reported, a choice that makes it call one goes as `auto` to a Claude that
+  cannot be made to, named as a loss, a thinking budget outside what Claude takes is moved to the
+  nearest one it does, a Claude that sizes its own thinking, as each does from 4.7 on, is asked to
+  whatever budget was named, and an effort goes at the nearest level the model takes; a tool
+  result's failure flag that has no field to travel in is named; and an unknown request field that would be refused is not sent. A control two
   vendors spell differently — one tool call at a time, which one puts beside the tools and the other
   inside the tool choice — is one setting here and each backend's own spelling there. Every field in
   `llm.Capabilities` is consulted by the router or by the adapter that owns it; none is decoration. A

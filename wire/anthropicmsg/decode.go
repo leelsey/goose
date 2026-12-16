@@ -193,8 +193,9 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 
 	if raw, ok := top["thinking"]; ok && string(raw) != "null" {
 		var th struct {
-			Type   string `json:"type"`
-			Budget int    `json:"budget_tokens"`
+			Type    string `json:"type"`
+			Budget  int    `json:"budget_tokens"`
+			Display string `json:"display"`
 		}
 		if err := json.Unmarshal(raw, &th); err != nil {
 			return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "thinking: %v", err)
@@ -212,6 +213,12 @@ func (c *Codec) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagno
 				Severity: llm.SeverityLoss, Format: Name, Field: "thinking.type",
 				Detail: "thinking mode " + quoted(th.Type) + " is not one this format knows, so thinking was not enabled",
 			})
+		}
+		// How the thoughts are handed back travels as it was named, and a
+		// request for none of them is one for thinking kept hidden.
+		if req.Thinking.Enabled {
+			req.Thinking.Display = th.Display
+			req.Thinking.Hidden = th.Display == "omitted"
 		}
 	}
 
