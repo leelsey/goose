@@ -364,7 +364,25 @@ func decodeThinking(raw json.RawMessage) (*llm.ThinkingConfig, json.RawMessage, 
 // DecodeParts reads parts a Gemini backend sent, so every signature on them is
 // Google's as it stands.
 func DecodeParts(raw []json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
-	return decodeParts(raw, newIDMinters(), false)
+	return NewPartReader().Read(raw)
+}
+
+// PartReader reads the parts of one answer a Gemini backend sent, a chunk or a
+// candidate at a time. A call that names no id is minted one counting on from
+// the calls before it in the answer, so two calls of one name streamed in
+// chunks of their own are not given the same one, and marked as this answer's,
+// so neither are two calls of one name in two answers.
+type PartReader struct{ mint *idMinters }
+
+func NewPartReader() *PartReader {
+	m := newIDMinters()
+	m.calls = wirecore.NewAnswerIDMinter()
+	return &PartReader{mint: m}
+}
+
+// Read is DecodeParts for the next of the answer's chunks or candidates.
+func (r *PartReader) Read(raw []json.RawMessage) ([]llm.Part, llm.Diagnostics, error) {
+	return decodeParts(raw, r.mint, false)
 }
 
 // textKeys are what a text part is made of. A signed part with anything else
@@ -450,7 +468,7 @@ func decodeParts(raw []json.RawMessage, mint *idMinters, client bool) ([]llm.Par
 				Detail: "an image or a file drawn while the model thought is not the answer's own, so it is carried verbatim",
 			})
 		case p.InlineData != nil:
-			b, err := base64.StdEncoding.DecodeString(p.InlineData.Data)
+			b, err := decodeBytes(p.InlineData.Data)
 			if err != nil {
 				return nil, diags, llm.Errorf(llm.KindInvalidRequest, "inlineData: %v", err)
 			}
@@ -613,6 +631,22 @@ func besideLost(item json.RawMessage, what string, fields ...string) llm.Diagnos
 		Severity: llm.SeverityLoss, Format: Name, Field: llm.ExtraFields(extra),
 		Detail: "what a part said beside its " + what + " has no place in goose, so it went without it",
 	}}
+}
+
+// decodeBytes reads a field of bytes as Gemini reads one: base64 in either
+// alphabet, padded or not, as Google's own SDKs write it in either.
+func decodeBytes(s string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err == nil {
+		return b, nil
+	}
+	trimmed := strings.TrimRight(s, "=")
+	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+		if b, rerr := enc.DecodeString(trimmed); rerr == nil {
+			return b, nil
+		}
+	}
+	return nil, err
 }
 
 // held says a file is one Google holds for its callers, in the Files API or

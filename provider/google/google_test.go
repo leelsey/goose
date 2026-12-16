@@ -346,6 +346,51 @@ func TestTheBackendsResponseIdSurvives(t *testing.T) {
 	}
 }
 
+// The ids minted for an answer's calls count on across all of it, so no two
+// of its calls share one, whichever candidate they are made in.
+func TestEveryCallOfAnAnswerHasAnIDOfItsOwn(t *testing.T) {
+	p, _, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"candidates":[
+			{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"a":1}}},{"functionCall":{"name":"f","args":{"a":2}}}]},"finishReason":"STOP","index":0},
+			{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{"a":3}}}]},"finishReason":"STOP","index":1}]}`))
+	})
+	resp, err := p.Complete(context.Background(), attempt(hello()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, ch := range resp.Choices {
+		for _, call := range llm.ToolUses(ch.Message.Content) {
+			if seen[call.ID] {
+				t.Fatalf("two calls of the answer have the id %q", call.ID)
+			}
+			seen[call.ID] = true
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatalf("ids = %v", seen)
+	}
+}
+
+// A client hands back the calls of every answer in its conversation together,
+// so two answers each calling one function do not give it one id twice.
+func TestTwoAnswersCallingOneFunctionGiveItIDsOfTheirOwn(t *testing.T) {
+	p, _, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{}}}]},"finishReason":"STOP","index":0}]}`))
+	})
+	var ids []string
+	for range 2 {
+		resp, err := p.Complete(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, llm.ToolUses(resp.Choices[0].Message.Content)[0].ID)
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("both answers' calls are %q", ids[0])
+	}
+}
+
 // The model names the collection it is served from, and a name that already
 // carries a publisher must not have the slash escaped into the model id.
 func TestTheModelPathNamesItsCollection(t *testing.T) {

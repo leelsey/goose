@@ -221,6 +221,68 @@ func decodeThink(raw json.RawMessage) (*llm.ThinkingConfig, llm.Effort, error) {
 	}
 }
 
+// callIDs pairs a conversation's tool results with its calls. A call keeps the
+// id a client gave it, and one given none, or one an earlier call already
+// holds, is minted one from its tool's name: a backend that names no call, as
+// Gemini does not, is given the same ids for every answer, and a client hands
+// them back as they came. A result answers the latest call to hold the id it
+// names; one naming only its tool answers the first call of that tool not yet
+// answered, which, where no id is given at all, is its tool's nth call for its
+// nth result.
+type callIDs struct {
+	calls, results *wirecore.IDMinter
+	made           map[string][]string
+	next           map[string]int
+	answered       map[string]bool
+	used           map[string]bool
+	latest         map[string]string
+}
+
+func newCallIDs() *callIDs {
+	return &callIDs{
+		calls: wirecore.NewIDMinter(), results: wirecore.NewIDMinter(),
+		made: map[string][]string{}, next: map[string]int{}, answered: map[string]bool{},
+		used: map[string]bool{}, latest: map[string]string{},
+	}
+}
+
+func (c *callIDs) call(name, given string) string {
+	id := given
+	for id == "" || c.used[id] {
+		id = c.calls.Next(name)
+	}
+	c.used[id] = true
+	if given != "" {
+		c.latest[given] = id
+	}
+	c.made[name] = append(c.made[name], id)
+	return id
+}
+
+func (c *callIDs) result(name, id string) string {
+	if id != "" {
+		if held, ok := c.latest[id]; ok {
+			id = held
+		}
+		c.answered[id] = true
+		return id
+	}
+	if name == "" {
+		return ""
+	}
+	minted := c.results.Next(name)
+	made, i := c.made[name], c.next[name]
+	for i < len(made) && c.answered[made[i]] {
+		i++
+	}
+	c.next[name] = i
+	if i == len(made) {
+		return minted
+	}
+	c.answered[made[i]] = true
+	return made[i]
+}
+
 func unwrapArgs(raw json.RawMessage) json.RawMessage {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '"' {

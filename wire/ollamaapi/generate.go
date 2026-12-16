@@ -240,10 +240,7 @@ func (g *Generate) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Op
 	var diags llm.Diagnostics
 	nd := wire.NewNDJSON(w)
 	meta := s.Meta()
-	model := meta.Model
-	if model == "" {
-		model = opts.RequestModel
-	}
+	model := streamModel(meta, opts)
 	if err := nd.Open(ndjsonHeader(meta.Session)); err != nil {
 		return diags, err
 	}

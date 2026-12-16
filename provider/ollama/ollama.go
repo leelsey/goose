@@ -145,8 +145,8 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 		})
 	}
 	// This backend takes a tool result only as a message of its own, named by
-	// the tool rather than the call, whichever turn it arrived in. A result
-	// that does not name its tool takes the name of the call it answers.
+	// its tool and by the call it answers, whichever turn it arrived in. A
+	// result that does not name its tool takes the name of the call it answers.
 	called := map[string]string{}
 	for _, m := range rest {
 		results := false
@@ -160,9 +160,27 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 			if name == "" {
 				name = called[tr.ID]
 			}
-			msgs = append(msgs, map[string]any{"role": "tool", "tool_name": name, "content": llm.TextOf(tr.Content)})
-			diags = append(diags, llm.Flattened(tr.Content, p.ID(),
-				"this backend takes a tool result as text, so what was not text did not travel")...)
+			msg := map[string]any{"role": "tool", "tool_name": name, "content": llm.TextOf(tr.Content)}
+			if tr.ID != "" {
+				msg["tool_call_id"] = tr.ID
+			}
+			// The images a result holds by their bytes ride its message, as they
+			// ride any other; the rest of what is not text does not travel.
+			var images []string
+			var other []llm.Part
+			for _, rp := range tr.Content {
+				if img, ok := rp.(*llm.Image); ok && len(img.Data) > 0 {
+					images = append(images, base64.StdEncoding.EncodeToString(img.Data))
+					continue
+				}
+				other = append(other, rp)
+			}
+			if len(images) > 0 {
+				msg["images"] = images
+			}
+			msgs = append(msgs, msg)
+			diags = append(diags, llm.Flattened(other, p.ID(),
+				"this backend takes a tool result as text and images, so what was neither did not travel")...)
 		}
 		if m.Role == llm.RoleTool {
 			continue
@@ -198,7 +216,11 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 			case *llm.ToolUse:
 				called[v.ID] = v.Name
 				args := wirecore.ObjectArgs(v.Args)
-				calls = append(calls, map[string]any{"function": map[string]any{"name": v.Name, "arguments": args}})
+				call := map[string]any{"function": map[string]any{"name": v.Name, "arguments": args}}
+				if v.ID != "" {
+					call["id"] = v.ID
+				}
+				calls = append(calls, call)
 			case *llm.Raw:
 				diags = append(diags, llm.Diagnostic{
 					Code: llm.DropUnknownBlock, Class: llm.ClassContent, Stage: llm.StageRequest,
@@ -280,18 +302,26 @@ func (p *Provider) body(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostics, e
 			body["format"] = "json"
 		}
 	}
-	if req.Thinking != nil {
+	// Whether a model thinks cannot be told from here, and one that does not
+	// refuses to be asked, so an effort alone switches nothing on: a model
+	// that thinks does so unasked.
+	implied := req.Thinking != nil && req.Thinking.Implied
+	if req.Thinking != nil && !implied {
 		if level := thinkLevel(req.Effort); level != "" && req.Thinking.Enabled {
 			body["think"] = level
 		} else {
 			body["think"] = req.Thinking.Enabled
 		}
 	}
-	if req.Effort != "" && (req.Thinking == nil || !req.Thinking.Enabled) {
+	if req.Effort != "" && (req.Thinking == nil || !req.Thinking.Enabled || implied) {
+		detail := "this backend grades thinking only once it is switched on, so the effort was not sent"
+		if implied {
+			detail = "whether this model thinks cannot be told here, and one that does not refuses to be asked, so the effort was not sent and thinking was left to the model"
+		}
 		diags = append(diags, llm.Diagnostic{
 			Code: llm.DropExtraField, Class: llm.ClassCapability, Stage: llm.StageRequest,
 			Severity: llm.SeverityInfo, Provider: p.ID(), Field: "reasoning_effort",
-			Detail: "this backend grades thinking only once it is switched on, so the effort was not sent",
+			Detail: detail,
 		})
 	}
 	tools := a.Tools
@@ -347,6 +377,7 @@ type upstreamFrame struct {
 		Thinking  string   `json:"thinking"`
 		Images    []string `json:"images"`
 		ToolCalls []struct {
+			ID       string `json:"id"`
 			Function struct {
 				Name      string          `json:"name"`
 				Arguments json.RawMessage `json:"arguments"`
@@ -377,8 +408,12 @@ func (f *upstreamFrame) parts(toolIdx *int, mint *wirecore.IDMinter) []llm.Part 
 	for _, tc := range f.Message.ToolCalls {
 		idx := *toolIdx
 		*toolIdx++
+		id := tc.ID
+		if id == "" {
+			id = mint.Next(tc.Function.Name)
+		}
 		out = append(out, &llm.ToolUse{
-			ID: mint.Next(tc.Function.Name), Name: tc.Function.Name,
+			ID: id, Name: tc.Function.Name,
 			Args: tc.Function.Arguments, Index: &idx,
 		})
 	}
@@ -450,7 +485,7 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 		}
 	}
 	idx := 0
-	parts := out.parts(&idx, wirecore.NewIDMinter())
+	parts := out.parts(&idx, wirecore.NewAnswerIDMinter())
 	u := out.usage()
 	u.DurationMS = out.TotalDuration / int64(time.Millisecond)
 	return &llm.Response{
@@ -477,7 +512,7 @@ func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, err
 		return nil, err
 	}
 	lines := wirecore.NewLines(resp.Body, a.Limits.MaxFrameBytes)
-	st := &parser{ctx: ctx, provider: p.ID(), lines: lines, attempt: a, mint: wirecore.NewIDMinter()}
+	st := &parser{ctx: ctx, provider: p.ID(), lines: lines, attempt: a, mint: wirecore.NewAnswerIDMinter()}
 	return llm.NewStream(
 		llm.StreamMeta{Provider: p.ID(), Model: p.model(a), Requested: a.Request.Model, Created: p.now()},
 		st.next,

@@ -502,8 +502,9 @@ func (p *Provider) Complete(ctx context.Context, a *llm.Attempt) (*llm.Response,
 		Created: p.now(), Diagnostics: diags, Usage: decodeUsage(out.UsageMetadata),
 		Extra: wirecore.Extras(raw, responseKnown, a, geminiapi.Name),
 	}
+	read := geminiapi.NewPartReader()
 	for _, c := range out.Candidates {
-		parts, d, perr := geminiapi.DecodeParts(c.Content.Parts)
+		parts, d, perr := read.Read(c.Content.Parts)
 		if perr != nil {
 			return nil, perr
 		}
@@ -586,7 +587,7 @@ func (p *Provider) Stream(ctx context.Context, a *llm.Attempt) (*llm.Stream, err
 		return nil, err
 	}
 	sc := wirecore.NewScanner(resp.Body, a.Limits.MaxFrameBytes, a.Limits.MaxFrameBytes)
-	st := &parser{ctx: ctx, provider: p.ID(), sc: sc, attempt: a}
+	st := &parser{ctx: ctx, provider: p.ID(), sc: sc, attempt: a, read: geminiapi.NewPartReader()}
 	return llm.NewStream(
 		llm.StreamMeta{Provider: p.ID(), Model: p.model(a), Requested: a.Request.Model, Created: p.now()},
 		st.next,
@@ -605,6 +606,8 @@ type parser struct {
 	toolIdx  map[int]*int
 	toolSeen map[int]bool
 	beside   wirecore.Beside
+	// read mints the answer's call ids, counting on across its chunks.
+	read *geminiapi.PartReader
 }
 
 // Whether a candidate has called a tool is that candidate's own business; a
@@ -683,7 +686,7 @@ func (g *parser) next() (*llm.Frame, error) {
 		var frames []*llm.Frame
 		for _, c := range out.Candidates {
 			idx := c.Index
-			parts, decoded, err := geminiapi.DecodeParts(c.Content.Parts)
+			parts, decoded, err := g.read.Read(c.Content.Parts)
 			if err != nil {
 				return nil, err
 			}

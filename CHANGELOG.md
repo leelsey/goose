@@ -131,6 +131,37 @@ were left alone.
   had finished could have the run reported as cancelled, booked as an error and
   counted against the breaker. Closing the stream now ends the run's context
   only once the binary is reaped.
+- A Gemini client's result that names no call, sent after a turn that made no
+  call of its name, panicked the request where an earlier turn had answered two
+  calls of that name, and the connection closed with no answer. Such a result
+  now answers none of them and is given an id of its own.
+- Gemini streams parallel calls a chunk each and names none of them, and goose
+  minted each chunk's ids afresh, so two calls of one function reached the
+  client under one id and its results could not say which call each answered;
+  so did the candidates of one unary answer. Ids now count on across the whole
+  answer.
+- A Gemini image or file sent inline was read only in standard, padded base64.
+  Gemini reads either alphabet, padded or not, and Google's Python SDK writes
+  URL-safe base64, so nearly every inline image or document from that SDK was
+  refused as malformed. All four spellings are now read.
+- The Ollama wire carries an id on a call and on the result that answers it,
+  and goose read neither: a result naming its call only by id, as LangChain
+  writes one, named no call and was refused by every backend but Ollama, and
+  calls of one tool answered out of order were each given another call's
+  result. Ids are now read, kept and written, to clients and to an Ollama
+  backend, and a result is paired by name only where no id is given. A call
+  whose id an earlier call in the conversation holds is given one of its own,
+  and a result naming that id answers the latest call to hold it.
+- A Gemini or Ollama backend that names no call was minted the same ids for
+  every answer, so a client handing back a conversation of several answers
+  held two calls of one tool under one id, which a backend that pairs by id
+  could not tell apart. Each answer's ids are now marked as its own.
+- An id minted for a call that names none ran as long as its tool's name, and
+  OpenAI's chat completions refuses one over forty bytes, so a call of a
+  long-named tool made by a Gemini or Ollama backend, an MCP tool's among
+  them, was refused once the conversation went on to an OpenAI one. A minted
+  id is now kept to forty bytes, a long name cut and told apart by a digest of
+  the whole.
 - A `codex` backend's run was failed for what Codex says and goes on past: a
   warning, which it writes as an error item, such as a model it holds no
   metadata for or one swapped for another, and a retry, which it writes as an
@@ -212,6 +243,11 @@ were left alone.
   its documented fields are read, a warning is noted and only a result in
   error fails the call, and a total that counts thinking it does not break out
   is marked `output_unknown`.
+- An image on an Ollama tool message, as a screenshot tool returns one, was
+  dropped without a word, and so was anything else the message said beside its
+  words. The image now travels as part of the result, to an Ollama backend on
+  its tool message as well, and what a result has no place for, its thinking or
+  calls, is named.
 - A backend that answered with a redirect to another host was followed there,
   and Go holds back only `Authorization` from another host: Anthropic's
   `x-api-key`, Azure's `api-key` and the prompt itself went along on a 307 or
@@ -1469,6 +1505,9 @@ were left alone.
   which `llm.Credential.Digest` gives, so a provider that keeps something per
   caller still tells its callers apart where the credential itself is withheld
   from it.
+- `geminiapi.PartReader` reads the parts of one Gemini answer a chunk or a
+  candidate at a time, minting the ids of calls that name none across all of
+  it; `geminiapi.DecodeParts` still reads one set of parts on its own.
 - `openai.Options.Path` sets a chat request's path for each call, and
   `openai.Options.RewriteBody` changes its body last, for a surface that names
   the model in its path and answers a stream at another, as Vertex's Mistral

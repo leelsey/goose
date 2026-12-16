@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
 	"github.com/leelsey/goose/wire"
 )
@@ -287,6 +288,142 @@ func TestAToolResultWithNoNameIsNotGivenAnIDThatMatchesNothing(t *testing.T) {
 	}
 }
 
+// An image a tool returned rides its tool message, as any message's may, and
+// travels as part of the result; what a result has no place for is named.
+func TestAToolMessagesImagesTravelWithItsResult(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"look"},
+		{"role":"assistant","content":"","tool_calls":[{"function":{"name":"screenshot","arguments":{}}}]},
+		{"role":"tool","tool_name":"screenshot","content":"here it is","images":["aGk="],"thinking":"hmm"}]}`
+	req, _, diags, err := NewChat(Options{}).Decode(&wire.Inbound{Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := req.Messages[2].Content[0].(*llm.ToolResult)
+	if llm.TextOf(result.Content) != "here it is" || len(result.Content) != 2 {
+		t.Fatalf("result content = %+v", result.Content)
+	}
+	if img, ok := result.Content[1].(*llm.Image); !ok || string(img.Data) != "hi" {
+		t.Fatalf("result content = %+v: the image did not travel with the result", result.Content)
+	}
+	if lost := diags.Find(llm.DropExtraField); len(lost) != 1 || lost[0].Field != "thinking" {
+		t.Fatalf("diagnostics = %+v: the thinking went without a word", diags)
+	}
+}
+
+// A client may name a call by id and answer it by that id alone, as LangChain
+// does; the call keeps the id and the result answers it.
+func TestAResultAnswersTheCallItNamesByID(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"weather?"},
+		{"role":"assistant","content":"","tool_calls":[{"id":"call_abc","function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},
+		{"role":"tool","content":"18C","tool_call_id":"call_abc"}]}`
+	req, _, _, err := NewChat(Options{}).Decode(&wire.Inbound{Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := req.Messages[1].Content[0].(*llm.ToolUse)
+	result := req.Messages[2].Content[0].(*llm.ToolResult)
+	if call.ID != "call_abc" || result.ID != call.ID {
+		t.Fatalf("call %q, result %q: the result does not answer the call it names", call.ID, result.ID)
+	}
+	if e := wirecore.Unanswered(req.Messages, "up"); e != nil {
+		t.Fatalf("a backend that pairs by id refuses it: %v", e.Message)
+	}
+}
+
+// Calls of one tool answered out of order are paired by the ids the results
+// name, and a result naming only its tool answers the call not yet answered.
+func TestResultsAnsweredOutOfOrderAnswerTheCallsTheyName(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"weather?"},
+		{"role":"assistant","content":"","tool_calls":[
+			{"id":"call_paris","function":{"name":"get_weather","arguments":{"city":"Paris"}}},
+			{"id":"call_rome","function":{"name":"get_weather","arguments":{"city":"Rome"}}},
+			{"id":"call_oslo","function":{"name":"get_weather","arguments":{"city":"Oslo"}}}]},
+		{"role":"tool","tool_name":"get_weather","tool_call_id":"call_rome","content":"Rome: 25C"},
+		{"role":"tool","tool_name":"get_weather","content":"Paris: 18C"},
+		{"role":"tool","tool_name":"get_weather","content":"Oslo: 9C"}]}`
+	req, _, _, err := NewChat(Options{}).Decode(&wire.Inbound{Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"call_rome", "call_paris", "call_oslo"} {
+		if got := req.Messages[2+i].Content[0].(*llm.ToolResult).ID; got != want {
+			t.Errorf("result %d answers %q, not %q", i, got, want)
+		}
+	}
+}
+
+// A backend that names no call, as Gemini does not, is minted the same ids for
+// every answer, and a client hands them back as they came. A call whose id an
+// earlier one holds is given one of its own, and a result, by its tool or by
+// that id, answers the latest call to hold it.
+func TestACallsIDAnEarlierCallHeldIsMadeItsOwn(t *testing.T) {
+	for _, by := range []string{`"tool_name":"get_weather"`, `"tool_call_id":"call_get_weather_0"`} {
+		body := `{"model":"m","messages":[{"role":"user","content":"Paris?"},
+			{"role":"assistant","content":"","tool_calls":[{"id":"call_get_weather_0","function":{"name":"get_weather","arguments":{"city":"Paris"}}}]},
+			{"role":"tool",` + by + `,"content":"18C"},
+			{"role":"user","content":"and Rome?"},
+			{"role":"assistant","content":"","tool_calls":[{"id":"call_get_weather_0","function":{"name":"get_weather","arguments":{"city":"Rome"}}}]},
+			{"role":"tool",` + by + `,"content":"25C"},
+			{"role":"user","content":"thanks"}]}`
+		req, _, _, err := NewChat(Options{}).Decode(&wire.Inbound{Body: []byte(body)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paris := req.Messages[1].Content[0].(*llm.ToolUse).ID
+		rome := req.Messages[4].Content[0].(*llm.ToolUse).ID
+		if paris == rome {
+			t.Fatalf("by %s: both calls are %q", by, paris)
+		}
+		if got := req.Messages[2].Content[0].(*llm.ToolResult).ID; got != paris {
+			t.Errorf("by %s: Paris's result answers %q, not %q", by, got, paris)
+		}
+		if got := req.Messages[5].Content[0].(*llm.ToolResult).ID; got != rome {
+			t.Errorf("by %s: Rome's result answers %q, not %q", by, got, rome)
+		}
+		if e := wirecore.Unanswered(req.Messages, "openai"); e != nil {
+			t.Errorf("by %s: a backend that pairs by id refuses it: %v", by, e.Message)
+		}
+	}
+}
+
+// Where no id is given, the nth result of a tool answers its nth call, and a
+// call goes back to the client under the id it was given.
+func TestACallGoesOutUnderItsID(t *testing.T) {
+	body := `{"model":"m","messages":[{"role":"user","content":"weather?"},
+		{"role":"assistant","content":"","tool_calls":[{"function":{"name":"f","arguments":{}}},{"function":{"name":"f","arguments":{}}}]},
+		{"role":"tool","tool_name":"f","content":"1"},{"role":"tool","tool_name":"f","content":"2"}]}`
+	req, _, _, err := NewChat(Options{}).Decode(&wire.Inbound{Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := llm.ToolUses(req.Messages[1].Content)
+	for i := range 2 {
+		if got := req.Messages[2+i].Content[0].(*llm.ToolResult).ID; got != calls[i].ID {
+			t.Errorf("result %d answers %q, not %q", i, got, calls[i].ID)
+		}
+	}
+
+	call := &llm.ToolUse{ID: "call_x7", Name: "f", Args: json.RawMessage(`{}`)}
+	out, _, err := NewChat(Options{}).EncodeResponse(&llm.Response{Choices: []llm.Choice{{
+		Message: llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{call}}, Stop: llm.StopToolUse,
+	}}}, wire.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out.Body), `"id":"call_x7"`) {
+		t.Fatalf("answer = %s: the call went without its id", out.Body)
+	}
+	i0 := 0
+	got := frames(t, NewChat(Options{}),
+		&llm.Frame{Delta: []llm.Part{&llm.ToolUse{Index: &i0, ID: "call_x7", Name: "f", Args: json.RawMessage(`{}`)}}},
+		&llm.Frame{Stop: llm.StopToolUse},
+	)
+	calls2 := got[len(got)-1]["message"].(map[string]any)["tool_calls"].([]any)
+	if id := calls2[0].(map[string]any)["id"]; id != "call_x7" {
+		t.Fatalf("streamed call = %v: it went without its id", calls2[0])
+	}
+}
+
 func TestTheMessageKeyIsAlwaysPresent(t *testing.T) {
 	out, _, err := NewChat(Options{}).EncodeResponse(&llm.Response{Model: "m"}, wire.Options{})
 	if err != nil {
@@ -355,6 +492,43 @@ func TestEveryStreamedFrameIsStamped(t *testing.T) {
 			}
 			if frame["created_at"] == nil || frame["created_at"] == "" {
 				t.Fatalf("%s: frame %s carries no stamp", c.Name(), line)
+			}
+		}
+	}
+}
+
+// A stream names the model the answer to the same request would: the one the
+// client asked for, then the one the call was routed as, then the backend's.
+func TestAStreamNamesTheModelItsAnswerWould(t *testing.T) {
+	meta := llm.StreamMeta{Model: "llama3.1:8b-instruct-q4", Requested: "local"}
+	for _, c := range []wire.Codec{NewChat(Options{}), NewGenerate(Options{})} {
+		for _, asked := range []string{"llama", ""} {
+			opts := wire.Options{Stream: true, RequestModel: asked}
+			out, _, err := c.EncodeResponse(&llm.Response{Model: meta.Model, Requested: meta.Requested}, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var answer struct {
+				Model string `json:"model"`
+			}
+			if err := json.Unmarshal(out.Body, &answer); err != nil {
+				t.Fatal(err)
+			}
+			s := llm.StaticStream(meta, []*llm.Frame{{Delta: []llm.Part{&llm.Text{Text: "hi"}}}, {Stop: llm.StopEnd}})
+			w := &wire.BufferWriter{}
+			if _, err := c.EncodeStream(context.Background(), s, opts, w); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range strings.Split(strings.TrimSpace(w.Body.String()), "\n") {
+				var frame struct {
+					Model string `json:"model"`
+				}
+				if err := json.Unmarshal([]byte(line), &frame); err != nil {
+					t.Fatal(err)
+				}
+				if frame.Model != answer.Model {
+					t.Fatalf("%s, asked for %q: a frame names %q where the answer names %q", c.Name(), asked, frame.Model, answer.Model)
+				}
 			}
 		}
 	}

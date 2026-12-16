@@ -420,3 +420,35 @@ func TestWhatAPartSaysOfItsDataIsReadInEverySpelling(t *testing.T) {
 		}
 	}
 }
+
+// Gemini reads bytes in either base64 alphabet, padded or not, and Google's
+// Python SDK writes them URL-safe, so a client's image or file is read in
+// every one of those spellings, and so is a backend's.
+func TestInlineDataIsReadInEitherBase64AlphabetPaddedOrNot(t *testing.T) {
+	data := []byte{0xfb, 0xff, 0xbf, 0x89, 'P'}
+	for name, enc := range map[string]*base64.Encoding{
+		"standard": base64.StdEncoding, "standard unpadded": base64.RawStdEncoding,
+		"url-safe": base64.URLEncoding, "url-safe unpadded": base64.RawURLEncoding,
+	} {
+		part := `{"inlineData":{"mimeType":"image/png","data":"` + enc.EncodeToString(data) + `"}}`
+		body := `{"contents":[{"role":"user","parts":[{"text":"what is this?"},` + part + `]}]}`
+		req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if img, ok := req.Messages[0].Content[1].(*llm.Image); !ok || string(img.Data) != string(data) {
+			t.Fatalf("%s: parts = %+v", name, req.Messages[0].Content)
+		}
+		parts, _, err := DecodeParts([]json.RawMessage{json.RawMessage(part)})
+		if err != nil {
+			t.Fatalf("%s: from a backend: %v", name, err)
+		}
+		if img, ok := parts[0].(*llm.Image); !ok || string(img.Data) != string(data) {
+			t.Fatalf("%s: from a backend: parts = %+v", name, parts)
+		}
+	}
+	body := `{"contents":[{"role":"user","parts":[{"inlineData":{"mimeType":"image/png","data":"a+b-"}}]}]}`
+	if _, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)}); err == nil {
+		t.Fatal("bytes spelled in both alphabets at once were read")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -38,12 +39,14 @@ type chatMessage struct {
 	Thinking  string   `json:"thinking,omitempty"`
 	Images    []string `json:"images,omitempty"`
 	ToolCalls []struct {
+		ID       string `json:"id"`
 		Function struct {
 			Name      string          `json:"name"`
 			Arguments json.RawMessage `json:"arguments"`
 		} `json:"function"`
 	} `json:"tool_calls,omitempty"`
-	ToolName string `json:"tool_name,omitempty"`
+	ToolName   string `json:"tool_name,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
 }
 
 func (c *Chat) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagnostics, error) {
@@ -67,15 +70,21 @@ func (c *Chat) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagnos
 	if len(msgs) == 0 {
 		return nil, opts, diags, llm.Errorf(llm.KindInvalidRequest, "messages is required")
 	}
-	calls, results := wirecore.NewIDMinter(), wirecore.NewIDMinter()
+	ids := newCallIDs()
 	for _, m := range msgs {
 		msg := llm.Message{Role: llm.Role(m.Role)}
 		if m.Role == "tool" {
-			result := &llm.ToolResult{Name: m.ToolName, Content: []llm.Part{&llm.Text{Text: m.Content}}}
-			if m.ToolName != "" {
-				result.ID = results.Next(m.ToolName)
-			}
+			content := append([]llm.Part{&llm.Text{Text: m.Content}}, decodeImages(m.Images)...)
+			result := &llm.ToolResult{Name: m.ToolName, Content: content}
+			result.ID = ids.result(m.ToolName, m.ToolCallID)
 			msg.Content = []llm.Part{result}
+			if lost := toolMessageLost(m); lost != "" {
+				diags = append(diags, llm.Diagnostic{
+					Code: llm.DropExtraField, Class: llm.ClassContent, Stage: llm.StageDecode,
+					Severity: llm.SeverityLoss, Format: NameChat, Field: lost,
+					Detail: "a tool's result holds its words and its images, so what else its message said did not travel",
+				})
+			}
 			req.Messages = append(req.Messages, msg)
 			continue
 		}
@@ -89,7 +98,7 @@ func (c *Chat) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagnos
 		for i, tc := range m.ToolCalls {
 			idx := i
 			msg.Content = append(msg.Content, &llm.ToolUse{
-				ID: calls.Next(tc.Function.Name), Name: tc.Function.Name,
+				ID: ids.call(tc.Function.Name, tc.ID), Name: tc.Function.Name,
 				Args: unwrapArgs(tc.Function.Arguments), Index: &idx,
 			})
 		}
@@ -153,6 +162,19 @@ func (c *Chat) Decode(in *wire.Inbound) (*llm.Request, wire.Options, llm.Diagnos
 	return req, opts, diags, nil
 }
 
+// toolMessageLost names what a tool message says that its result has no place
+// for, or is empty where it says nothing more.
+func toolMessageLost(m chatMessage) string {
+	var lost []string
+	if m.Thinking != "" {
+		lost = append(lost, "thinking")
+	}
+	if len(m.ToolCalls) > 0 {
+		lost = append(lost, "tool_calls")
+	}
+	return strings.Join(lost, ",")
+}
+
 type chatBody struct {
 	Model     string      `json:"model"`
 	CreatedAt string      `json:"created_at,omitempty"`
@@ -171,6 +193,7 @@ type outMessage struct {
 }
 
 type outToolCall struct {
+	ID       string `json:"id,omitempty"`
 	Function struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -223,7 +246,7 @@ func (c *Chat) message(parts []llm.Part, format string) (*outMessage, llm.Diagno
 		case *llm.Refusal:
 			refusal = v.Text
 		case *llm.ToolUse:
-			tc := outToolCall{}
+			tc := outToolCall{ID: v.ID}
 			tc.Function.Name = v.Name
 			tc.Function.Arguments = argsObject(v, format, &diags)
 			out.ToolCalls = append(out.ToolCalls, tc)
@@ -306,10 +329,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 	var diags llm.Diagnostics
 	nd := wire.NewNDJSON(w)
 	meta := s.Meta()
-	model := meta.Model
-	if model == "" {
-		model = opts.RequestModel
-	}
+	model := streamModel(meta, opts)
 	if err := nd.Open(ndjsonHeader(meta.Session)); err != nil {
 		return diags, err
 	}
@@ -431,7 +451,7 @@ func (c *Chat) EncodeStream(ctx context.Context, s *llm.Stream, opts wire.Option
 	diags = append(diags, s.Usage().Uncarried(NameChat)...)
 	var tailCalls []outToolCall
 	for _, t := range pendingTools {
-		tc := outToolCall{}
+		tc := outToolCall{ID: t.ID}
 		tc.Function.Name = t.Name
 		tc.Function.Arguments = argsObject(t, NameChat, &diags)
 		tailCalls = append(tailCalls, tc)
@@ -504,6 +524,12 @@ func modelName(resp *llm.Response, opts wire.Options) string {
 		return resp.Requested
 	}
 	return resp.Model
+}
+
+// streamModel is the model a stream names, by the same choice modelName makes
+// of an answer.
+func streamModel(meta llm.StreamMeta, opts wire.Options) string {
+	return modelName(&llm.Response{Requested: meta.Requested, Model: meta.Model}, opts)
 }
 
 func ndjsonHeader(session string) http.Header {

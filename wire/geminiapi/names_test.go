@@ -320,3 +320,23 @@ func TestAResultAnswersNoCallOfAnEarlierTurn(t *testing.T) {
 		t.Fatal("a result answered a call an earlier turn left unanswered")
 	}
 }
+
+// A result naming no call answers none where the latest turn made no call of
+// its name, even where an earlier turn's calls of that name were all answered.
+func TestAResultAfterAnEarlierTurnsCallsWereAllAnsweredAnswersNone(t *testing.T) {
+	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"f"}},{"functionCall":{"name":"f"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"f"}},{"functionResponse":{"name":"f"}}]},` +
+		`{"role":"model","parts":[{"functionCall":{"name":"g"}}]},` +
+		`{"role":"user","parts":[{"functionResponse":{"name":"g"}},{"functionResponse":{"name":"f"}}]}]}`
+	req, _, _, err := New(Options{}).Decode(&wire.Inbound{Path: "/v1beta/models/g:generateContent", Body: []byte(body)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := req.Messages[4].Content[1].(*llm.ToolResult).ID
+	for _, p := range req.Messages[1].Content {
+		if p.(*llm.ToolUse).ID == late {
+			t.Fatalf("a result answered %q, a call an earlier turn had answered already", late)
+		}
+	}
+}

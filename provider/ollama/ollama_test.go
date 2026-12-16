@@ -194,3 +194,123 @@ func TestAToolResultInAUserTurnReachesTheBackend(t *testing.T) {
 		}
 	}
 }
+
+// A call keeps the id this backend gave it, and a call and its result go back
+// to it under the id they share.
+// A client hands back the calls of every answer in its conversation together,
+// so two answers each calling one tool without an id do not give it one twice.
+func TestTwoAnswersCallingOneToolGiveItIDsOfTheirOwn(t *testing.T) {
+	p, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"m","message":{"role":"assistant","content":"",
+			"tool_calls":[{"function":{"name":"f","arguments":{}}}]},"done":true,"done_reason":"stop"}`))
+	})
+	var ids []string
+	for range 2 {
+		resp, err := p.Complete(context.Background(), attempt(hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, llm.ToolUses(resp.Choices[0].Message.Content)[0].ID)
+	}
+	if ids[0] == ids[1] {
+		t.Fatalf("both answers' calls are %q", ids[0])
+	}
+}
+
+func TestACallsIDTravelsBothWays(t *testing.T) {
+	p, bodies := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"m","message":{"role":"assistant","content":"",
+			"tool_calls":[{"id":"call_x7","function":{"name":"f","arguments":{"a":1}}}]},"done":true,"done_reason":"stop"}`))
+	})
+	req := hello()
+	req.Messages = append(req.Messages,
+		llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "call_abc", Name: "f", Args: json.RawMessage(`{}`)}}},
+		llm.Message{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "call_abc", Name: "f", Content: []llm.Part{&llm.Text{Text: "42"}}}}},
+	)
+	resp, err := p.Complete(context.Background(), attempt(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tu := llm.ToolUses(resp.Choices[0].Message.Content); len(tu) != 1 || tu[0].ID != "call_x7" {
+		t.Fatalf("calls = %+v: the backend named its call", tu)
+	}
+	var sent struct {
+		Messages []struct {
+			ToolCalls []struct {
+				ID string `json:"id"`
+			} `json:"tool_calls"`
+			ToolCallID string `json:"tool_call_id"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte((*bodies)[0]), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Messages) != 3 || len(sent.Messages[1].ToolCalls) != 1 ||
+		sent.Messages[1].ToolCalls[0].ID != "call_abc" || sent.Messages[2].ToolCallID != "call_abc" {
+		t.Fatalf("body = %s: the call and its result did not go under the id they share", (*bodies)[0])
+	}
+}
+
+// The images a tool's result holds ride its tool message, which takes them as
+// any message does, and what it cannot take is named.
+func TestAResultsImagesRideItsToolMessage(t *testing.T) {
+	p, bodies := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"m","message":{"role":"assistant","content":"ok"},"done":true,"done_reason":"stop"}`))
+	})
+	req := hello()
+	req.Messages = append(req.Messages,
+		llm.Message{Role: llm.RoleAssistant, Content: []llm.Part{&llm.ToolUse{ID: "c1", Name: "screenshot", Args: json.RawMessage(`{}`)}}},
+		llm.Message{Role: llm.RoleTool, Content: []llm.Part{&llm.ToolResult{ID: "c1", Name: "screenshot", Content: []llm.Part{
+			&llm.Text{Text: "here"}, &llm.Image{MIME: "image/png", Data: []byte("hi")}, &llm.Image{URL: "https://leelsey.com/a.png"},
+		}}}},
+	)
+	resp, err := p.Complete(context.Background(), attempt(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent struct {
+		Messages []struct {
+			Content string   `json:"content"`
+			Images  []string `json:"images"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal([]byte((*bodies)[0]), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent.Messages) != 3 || sent.Messages[2].Content != "here" || len(sent.Messages[2].Images) != 1 || sent.Messages[2].Images[0] != "aGk=" {
+		t.Fatalf("body = %s: the result's image did not ride its message", (*bodies)[0])
+	}
+	if lost := resp.Diagnostics.Find(llm.DropImage); len(lost) != 1 {
+		t.Fatalf("diagnostics = %+v: an image held by its address went without a word", resp.Diagnostics)
+	}
+}
+
+// Reasoning read from an effort alone switches nothing on, since whether the
+// model thinks cannot be told here and one that does not refuses to be asked,
+// and the effort that went unsent is named. Asked for itself, it is sent.
+func TestReasoningAnEffortImpliesIsLeftToTheModel(t *testing.T) {
+	for _, implied := range []bool{true, false} {
+		p, bodies := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"model":"m","message":{"role":"assistant","content":"ok"},"done":true}`))
+		})
+		req := hello()
+		req.Effort = "high"
+		req.Thinking = &llm.ThinkingConfig{Enabled: true, Implied: implied}
+		var diags llm.Diagnostics
+		a := attempt(req)
+		a.Recorder = &diags
+		resp, err := p.Complete(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diags = append(diags, resp.Diagnostics...)
+		sent := strings.Contains((*bodies)[0], `"think"`)
+		noted := false
+		for _, d := range diags {
+			noted = noted || d.Field == "reasoning_effort"
+		}
+		if sent == implied || noted != implied {
+			t.Errorf("implied %v: body = %s, effort noted %v", implied, (*bodies)[0], noted)
+		}
+	}
+}
