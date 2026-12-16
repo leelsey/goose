@@ -1907,6 +1907,10 @@ were left alone.
 - Passthrough answers any method but `GET`, `HEAD`, `POST`, `PUT`, `PATCH`,
   `DELETE` and `OPTIONS` with `405`, and a body over `max_body_mb` with `413`
   rather than `502`.
+- goose is built with Go 1.27.5, named by a `toolchain` line in `go.mod`. The
+  `go` line alone had CI and the release binaries built with Go 1.27.0, which
+  lacks the standard library's later fixes to `net/http`, its HTTP/2,
+  `crypto/tls` and `crypto/x509`.
 
 ## v0.1.0
 
