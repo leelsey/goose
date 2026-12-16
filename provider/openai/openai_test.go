@@ -122,6 +122,57 @@ func TestStreamAsksForUsageOnlyWhereItExists(t *testing.T) {
 	}
 }
 
+// A surface that names the model in its path, and answers a stream at another,
+// is given the path for each call and the body's last say; one that sets
+// neither is asked as before.
+func TestAPathForEachCallReplacesTheChatPath(t *testing.T) {
+	reply := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") == "text/event-stream" {
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"c","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}
+	ask := func(p *Provider) {
+		t.Helper()
+		if _, err := p.Complete(context.Background(), attempt("m", hello())); err != nil {
+			t.Fatal(err)
+		}
+		s, err := p.Stream(context.Background(), attempt("m", hello()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = wirecore.Fold(s, wirecore.FoldOptions{})
+	}
+
+	p, bodies, paths := serve(t, Options{
+		ChatPath: "/unused/chat/completions",
+		Path: func(a *llm.Attempt, stream bool) string {
+			if stream {
+				return "/models/" + a.Model + ":stream"
+			}
+			return "/models/" + a.Model + ":answer"
+		},
+		RewriteBody: func(body map[string]any, stream bool) { body["rewritten"] = stream },
+	}, reply)
+	ask(p)
+	if got := strings.Join(*paths, " "); got != "/models/m:answer /models/m:stream" {
+		t.Fatalf("paths = %s", got)
+	}
+	if !strings.Contains((*bodies)[0], `"rewritten":false`) || !strings.Contains((*bodies)[1], `"rewritten":true`) {
+		t.Fatalf("bodies = %q: the rewrite is told which it is", *bodies)
+	}
+
+	p, bodies, paths = serve(t, Options{ChatPath: "/deployments/d/chat/completions"}, reply)
+	ask(p)
+	if got := strings.Join(*paths, " "); got != "/deployments/d/chat/completions /deployments/d/chat/completions" {
+		t.Fatalf("paths = %s", got)
+	}
+	if strings.Contains(strings.Join(*bodies, ""), "rewritten") {
+		t.Fatalf("bodies = %q", *bodies)
+	}
+}
+
 func TestUnmeasurableStreamIsReported(t *testing.T) {
 	p, _, _ := serve(t, Options{Dialect: CompatibleDialect()}, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))

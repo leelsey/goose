@@ -174,11 +174,21 @@ func (p *Provider) chatBody(a *llm.Attempt, stream bool) ([]byte, llm.Diagnostic
 	if err := a.Check(); err != nil {
 		return nil, diags, err
 	}
+	if p.opts.RewriteBody != nil {
+		p.opts.RewriteBody(body, stream)
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, diags, llm.Errorf(llm.KindInternal, "encode request: %v", err)
 	}
 	return raw, diags, nil
+}
+
+func (p *Provider) chatURL(a *llm.Attempt, stream bool) string {
+	if p.opts.Path != nil {
+		return p.endpoint(p.opts.Path(a, stream), "")
+	}
+	return p.endpoint("/chat/completions", p.opts.ChatPath)
 }
 
 func responseFormat(f *llm.ResponseFormat) map[string]any {
@@ -624,7 +634,7 @@ func (p *Provider) completeChat(ctx context.Context, a *llm.Attempt) (*llm.Respo
 		return nil, err
 	}
 	resp, err := p.call.Do(ctx, httpcore.Request{
-		URL: p.endpoint("/chat/completions", p.opts.ChatPath), Body: body, Header: p.header(a), Sign: p.opts.Sign, OnDiscard: httpcore.BookDiscards(a), Limits: a.Limits,
+		URL: p.chatURL(a, false), Body: body, Header: p.header(a), Sign: p.opts.Sign, OnDiscard: httpcore.BookDiscards(a), Limits: a.Limits,
 	})
 	if err != nil {
 		return nil, err
@@ -710,7 +720,7 @@ func (p *Provider) streamChat(ctx context.Context, a *llm.Attempt) (*llm.Stream,
 	h := p.header(a)
 	h.Set("Accept", "text/event-stream")
 	resp, err := p.call.Do(ctx, httpcore.Request{
-		URL: p.endpoint("/chat/completions", p.opts.ChatPath), Body: body, Header: h, Sign: p.opts.Sign, OnDiscard: httpcore.BookDiscards(a), Limits: a.Limits,
+		URL: p.chatURL(a, true), Body: body, Header: h, Sign: p.opts.Sign, OnDiscard: httpcore.BookDiscards(a), Limits: a.Limits,
 	})
 	if err != nil {
 		return nil, err

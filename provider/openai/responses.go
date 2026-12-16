@@ -628,9 +628,11 @@ type responsesParser struct {
 	// texting is the message item textSent and refusalSent count for: a
 	// backend that never announces its items says which one a delta or a
 	// closing item is only by naming it.
-	texting  string
-	callOpen bool
-	argsSent int
+	texting string
+	// calls are the calls open now, by the item each delta names; last is the
+	// one opened most recently, which a delta naming none continues.
+	calls map[string]*streamCall
+	last  string
 	// summarised is the reasoning item whose summary has streamed, so its
 	// closing item adds nothing unless it brings a signature.
 	summarised string
@@ -735,19 +737,69 @@ func (r *responsesParser) tail(it responsesItem) *llm.Frame {
 // deltas did not: a gateway that buffers sends the arguments there alone, and
 // one that never announced the call sends the whole of it there.
 func (r *responsesParser) closeCall(it responsesItem) *llm.Frame {
-	if !r.callOpen {
+	key, c := r.call(it.ID)
+	if c == nil {
 		idx := r.toolIdx
 		r.toolIdx++
 		return &llm.Frame{Delta: []llm.Part{&llm.ToolUse{
 			ID: it.CallID, Name: it.Name, Args: json.RawMessage(it.Arguments), Index: &idx,
 		}}}
 	}
-	r.callOpen = false
-	if len(it.Arguments) <= r.argsSent {
+	delete(r.calls, key)
+	if r.last == key {
+		r.last = ""
+	}
+	idx := c.idx
+	t := &llm.ToolUse{Index: &idx}
+	if !c.named {
+		t.ID, t.Name = it.CallID, it.Name
+	}
+	if len(it.Arguments) > c.sent {
+		t.Args = json.RawMessage(it.Arguments[c.sent:])
+	}
+	if t.ID == "" && t.Name == "" && len(t.Args) == 0 {
 		return nil
 	}
-	idx := r.toolIdx - 1
-	return &llm.Frame{Delta: []llm.Part{&llm.ToolUse{Index: &idx, Args: json.RawMessage(it.Arguments[r.argsSent:])}}}
+	return &llm.Frame{Delta: []llm.Part{t}}
+}
+
+// streamCall is a call whose item has not yet closed: where it stands among
+// the calls, how much of its arguments has streamed, and whether it was
+// announced with its id and name or is to be named when it closes.
+type streamCall struct {
+	idx   int
+	sent  int
+	named bool
+}
+
+func (r *responsesParser) openCall(item string, named bool) *streamCall {
+	if r.calls == nil {
+		r.calls = map[string]*streamCall{}
+	}
+	c := &streamCall{idx: r.toolIdx, named: named}
+	r.toolIdx++
+	r.calls[item], r.last = c, item
+	return c
+}
+
+// call finds the open call an item belongs to. An item that names none is the
+// call opened last, and one not yet seen is a call announced without an item.
+func (r *responsesParser) call(item string) (string, *streamCall) {
+	if item == "" {
+		item = r.last
+	}
+	if c, ok := r.calls[item]; ok {
+		return item, c
+	}
+	if c, ok := r.calls[""]; ok {
+		delete(r.calls, "")
+		r.calls[item] = c
+		if r.last == "" {
+			r.last = item
+		}
+		return item, c
+	}
+	return item, nil
 }
 
 func (r *responsesParser) next() (*llm.Frame, error) {
@@ -819,9 +871,7 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 				r.texting, r.textSent, r.refusalSent = env.Item.ID, 0, 0
 			}
 			if env.Item != nil && env.Item.Type == "function_call" {
-				idx := r.toolIdx
-				r.toolIdx++
-				r.callOpen, r.argsSent = true, 0
+				idx := r.openCall(env.Item.ID, true).idx
 				return &llm.Frame{Delta: []llm.Part{&llm.ToolUse{ID: env.Item.CallID, Name: env.Item.Name, Index: &idx}}}, nil
 			}
 		case "response.image_generation_call.partial_image":
@@ -868,11 +918,12 @@ func (r *responsesParser) next() (*llm.Frame, error) {
 				}
 			}
 		case "response.function_call_arguments.delta":
-			idx := r.toolIdx - 1
-			if idx < 0 {
-				idx = 0
+			key, c := r.call(env.ItemID)
+			if c == nil {
+				c = r.openCall(key, false)
 			}
-			r.argsSent += len(env.Delta)
+			idx := c.idx
+			c.sent += len(env.Delta)
 			return &llm.Frame{Delta: []llm.Part{&llm.ToolUse{Index: &idx, Args: json.RawMessage(env.Delta)}}}, nil
 		case "response.completed", "response.incomplete", "response.failed":
 			var out responsesBodyOut

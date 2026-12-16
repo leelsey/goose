@@ -54,6 +54,11 @@ type Options struct {
 	ChatPath      string
 	ResponsesPath string
 	Query         string
+	// Path is a chat request's path for each call, in place of ChatPath, for a
+	// surface that names the model in it and answers a stream at another; and
+	// RewriteBody changes a chat body last, before it is sent.
+	Path        func(a *llm.Attempt, stream bool) string
+	RewriteBody func(body map[string]any, stream bool)
 	// Sign authenticates a request the backend will not take a static key for.
 	// Passthrough forwards a body it never reads, so it signs a nil one: a
 	// signer that covers the body cannot be used on that path.
@@ -95,9 +100,16 @@ func New(o Options) (*Provider, error) {
 // is the model's, not the account's: it must not open the shared breaker for
 // every model behind this key, and another model, or the same one once
 // verified, may still be worth trying.
+//
+// An account out of credit is refused with the 429 a passing rate limit gets,
+// and asking again cannot succeed. Azure's 429 is the passing kind, and names
+// itself by its status rather than this code.
 func refine(e *llm.Error) {
 	if e.Kind == llm.KindInvalidRequest && strings.Contains(strings.ToLower(e.Message), "organization must be verified") {
 		e.Kind = llm.KindUnsupported
+	}
+	if e.Code == "insufficient_quota" {
+		e.Kind, e.Retryable = llm.KindPermission, false
 	}
 }
 

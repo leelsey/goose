@@ -222,6 +222,15 @@ were left alone.
   `disable_parallel_tool_use`, a field that choice does not have, and the 400
   that refused it ended the chain. The setting is now left out of that choice
   and named as not sent.
+- An OpenAI account out of credit, refused with a 429 of type
+  `insufficient_quota`, was asked again as a passing rate limit until the
+  retries ran out. It is now read as the account's refusal, sent once, and the
+  chain walks on; Azure's 429, which does pass, is still retried.
+- A Responses stream whose call a gateway never announced lost its arguments to
+  the call before it: its argument deltas went to the last call opened, and its
+  closing item delivered the whole call again, so the folded arguments read
+  twice. A delta now opens the call its item names, which its closing item
+  completes with only what had not yet streamed, however the calls interleave.
 - An EC2 instance role could not be read from a container behind the metadata
   service's default hop limit of one where the instance still allowed IMDSv1:
   the answer to the token's PUT never arrives there, and waiting for it took the
@@ -1442,6 +1451,10 @@ were left alone.
   which `llm.Credential.Digest` gives, so a provider that keeps something per
   caller still tells its callers apart where the credential itself is withheld
   from it.
+- `openai.Options.Path` sets a chat request's path for each call, and
+  `openai.Options.RewriteBody` changes its body last, for a surface that names
+  the model in its path and answers a stream at another, as Vertex's Mistral
+  models do.
 - `make fuzz` covers what the backends write as well as what clients send:
   every vendor's answer crossing the proxy on its own wire, a stream from any
   upstream on each backend that streams, the tool-server endpoint and pipe,

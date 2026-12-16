@@ -5,6 +5,7 @@ package openai
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -349,6 +350,12 @@ func TestAFunctionCallDeliveredWholeKeepsItsArguments(t *testing.T) {
 			`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":\"goose\"}"}`,
 			done, completed},
 		"never announced": {created, done, completed},
+		"never announced, half streamed": {created,
+			`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":"}`,
+			done, completed},
+		"never announced, all streamed": {created,
+			`{"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\"q\":\"goose\"}"}`,
+			done, completed},
 	} {
 		p, _, _ := serve(t, Options{Dialect: OpenAIDialect()}, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -374,6 +381,58 @@ func TestAFunctionCallDeliveredWholeKeepsItsArguments(t *testing.T) {
 		}
 		if resp.Choices[0].Stop != llm.StopToolUse {
 			t.Errorf("%s: stop = %q", name, resp.Choices[0].Stop)
+		}
+	}
+}
+
+// Calls a backend never announced are told apart by the items their deltas
+// name, so the second does not land on the first, however they interleave.
+func TestUnannouncedCallsStreamedTogetherStayApart(t *testing.T) {
+	delta := func(item, args string) string {
+		b, _ := json.Marshal(map[string]string{"type": "response.function_call_arguments.delta", "item_id": item, "delta": args})
+		return string(b)
+	}
+	done := func(item, call, name, args string) string {
+		b, _ := json.Marshal(map[string]any{"type": "response.output_item.done", "item": map[string]string{
+			"type": "function_call", "id": item, "call_id": call, "name": name, "arguments": args,
+		}})
+		return string(b)
+	}
+	const (
+		created   = `{"type":"response.created","response":{"id":"r","model":"m","status":"in_progress"}}`
+		completed = `{"type":"response.completed","response":{"id":"r","model":"m","status":"completed"}}`
+	)
+	for name, events := range map[string][]string{
+		"one after the other": {created,
+			delta("fc_1", `{"a":1}`), done("fc_1", "call_1", "f", `{"a":1}`),
+			delta("fc_2", `{"b":`), done("fc_2", "call_2", "g", `{"b":2}`), completed},
+		"interleaved": {created,
+			delta("fc_1", `{"a":`), delta("fc_2", `{"b":2}`), done("fc_2", "call_2", "g", `{"b":2}`),
+			done("fc_1", "call_1", "f", `{"a":1}`), completed},
+	} {
+		p, _, _ := serve(t, Options{Dialect: OpenAIDialect()}, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			for _, ev := range events {
+				_, _ = w.Write([]byte("data: " + ev + "\n\n"))
+			}
+		})
+		a := attempt("m", hello())
+		a.Format = "openai-responses"
+		s, err := p.Stream(context.Background(), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := wirecore.Fold(s, wirecore.FoldOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, tu := range llm.ToolUses(resp.Choices[0].Message.Content) {
+			got[tu.ID+" "+tu.Name] = string(tu.Args)
+		}
+		want := map[string]string{"call_1 f": `{"a":1}`, "call_2 g": `{"b":2}`}
+		if len(got) != len(want) || got["call_1 f"] != want["call_1 f"] || got["call_2 g"] != want["call_2 g"] {
+			t.Errorf("%s: calls = %v, want %v", name, got, want)
 		}
 	}
 }

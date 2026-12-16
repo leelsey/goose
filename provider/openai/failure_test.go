@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leelsey/goose/internal/wirecore"
 	"github.com/leelsey/goose/llm"
@@ -69,6 +70,33 @@ func TestAnUnverifiedOrganisationIsNotAMalformedRequest(t *testing.T) {
 			_, err := p.Stream(context.Background(), attempt("o3", hello()))
 			if e := llm.AsError(err); e.Kind != tc.want || e.Code != "unsupported_value" {
 				t.Fatalf("err = %+v, want %s", e, tc.want)
+			}
+		})
+	}
+}
+
+// An account out of credit is refused with a 429, and asking again cannot
+// succeed; a rate limit that passes, as Azure's does, is still asked again.
+func TestAnAccountOutOfCreditIsNotAskedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		calls      int
+		want       llm.ErrorKind
+	}{
+		{"out of credit", `{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","param":null,"code":"insufficient_quota"}}`, 1, llm.KindPermission},
+		{"rate limited", `{"error":{"code":"429","message":"Requests to the ChatCompletions_Create Operation have exceeded token rate limit of your current OpenAI S0 pricing tier. Please retry after 1 second."}}`, 3, llm.KindRateLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			p, _, _ := serve(t, Options{MaxRetries: 2}, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			p.call.Backoff = time.Millisecond
+			_, err := p.Complete(context.Background(), attempt("m", hello()))
+			if e := llm.AsError(err); calls != tc.calls || e.Kind != tc.want {
+				t.Fatalf("calls = %d, err = %+v: want %d calls and %s", calls, e, tc.calls, tc.want)
 			}
 		})
 	}
